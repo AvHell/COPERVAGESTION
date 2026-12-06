@@ -6,11 +6,13 @@ const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const A4 = { ancho: 595.28, alto: 841.89 };
 const MARGEN = 36;
 const COLOR = {
-    texto: rgb(0.13, 0.13, 0.13),
-    suave: rgb(0.42, 0.42, 0.42),
-    oliva: rgb(0.43, 0.48, 0.36),
-    linea: rgb(0.82, 0.82, 0.78),
-    banda: rgb(0.96, 0.96, 0.93),
+    texto: rgb(0.06, 0.09, 0.16),
+    suave: rgb(0.28, 0.35, 0.45),
+    primario: rgb(0.12, 0.31, 0.75),
+    acento: rgb(0.04, 0.65, 0.75),
+    linea: rgb(0.72, 0.82, 0.94),
+    banda: rgb(0.91, 0.95, 1),
+    fondoCelda: rgb(0.98, 0.99, 1),
     blanco: rgb(1, 1, 1)
 };
 
@@ -43,10 +45,10 @@ function recortar(valor, fuente, tamano, ancho) {
     let resultado = texto(valor);
     if (fuente.widthOfTextAtSize(resultado, tamano) <= ancho) return resultado;
     while (resultado.length > 1 &&
-        fuente.widthOfTextAtSize(`${resultado}…`, tamano) > ancho) {
+        fuente.widthOfTextAtSize(`${resultado}...`, tamano) > ancho) {
         resultado = resultado.slice(0, -1);
     }
-    return `${resultado.trimEnd()}…`;
+    return `${resultado.trimEnd()}...`;
 }
 
 function dividirTexto(valor, fuente, tamano, ancho, limite = 2) {
@@ -102,7 +104,7 @@ async function incrustarLogo(pdf, pagina, logo, caja) {
 }
 
 async function generarPDFResponsivaCelular(datos) {
-    const { equipo = {}, generadoPor = null, logo = null } = datos || {};
+    const { equipo = {}, logo = null } = datos || {};
     if (!equipo.IdUsuarioAsignado) {
         throw new Error('No se puede generar una responsiva para un teléfono Disponible.');
     }
@@ -125,93 +127,156 @@ async function generarPDFResponsivaCelular(datos) {
 
     const tituloSeccion = titulo => {
         pagina.drawRectangle({
-            x: MARGEN, y: y - 16, width: anchoUtil, height: 16, color: COLOR.banda
+            x: MARGEN, y: y - 17, width: anchoUtil, height: 17, color: COLOR.primario
         });
-        textoPDF(titulo, MARGEN + 7, y - 11, { size: 8.5, font: negrita, color: COLOR.oliva });
-        y -= 22;
+        textoPDF(titulo, MARGEN + 7, y - 12, { size: 8.5, font: negrita, color: COLOR.blanco });
+        y -= 23;
     };
 
-    const par = (etiqueta, valor, x, baseline, ancho) => {
-        const anchoEtiqueta = Math.min(75, ancho * 0.34);
-        textoPDF(etiqueta, x, baseline, { size: 7.3, font: negrita, color: COLOR.suave });
-        textoPDF(recortar(valor, normal, 8.2, ancho - anchoEtiqueta), x + anchoEtiqueta, baseline - 0.5,
-            { size: 8.2 });
+    const dibujarCelda = (x, top, ancho, alto, etiqueta, valor) => {
+        pagina.drawRectangle({
+            x, y: top - alto, width: ancho, height: alto,
+            color: COLOR.fondoCelda, borderColor: COLOR.linea, borderWidth: 0.65
+        });
+        pagina.drawRectangle({
+            x, y: top - 2.5, width: ancho, height: 2.5, color: COLOR.acento
+        });
+        textoPDF(etiqueta, x + 6, top - 11, { size: 7, font: negrita, color: COLOR.primario });
+        dividirTexto(valor, normal, 8.1, ancho - 12, 3).forEach((linea, index) =>
+            textoPDF(linea, x + 6, top - 22 - index * 8.8, { size: 8.1 }));
     };
 
-    const fila = (izquierda, derecha) => {
-        const espacio = 16;
-        const anchoCol = (anchoUtil - espacio) / 2;
-        par(izquierda[0], izquierda[1], MARGEN + 4, y, anchoCol);
-        if (derecha) par(derecha[0], derecha[1], MARGEN + anchoCol + espacio, y, anchoCol);
-        y -= 22;
+    const grilla = campos => {
+        const columnas = 3;
+        const espacio = 6;
+        const anchoCol = (anchoUtil - espacio * (columnas - 1)) / columnas;
+        for (let indice = 0; indice < campos.length; indice += columnas) {
+            const grupo = campos.slice(indice, indice + columnas);
+            const lineas = grupo.map(campo => dividirTexto(campo[1], normal, 8.1, anchoCol - 12, 3));
+            const alto = 25 + Math.max(...lineas.map(items => items.length), 1) * 8.8;
+            grupo.forEach((campo, posicion) =>
+                dibujarCelda(MARGEN + posicion * (anchoCol + espacio), y, anchoCol, alto, campo[0], campo[1]));
+            y -= alto + 4;
+        }
     };
 
     const filaCompleta = (etiqueta, valor) => {
-        const lineas = dividirTexto(valor, normal, 8.2, anchoUtil - 105, 2);
-        textoPDF(etiqueta, MARGEN + 4, y, { size: 7.3, font: negrita, color: COLOR.suave });
+        const lineas = dividirTexto(valor, normal, 8.2, anchoUtil - 14, 3);
+        const alto = 22 + lineas.length * 10;
+        pagina.drawRectangle({
+            x: MARGEN, y: y - alto, width: anchoUtil, height: alto,
+            color: COLOR.fondoCelda, borderColor: COLOR.linea, borderWidth: 0.65
+        });
+        pagina.drawRectangle({
+            x: MARGEN, y: y - 3, width: 3, height: alto, color: COLOR.acento
+        });
+        textoPDF(etiqueta, MARGEN + 9, y - 12, { size: 7.2, font: negrita, color: COLOR.primario });
         lineas.forEach((linea, index) =>
-            textoPDF(linea, MARGEN + 105, y - index * 10, { size: 8.2 }));
-        y -= Math.max(19, lineas.length * 10 + 3);
+            textoPDF(linea, MARGEN + 9, y - 23 - index * 10, { size: 8.2 }));
+        y -= alto + 7;
     };
 
-    const cajaLogo = { x: MARGEN, y: y - 48, width: 96, height: 48 };
+    const cajaLogo = { x: A4.ancho - MARGEN - 82, y: y - 49, width: 82, height: 49 };
     if (!(await incrustarLogo(pdf, pagina, logo, cajaLogo))) {
         pagina.drawRectangle({
             ...cajaLogo, borderColor: COLOR.linea, borderWidth: 1, color: COLOR.blanco
         });
-        textoPDF('LOGOTIPO', MARGEN + 27, y - 27, { size: 8, color: COLOR.suave });
+        textoPDF('LOGOTIPO', cajaLogo.x + 19, y - 27, { size: 8, color: COLOR.suave });
     }
-    textoPDF('Responsiva de Asignación', MARGEN + 111, y - 15, { size: 15, font: negrita });
-    textoPDF('de Teléfono Celular', MARGEN + 111, y - 33, { size: 13, font: negrita });
-    textoPDF(`Generada: ${fecha(new Date())}${generadoPor ? `  ·  ${generadoPor}` : ''}`,
-        MARGEN + 111, y - 47, { size: 7.8, color: COLOR.suave });
+    const titulo = 'Responsiva de Asignación de Teléfono Celular';
+    const tamanoTitulo = 14;
+    const xTitulo = (A4.ancho - negrita.widthOfTextAtSize(titulo, tamanoTitulo)) / 2;
+    textoPDF(titulo, xTitulo, y - 30, { size: tamanoTitulo, font: negrita, color: COLOR.primario });
+    pagina.drawRectangle({
+        x: MARGEN, y: y - 57, width: anchoUtil, height: 2, color: COLOR.acento
+    });
     y -= 64;
 
     tituloSeccion('DATOS DEL EQUIPO');
-    fila(['Teléfono', equipo.NombreTelefono], ['Marca', equipo.Marca]);
-    fila(['Modelo', equipo.Modelo], ['Sistema operativo', equipo.SistemaOperativo]);
-    fila(['IMEI 1', equipo.IMEI1], ['IMEI 2', equipo.IMEI2]);
-    fila(['Número telefónico', equipo.NoTelefono], ['Compañía', equipo.Compania]);
-    fila(['Línea nueva', equipo.LineaNueva ? 'Sí' : 'No'], ['Accesorios', equipo.Accesorios]);
+    grilla([
+        ['Teléfono', equipo.NombreTelefono],
+        ['Marca', equipo.Marca],
+        ['Modelo', equipo.Modelo],
+        ['Sistema operativo', equipo.SistemaOperativo],
+        ['IMEI 1', equipo.IMEI1],
+        ['IMEI 2', equipo.IMEI2],
+        ['Número telefónico', equipo.NoTelefono],
+        ['Compañía', equipo.Compania],
+        ['Línea nueva', equipo.LineaNueva ? 'Sí' : 'No'],
+        ['Accesorios', equipo.Accesorios]
+    ]);
     y -= 2;
 
     tituloSeccion('DATOS DE ASIGNACIÓN Y GESTIÓN');
-    fila(['Usuario asignado', equipo.UsuarioAsignado], ['Puesto', equipo.Puesto]);
-    fila(['Correo', equipo.CorreoAsignado], ['Cartera', equipo.Cartera]);
-    fila(['Coordinador', equipo.Coordinador], ['Gerente', equipo.Gerente]);
-    fila(['Fecha de asignación', fecha(equipo.FechaAsignacion)], ['Asignó', equipo.Asigno]);
+    grilla([
+        ['Usuario asignado', equipo.UsuarioAsignado],
+        ['Puesto', equipo.Puesto],
+        ['Correo', equipo.CorreoAsignado],
+        ['Cartera', equipo.Cartera],
+        ['Coordinador', equipo.Coordinador],
+        ['Gerente', equipo.Gerente],
+        ['Fecha de asignación', fecha(equipo.FechaAsignacion)],
+        ['Asignó', equipo.Asigno]
+    ]);
     y -= 2;
 
-    tituloSeccion('DECLARACIÓN');
+    tituloSeccion('LEE ANTES DE FIRMAR - RECEPCIÓN Y COMPROMISO DE RESGUARDO');
     const declaracion =
-        `Yo, ${texto(equipo.UsuarioAsignado)}, confirmo haber recibido el equipo y la línea descritos. ` +
-        'Me comprometo a utilizarlos para fines laborales, resguardar la información corporativa y ' +
-        'reportar de inmediato cualquier pérdida, daño o incidente al área responsable.';
-    const lineasDeclaracion = dividirTexto(declaracion, normal, 8.2, anchoUtil - 8, 3);
+        `Yo, ${texto(equipo.UsuarioAsignado)}, confirmo que recibo el teléfono, la línea y únicamente ` +
+        'los accesorios registrados arriba, y que revisé que el modelo, IMEI y número telefónico ' +
+        'correspondan a lo entregado. Me comprometo a usar el equipo y la línea para actividades ' +
+        'laborales autorizadas, cuidar el equipo y los accesorios, proteger la información y las ' +
+        'credenciales corporativas, y reportar de inmediato al área responsable cualquier pérdida, ' +
+        'robo, daño, falla o posible incidente de seguridad. Devolveré el teléfono y los accesorios ' +
+        'registrados cuando termine la asignación o cuando el área responsable los solicite. ' +
+        'Mi firma confirma la recepción y que leí y comprendí estos compromisos.';
+    const lineasDeclaracion = dividirTexto(declaracion, normal, 8.8, anchoUtil - 24, 8);
+    const altoDeclaracion = 16 + lineasDeclaracion.length * 11;
+    pagina.drawRectangle({
+        x: MARGEN, y: y - altoDeclaracion, width: anchoUtil, height: altoDeclaracion,
+        color: COLOR.banda, borderColor: COLOR.linea, borderWidth: 0.65
+    });
+    pagina.drawRectangle({
+        x: MARGEN, y: y - altoDeclaracion, width: 4, height: altoDeclaracion, color: COLOR.acento
+    });
     lineasDeclaracion.forEach((linea, index) =>
-        textoPDF(linea, MARGEN + 4, y - index * 11, { size: 8.2 }));
-    y -= lineasDeclaracion.length * 11 + 12;
+        textoPDF(linea, MARGEN + 12, y - 14 - index * 11, { size: 8.8 }));
+    y -= altoDeclaracion + 8;
 
     filaCompleta('Observaciones', equipo.Observaciones);
 
-    const yFirma = Math.max(105, y - 45);
-    const anchoFirma = (anchoUtil - 36) / 2;
+    tituloSeccion('FIRMAS DE ENTREGA Y RECEPCIÓN');
+    const altoFirma = 76;
+    const espacioFirma = 10;
+    const anchoFirma = (anchoUtil - espacioFirma) / 2;
+    if (y - altoFirma < MARGEN + 12) {
+        throw new Error('Los datos de la responsiva exceden el espacio disponible en una página.');
+    }
     const dibujarFirma = (x, etiqueta, nombre) => {
-        pagina.drawLine({
-            start: { x, y: yFirma }, end: { x: x + anchoFirma, y: yFirma },
-            thickness: 0.8, color: COLOR.texto
+        pagina.drawRectangle({
+            x, y: y - altoFirma, width: anchoFirma, height: altoFirma,
+            color: COLOR.blanco, borderColor: COLOR.linea, borderWidth: 0.65
         });
-        textoPDF(etiqueta, x + 3, yFirma - 13, { size: 7.5, color: COLOR.suave });
-        textoPDF(recortar(nombre, negrita, 8.5, anchoFirma - 6), x + 3, yFirma - 26,
-            { size: 8.5, font: negrita });
+        pagina.drawRectangle({
+            x, y: y - 3, width: anchoFirma, height: 3, color: COLOR.acento
+        });
+        textoPDF(etiqueta, x + 8, y - 14, { size: 8, font: negrita, color: COLOR.primario });
+        pagina.drawLine({
+            start: { x: x + 8, y: y - 34 }, end: { x: x + anchoFirma - 8, y: y - 34 },
+            thickness: 0.7, color: COLOR.suave
+        });
+        textoPDF('Firma', x + 8, y - 44, { size: 7, color: COLOR.suave });
+        textoPDF(`Nombre: ${recortar(nombre, negrita, 8, anchoFirma - 16)}`,
+            x + 8, y - 57, { size: 8, font: negrita });
+        textoPDF('Fecha: ____ / ____ / ______', x + 8, y - 69, { size: 7.5, color: COLOR.suave });
     };
-    dibujarFirma(MARGEN + 4, 'Recibe', equipo.UsuarioAsignado);
-    dibujarFirma(MARGEN + anchoFirma + 32, 'Entrega', equipo.Asigno);
+    dibujarFirma(MARGEN, 'RECIBE', equipo.UsuarioAsignado);
+    dibujarFirma(MARGEN + anchoFirma + espacioFirma, 'ENTREGA', equipo.Asigno);
 
     pagina.drawLine({
         start: { x: MARGEN, y: MARGEN - 8 },
         end: { x: A4.ancho - MARGEN, y: MARGEN - 8 },
-        thickness: 0.5, color: COLOR.linea
+        thickness: 0.7, color: COLOR.primario
     });
     textoPDF(`Responsiva de celular · ${texto(equipo.NombreTelefono)}`,
         MARGEN, MARGEN - 20, { size: 7, color: COLOR.suave });

@@ -795,8 +795,7 @@
     aside.className = 'app-sidebar';
     aside.innerHTML = `
       <div class="app-sidebar-brand">
-        <span class="app-sidebar-logo">C</span>
-        <span class="app-sidebar-brand-text"><strong>Coperva</strong><small>Control de equipos</small></span>
+        <img class="app-sidebar-logo" src="${esActivoFijo() ? '../../img/LogoResponsiva.png' : '../img/LogoResponsiva.png'}" alt="Coperva">
         <button type="button" class="app-sidebar-toggle" aria-label="Contraer menú" title="Contraer menú">‹</button>
       </div>
       <nav class="app-sidebar-nav" aria-label="Navegación principal"></nav>
@@ -876,6 +875,7 @@
           text: 'Se cerrará tu sesión actual.',
           icon: 'question',
           showCloseButton: true,
+          showCancelButton: false,
           allowEscapeKey: true,
           confirmButtonText: 'Cerrar sesión'
         });

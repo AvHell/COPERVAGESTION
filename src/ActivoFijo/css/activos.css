@@ -397,8 +397,9 @@ body {
     text-overflow: ellipsis;
 }
 .tab-cartera:hover:not(.activo) {
-    background: var(--gray-100);
-    color: var(--gray-800);
+    background: var(--ui-primary-soft, #dbeafe);
+    border-color: #93c5fd;
+    color: #1d4ed8;
 }
 .tab-cartera.activo {
     background: var(--tierra-carbon);
@@ -420,7 +421,10 @@ body {
     text-align: center;
     font-variant-numeric: tabular-nums;
 }
-.tab-cartera:hover:not(.activo) .tab-conteo { background: var(--gray-200); }
+.tab-cartera:hover:not(.activo) .tab-conteo {
+    background: #bfdbfe;
+    color: #1e40af;
+}
 .tab-cartera.activo .tab-conteo {
     background: rgba(255,255,255,0.2);
     color: var(--tierra-crema);
@@ -2542,6 +2546,12 @@ body {
     background: var(--gray-50);
     border-color: var(--tierra-arena);
     color: var(--tierra-carbon);
+}
+
+.tab-btn[data-catalogo="carteras"]:hover:not(.activo) {
+    background: var(--ui-primary-soft, #dbeafe);
+    border-color: #93c5fd;
+    color: #1d4ed8;
 }
 
 .tab-btn.activo {

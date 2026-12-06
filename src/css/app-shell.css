@@ -16,6 +16,8 @@
 .app-sidebar-brand {
     display: flex;
     align-items: center;
+    justify-content: center;
+    position: relative;
     gap: 10px;
     min-height: 48px;
     padding: 0 6px 16px;
@@ -24,25 +26,15 @@
 
 .app-sidebar-logo {
     display: grid;
-    flex: 0 0 36px;
-    width: 36px;
-    height: 36px;
+    flex: 0 0 88px;
+    width: 88px;
+    height: 32px;
     place-items: center;
-    border-radius: 11px;
-    color: #0f172a;
-    background: #14b8a6;
-    font: 800 1.15rem Poppins, sans-serif;
+    padding: 3px;
+    border-radius: 7px;
+    background: #fff;
+    object-fit: contain;
 }
-
-.app-sidebar-brand-text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1.2;
-}
-.app-sidebar-brand-text strong { font: 700 .95rem Poppins, sans-serif; }
-.app-sidebar-brand-text small { margin-top: 3px; color: #cbd5e1; font-size: .7rem; }
 
 .app-sidebar-toggle,
 .app-sidebar-logout {
@@ -55,7 +47,15 @@
     background: rgba(255,255,255,.06);
     cursor: pointer;
 }
-.app-sidebar-toggle { flex: 0 0 30px; width: 30px; height: 30px; font-size: 1.35rem; }
+.app-sidebar-toggle {
+    position: absolute;
+    top: 0;
+    right: 0;
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
+    font-size: 1.35rem;
+}
 
 .app-sidebar-nav {
     display: flex;
@@ -130,17 +130,23 @@ body.app-shell {
 body.app-shell.app-sidebar-collapsed { padding-left: 92px !important; }
 body.app-shell.app-sidebar-collapsed .app-sidebar { width: 72px; padding-inline: 6px; }
 body.app-shell.app-sidebar-collapsed .app-sidebar-brand {
-    justify-content: space-between;
-    gap: 0;
-    padding: 0 0 12px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    min-height: 76px;
+    padding: 0 0 8px;
 }
-body.app-shell.app-sidebar-collapsed .app-sidebar-logo { flex-basis: 30px; width: 30px; height: 30px; }
-body.app-shell.app-sidebar-collapsed .app-sidebar-brand-text,
+body.app-shell.app-sidebar-collapsed .app-sidebar-logo { flex-basis: 20px; width: 52px; height: 20px; }
 body.app-shell.app-sidebar-collapsed .app-sidebar-section-title,
 body.app-shell.app-sidebar-collapsed .app-sidebar-link > span:not(.app-sidebar-icon),
 body.app-shell.app-sidebar-collapsed .app-sidebar-user,
 body.app-shell.app-sidebar-collapsed .app-sidebar-logout > span { display: none; }
-body.app-shell.app-sidebar-collapsed .app-sidebar-toggle { flex-basis: 28px; width: 28px; height: 28px; }
+body.app-shell.app-sidebar-collapsed .app-sidebar-toggle {
+    position: static;
+    flex: 0 0 24px;
+    width: 26px;
+    height: 24px;
+}
 body.app-shell.app-sidebar-collapsed .app-sidebar-link { justify-content: center; padding-inline: 0; }
 body.app-shell.app-sidebar-collapsed .app-sidebar-logout { justify-content: center; width: 100%; padding: 0; }
 body.app-shell #btn-volver { display: none !important; }
@@ -201,33 +207,26 @@ body.app-shell .menu-main { display: none !important; }
 @media (max-width: 760px) {
     body.app-shell { padding-left: 92px !important; }
     body.app-shell .app-sidebar { width: 72px; padding-inline: 6px; }
-    body.app-shell .app-sidebar-brand { justify-content: space-between; gap: 0; padding: 0 0 12px; }
-    body.app-shell .app-sidebar-logo { flex-basis: 30px; width: 30px; height: 30px; }
-    body.app-shell .app-sidebar-toggle { flex-basis: 28px; width: 28px; height: 28px; }
-    body.app-shell .app-sidebar-brand-text,
+    body.app-shell .app-sidebar-brand { justify-content: center; padding: 0 0 12px; }
     body.app-shell .app-sidebar-section-title,
     body.app-shell .app-sidebar-link > span:not(.app-sidebar-icon),
     body.app-shell .app-sidebar-user,
     body.app-shell .app-sidebar-logout > span { display: none; }
     body.app-shell .app-sidebar-logout { display: inline-flex; }
-    body.app-shell .app-sidebar-toggle { position: static; }
     body.app-shell .app-sidebar-link { justify-content: center; padding-inline: 0; }
     body.app-shell:not(.app-sidebar-collapsed) { padding-left: 92px !important; }
     body.app-shell:not(.app-sidebar-collapsed) .app-sidebar {
         width: min(258px, calc(100vw - 80px));
         box-shadow: 8px 0 28px rgba(15,23,42,.28);
     }
-    body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-brand { justify-content: flex-start; padding-inline: 6px; }
-    body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-logo { flex-basis: 36px; width: 36px; height: 36px; }
+    body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-brand { justify-content: center; padding-inline: 6px; }
     body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-toggle { flex-basis: 30px; width: 30px; height: 30px; }
-    body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-brand-text,
     body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-section-title,
     body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-link > span:not(.app-sidebar-icon),
     body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-user { display: initial; }
     body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-logout > span { display: inline; }
     body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-section-title { display: block; }
-    body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-user,
-    body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-brand-text { display: flex; }
+    body.app-shell:not(.app-sidebar-collapsed) .app-sidebar-user { display: flex; }
 }
 
 /* Pantallas pequeñas (ancho reducido o poca altura): el menú se compacta para
@@ -235,6 +234,13 @@ body.app-shell .menu-main { display: none !important; }
 @media (max-width: 760px), (max-height: 820px) {
     body.app-shell .app-sidebar { padding-block: 12px 8px; }
     body.app-shell .app-sidebar-brand { min-height: 40px; padding-bottom: 10px; }
+    body.app-shell.app-sidebar-collapsed .app-sidebar-brand {
+        flex-direction: column;
+        justify-content: center;
+        gap: 5px;
+        min-height: 76px;
+        padding: 0 0 8px;
+    }
     body.app-shell .app-sidebar-nav {
         gap: 4px;
         padding: 8px 0;

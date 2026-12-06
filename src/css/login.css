@@ -50,12 +50,19 @@
     --font-display: 'Poppins', 'Segoe UI', sans-serif;
 }
 
+@property --login-ocean-color {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: #328da8;
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { -webkit-text-size-adjust: 100%; }
 
 body {
+    --login-ocean-color: #2563eb;
     font-family: var(--font-sans);
-    background: var(--tierra-carbon);
+    background: hsl(from var(--login-ocean-color) h s calc(l - 10));
     color: var(--gray-800);
     min-height: 100vh;
     min-height: 100dvh;
@@ -79,24 +86,93 @@ body {
     pointer-events: none;
     overflow: hidden;
     z-index: 0;
-    background:
-        radial-gradient(ellipse 80% 60% at 50% 0%, rgba(37,99,235,0.18), transparent 70%),
-        radial-gradient(ellipse 60% 50% at 50% 100%, rgba(20,184,166,0.14), transparent 70%);
+    background: hsl(from var(--login-ocean-color) h s calc(l - 5));
+    clip-path: shape(
+        from 0% 100%,
+        line to 0% 40%,
+        arc by 50% 10% of 50% cw,
+        arc by 50% 10% of 50%,
+        line to 100% 100%,
+        close
+    );
+    animation: loginOceanWave 10s ease-in-out infinite;
 }
 
 .fondo-decorativo::before {
     content: '';
     position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: 50%;
-    background-image:
-        repeating-linear-gradient(90deg,
-            rgba(148,163,184,0.08) 0px,
-            rgba(148,163,184,0.08) 1px,
-            transparent 1px,
-            transparent 32px);
+    inset: 0;
+    z-index: 0;
+    background: var(--login-ocean-color);
+    clip-path: shape(
+        from 0% 100%,
+        line to 0% 50%,
+        arc by 50% 10% of 80% cw,
+        arc by 50% 10% of 80%,
+        line to 100% 100%,
+        close
+    );
+    animation: loginOceanWaveTwo 10s ease-in-out infinite;
+}
+
+.fondo-decorativo::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: hsl(from var(--login-ocean-color) h s calc(l + 5));
+    clip-path: shape(
+        from 0% 100%,
+        line to 0% 60%,
+        arc by 70% 15% of 100% cw,
+        arc by 30% 15% of 100%,
+        line to 100% 100%,
+        close
+    );
+    animation: loginOceanWaveThree 10s ease-in-out infinite;
+}
+
+.fondo-decorativo > * {
+    display: none;
+}
+
+@keyframes loginOceanWave {
+    50% {
+        clip-path: shape(
+            from 0% 100%,
+            line to 0% 42%,
+            arc by 50% 10% of 45% cw,
+            arc by 50% 10% of 45%,
+            line to 100% 100%,
+            close
+        );
+    }
+}
+
+@keyframes loginOceanWaveTwo {
+    50% {
+        clip-path: shape(
+            from 0% 100%,
+            line to 0% 48%,
+            arc by 50% 10% of 70% cw,
+            arc by 50% 10% of 70%,
+            line to 100% 100%,
+            close
+        );
+    }
+}
+
+@keyframes loginOceanWaveThree {
+    50% {
+        clip-path: shape(
+            from 0% 100%,
+            line to 0% 61%,
+            arc by 50% 15% of 92% cw,
+            arc by 50% 15% of 92%,
+            line to 100% 100%,
+            close
+        );
+    }
 }
 
 /* --- Aurora: degradado cónico girando detrás de todo --- */
@@ -343,7 +419,9 @@ body {
 .login-card {
     display: grid;
     grid-template-columns: 1fr 1.1fr;
-    background: #fff;
+    position: relative;
+    isolation: isolate;
+    background: linear-gradient(135deg, #082947, #0b5670 55%, #0d7377);
     border-radius: var(--radius-xl);
     overflow: hidden;
     box-shadow:
@@ -354,31 +432,161 @@ body {
     animation: cardIn 0.5s cubic-bezier(0.34, 1.3, 0.64, 1);
 }
 
+.login-card::before,
+.login-card::after {
+    content: '';
+    position: absolute;
+    inset: -20%;
+    z-index: 1;
+    pointer-events: none;
+}
+
+.login-card::before {
+    opacity: .95;
+    background:
+        radial-gradient(ellipse 90% 48% at 18% 120%, rgba(56,189,248,.14), transparent 70%),
+        radial-gradient(ellipse 82% 42% at 84% 118%, rgba(45,212,191,.12), transparent 72%);
+    animation: cardOceanWaves 13s ease-in-out infinite alternate;
+}
+
+.login-card::after {
+    z-index: 2;
+    opacity: .7;
+    background:
+        radial-gradient(ellipse at 14% 20%, rgba(103,232,249,.22), transparent 42%),
+        radial-gradient(ellipse at 88% 82%, rgba(20,184,166,.2), transparent 45%);
+    animation: cardOceanLight 17s ease-in-out infinite alternate;
+}
+
+.login-card-ocean {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    overflow: hidden;
+    pointer-events: none;
+    --login-ocean-color: inherit;
+}
+
+.login-ocean-layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.login-ocean-base {
+    background: var(--login-ocean-color);
+    opacity: .14;
+    clip-path: shape(
+        from 0% 100%,
+        line to 0% 40%,
+        arc by 50% 10% of 50% cw,
+        arc by 50% 10% of 50%,
+        line to 100% 100%,
+        close
+    );
+    animation: loginOceanWave 10s ease-in-out infinite;
+}
+
+.login-ocean-mid {
+    background: hsl(from var(--login-ocean-color) h s calc(l - 5));
+    opacity: .12;
+    clip-path: shape(
+        from 0% 100%,
+        line to 0% 50%,
+        arc by 50% 10% of 80% cw,
+        arc by 50% 10% of 80%,
+        line to 100% 100%,
+        close
+    );
+    animation: loginOceanWaveTwo 10s ease-in-out infinite;
+}
+
+.login-ocean-crest {
+    background: hsl(from var(--login-ocean-color) h s calc(l + 5));
+    opacity: .12;
+    clip-path: shape(
+        from 0% 100%,
+        line to 0% 60%,
+        arc by 70% 15% of 100% cw,
+        arc by 30% 15% of 100%,
+        line to 100% 100%,
+        close
+    );
+    animation: loginOceanWaveThree 10s ease-in-out infinite;
+}
+
+.ocean-wave-three {
+    stroke: rgba(96,165,250,.32);
+    animation: oceanWaveThree 12s ease-in-out infinite alternate, oceanWaveFlow 30s linear infinite;
+}
+
+.login-brand > :not(.brand-motion),
+.login-form-panel > * {
+    position: relative;
+    z-index: 4;
+}
+
+.login-brand,
+.login-form-panel {
+    position: relative;
+    z-index: 4;
+}
+
+.brand-motion {
+    display: none;
+}
+
+.login-brand > .brand-motion {
+    z-index: 4;
+}
+
+@keyframes cardOceanWaves {
+    from { transform: translate3d(-2%, 1%, 0) scale(1); }
+    to { transform: translate3d(2%, -2%, 0) scale(1.08); }
+}
+
+@keyframes cardOceanLight {
+    from { transform: translate3d(2%, -1%, 0) rotate(-2deg); }
+    to { transform: translate3d(-2%, 2%, 0) rotate(2deg); }
+}
+
 @keyframes cardIn {
     from { opacity: 0; transform: scale(0.97) translateY(10px); }
     to   { opacity: 1; transform: scale(1) translateY(0); }
 }
 
 .btn-reconfigurar {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
     margin-top: 10px;
-    background: none;
-    border: none;
-    color: var(--tierra-oliva);
-    font-size: 0.8rem;
-    text-decoration: underline;
+    padding: 0 16px;
+    border: 1px solid #1d4ed8;
+    border-radius: 10px;
+    color: #fff;
+    background: #2563eb;
+    box-shadow: 0 4px 10px rgba(37, 99, 235, .2);
+    font-size: 0.78rem;
+    font-weight: 600;
     cursor: pointer;
-    padding: 0;
     font-family: inherit;
+    text-decoration: none;
+    transition: background-color .18s ease, box-shadow .18s ease, transform .18s ease;
 }
 .btn-reconfigurar:hover {
-    color: var(--carbon-600);
+    color: #fff;
+    background: #1d4ed8;
+    box-shadow: 0 6px 14px rgba(37, 99, 235, .28);
+    transform: translateY(-1px);
 }
 /* =========================================================
    PANEL IZQUIERDO — BRANDING
    ========================================================= */
 .login-brand {
-    background: var(--tierra-carbon);
+    background: linear-gradient(145deg, #123f7a 0%, #102e59 58%, #0f172a 100%);
     color: var(--tierra-crema);
     padding: 48px 40px;
     display: flex;
@@ -456,35 +664,36 @@ body {
 .login-brand::after {
     content: '';
     position: absolute;
-    top: -80px;
-    right: -80px;
-    width: 260px;
-    height: 260px;
-    border-radius: 50%;
-    background: var(--tierra-oliva);
-    opacity: 0.18;
+    inset: 0;
+    z-index: 0;
+    background:
+        radial-gradient(ellipse at 82% 18%, rgba(59,130,246,.3), transparent 40%),
+        radial-gradient(ellipse at 12% 90%, rgba(20,184,166,.16), transparent 44%);
     pointer-events: none;
 }
 
 .brand-logo {
-    width: 56px;
-    height: 56px;
+    align-self: center;
+    width: min(100%, 240px);
+    min-height: 78px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: var(--tierra-oliva);
-    color: var(--tierra-crema);
-    border-radius: 16px;
+    padding: 8px 12px;
+    background: #fff;
+    border-radius: 12px;
     margin-bottom: 24px;
-    border: 1px solid rgba(248,250,252,0.15);
+    border: 1px solid rgba(255,255,255,.7);
     position: relative;
     z-index: 1;
-    box-shadow: 0 8px 20px -6px rgba(37,99,235,0.45);
+    box-shadow: 0 8px 20px -6px rgba(2, 8, 23, .35);
 }
 
-.brand-logo svg {
-    width: 26px;
-    height: 26px;
+.brand-logo img {
+    display: block;
+    width: 100%;
+    height: auto;
+    object-fit: contain;
 }
 
 .login-brand h1 {
@@ -1261,12 +1470,10 @@ body {
     .login-brand h1 { font-size: 1.18rem; margin-bottom: 4px; }
     .brand-tagline { font-size: 0.8rem; line-height: 1.45; }
     .brand-logo {
-        width: 46px;
-        height: 46px;
-        border-radius: 13px;
+        width: min(100%, 210px);
+        min-height: 0;
         margin-bottom: 16px;
     }
-    .brand-logo svg { width: 22px; height: 22px; }
 
     .login-form-panel {
         padding: 28px 22px;
@@ -1327,12 +1534,10 @@ body {
     .login-brand::before { height: 4px; }
 
     .brand-logo {
-        width: 42px;
-        height: 42px;
-        border-radius: 12px;
+        width: min(100%, 190px);
+        min-height: 0;
         margin-bottom: 14px;
     }
-    .brand-logo svg { width: 20px; height: 20px; }
 
     .login-brand h1 { font-size: 1.08rem; }
     .brand-tagline { font-size: 0.76rem; }
@@ -1424,12 +1629,10 @@ body {
     .login-form-panel { padding: 20px 16px; }
 
     .brand-logo {
-        width: 38px;
-        height: 38px;
-        border-radius: 11px;
+        width: min(100%, 175px);
+        min-height: 0;
         margin-bottom: 12px;
     }
-    .brand-logo svg { width: 18px; height: 18px; }
 
     .login-brand h1 { font-size: 1rem; }
     .brand-tagline { font-size: 0.72rem; }
@@ -1487,12 +1690,10 @@ body {
     .login-form-panel { padding: 18px 14px; }
 
     .brand-logo {
-        width: 34px;
-        height: 34px;
-        border-radius: 10px;
+        width: min(100%, 155px);
+        min-height: 0;
         margin-bottom: 10px;
     }
-    .brand-logo svg { width: 16px; height: 16px; }
 
     .login-brand h1 { font-size: 0.94rem; }
     .brand-tagline { font-size: 0.68rem; }
@@ -1583,7 +1784,7 @@ body {
     }
 
     .login-brand { padding: 22px 24px; }
-    .brand-logo { width: 42px; height: 42px; margin-bottom: 12px; }
+    .brand-logo { width: min(100%, 200px); min-height: 0; margin-bottom: 12px; }
     .login-brand h1 { font-size: 1.2rem; }
     .brand-tagline { margin-bottom: 16px; }
     .brand-features { gap: 8px; }
@@ -1621,12 +1822,10 @@ body {
     }
     .login-brand::before { height: 4px; }
     .brand-logo {
-        width: 34px;
-        height: 34px;
-        border-radius: 10px;
+        width: min(100%, 145px);
+        min-height: 0;
         margin-bottom: 8px;
     }
-    .brand-logo svg { width: 16px; height: 16px; }
     .login-brand h1 { font-size: 0.98rem; }
     .brand-tagline {
         font-size: 0.7rem;

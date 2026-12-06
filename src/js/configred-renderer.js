@@ -421,14 +421,13 @@ async function abrirCrear() {
             <input id="swal-desc" class="swal2-input" placeholder="Descripción (opcional)">
         `,
         focusConfirm: false,
-        showCancelButton: true,
+        showCloseButton: true,
+        allowEscapeKey: true,
         confirmButtonText: 'Guardar',
-        cancelButtonText: 'Cancelar',
         buttonsStyling: false,
         customClass: {
             popup:         'cl-confirm',
-            confirmButton: 'swal2-confirm swal2-styled',
-            cancelButton:  'swal2-cancel swal2-styled'
+            confirmButton: 'swal2-confirm swal2-styled'
         },
         preConfirm: () => {
             const idCliente = parseInt(document.getElementById('swal-cliente').value, 10);
@@ -495,14 +494,13 @@ async function abrirEditar(c) {
             <input id="swal-desc" class="swal2-input" placeholder="Descripción" value="${escaparHTML(c.Descripcion ?? '')}">
         `,
         focusConfirm: false,
-        showCancelButton: true,
+        showCloseButton: true,
+        allowEscapeKey: true,
         confirmButtonText: 'Guardar',
-        cancelButtonText: 'Cancelar',
         buttonsStyling: false,
         customClass: {
             popup:         'cl-confirm',
-            confirmButton: 'swal2-confirm swal2-styled',
-            cancelButton:  'swal2-cancel swal2-styled'
+            confirmButton: 'swal2-confirm swal2-styled'
         },
         preConfirm: () => {
             const valor = document.getElementById('swal-valor').value.trim();
@@ -552,16 +550,13 @@ async function eliminar(c) {
         title: '¿Eliminar configuración?',
         html: `Se eliminará <strong>${escaparHTML(c.Valor)}</strong> del catálogo de <strong>${escaparHTML(c.ClienteCodigo)}</strong>.<br><br>
                Los equipos ya guardados con este valor no se ven afectados.`,
-        showCancelButton: true,
+        showCloseButton: true,
+        allowEscapeKey: true,
         confirmButtonText: 'Sí, eliminar',
-        cancelButtonText: 'Cancelar',
-        reverseButtons: true,
-        focusCancel: true,
         buttonsStyling: false,
         customClass: {
             popup:         'cl-confirm',
-            confirmButton: 'swal2-confirm swal2-styled cl-peligro',
-            cancelButton:  'swal2-cancel swal2-styled'
+            confirmButton: 'swal2-confirm swal2-styled cl-peligro'
         }
     });
 

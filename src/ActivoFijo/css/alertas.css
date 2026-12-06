@@ -75,19 +75,19 @@
     border-radius: 999px;
     font-weight: 700;
     letter-spacing: 0.02em;
-    border: 1px solid var(--gray-300, #cfc7b0);
-    color: var(--gray-600, #575347);
-    background: var(--gray-50, #faf8f2);
+    border: 1px solid var(--gray-300, #cbd5e1);
+    color: var(--gray-600, #475569);
+    background: var(--gray-50, #f8fafc);
 }
 
 .swal2-popup.cl-confirm .cl-aviso-a {
     border-color: var(--rojo-base);
-    color: var(--rojo-text, #7a2a1b);
-    background: var(--rojo-soft, #f3ded6);
+    color: var(--rojo-text, #991b1b);
+    background: var(--rojo-soft, #fee2e2);
 }
 
 .swal2-popup.cl-confirm .cl-aviso-flecha {
-    color: var(--gray-400, #a8a08a);
+    color: var(--gray-400, #94a3b8);
     font-weight: 700;
 }
 
@@ -95,8 +95,8 @@
     padding: 12px 14px;
     border-left: 3px solid var(--rojo-base);
     border-radius: 0 var(--radius-sm, 8px) var(--radius-sm, 8px) 0;
-    background: var(--rojo-soft, #f3ded6);
-    color: var(--rojo-text, #7a2a1b);
+    background: var(--rojo-soft, #fee2e2);
+    color: var(--rojo-text, #991b1b);
     font-size: 0.86rem;
     line-height: 1.55;
     text-align: left;
@@ -106,7 +106,7 @@
     margin-top: 0.75rem;
     font-size: 0.8rem;
     line-height: 1.5;
-    color: var(--gray-500, #7a7563);
+    color: var(--gray-500, #64748b);
 }
 
 /* ---------------------------------------------------------

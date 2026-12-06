@@ -1386,7 +1386,7 @@ async function historico(idActivo, limite = 200) {
    pero el Excel deja ver y filtrar todo lo que cuelga de cada uno.
    ========================================================= */
 const SIN_CARTERA_HOJA = 'Sin cartera';
-const COLOR_ENCABEZADO_EXCEL = 'FF15803D';
+const COLOR_ENCABEZADO_EXCEL = 'FF2563EB';
 
 /* Nombre legible del Tipo de cada pieza conectada. */
 const NOMBRE_TIPO_PIEZA_EXCEL = {
@@ -1537,7 +1537,7 @@ function filasExcelDeCartera(lista, piezas) {
     return filas;
 }
 
-/* Encabezado verde, bordes, filas alternas y filtros: mismo aspecto en
+/* Encabezado azul, bordes, filas alternas y filtros: mismo aspecto en
    todas las hojas. */
 function estilizarHojaExcel(worksheet, totalColumnas) {
     const headerRow = worksheet.getRow(1);
@@ -1552,7 +1552,10 @@ function estilizarHojaExcel(worksheet, totalColumnas) {
         };
     });
 
-    worksheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: totalColumnas } };
+    worksheet.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: worksheet.rowCount, column: totalColumnas }
+    };
 
     worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
         if (rowNumber === 1) return;

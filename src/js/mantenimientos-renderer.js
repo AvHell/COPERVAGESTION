@@ -5,6 +5,17 @@ const dialogo = $('dialog-equipo');
 const form = $('form-mantenimiento');
 const Swal = window.Swal;
 
+function permitirEscape(dialogo) {
+    dialogo.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !dialogo.open) return;
+        event.preventDefault();
+        dialogo.close();
+    });
+}
+
+permitirEscape(dialogo);
+permitirEscape($('dialog-historial'));
+
 let pisos = [];
 let pisoActual = null;
 let planoActual = null;
@@ -291,6 +302,11 @@ function pintarHistorial() {
             registro.Rol,
             registro.RolCodigo,
             registro.PisoNombre,
+            registro.RealizadoPor,
+            registro.Responsable,
+            registro.NombreUsuario,
+            registro.UsuarioNombre,
+            registro.Observaciones,
             fechaLocal(registro.FechaMantenimiento),
             fechaCruda
         ];

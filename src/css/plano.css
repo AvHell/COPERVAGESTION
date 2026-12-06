@@ -3,29 +3,29 @@
    ========================================================= */
 
 :root {
-    --plano-fondo: #faf8f2;
+    --plano-fondo: #f8fafc;
     --plano-superficie: #ffffff;
-    --plano-superficie-suave: #f4f0e6;
-    --plano-borde: #e6e0cf;
-    --plano-borde-fuerte: #cfc7b0;
-    --plano-texto: #2e3228;
-    --plano-texto-secundario: #575347;
-    --plano-texto-suave: #7a7563;
-    --plano-oliva: #6e7b5b;
-    --plano-oliva-oscuro: #566348;
-    --plano-oliva-suave: #e8ebdf;
-    --plano-oro: #a99a63;
-    --plano-oro-suave: #f5efd9;
-    --plano-rojo: #b5442e;
-    --plano-rojo-hover: #9c3823;
-    --plano-rojo-suave: #f3ded6;
+    --plano-superficie-suave: #f3f6fb;
+    --plano-borde: #e2e8f0;
+    --plano-borde-fuerte: #cbd5e1;
+    --plano-texto: #0f172a;
+    --plano-texto-secundario: #475569;
+    --plano-texto-suave: #64748b;
+    --plano-oliva: #2563eb;
+    --plano-oliva-oscuro: #1d4ed8;
+    --plano-oliva-suave: #dbeafe;
+    --plano-oro: #14b8a6;
+    --plano-oro-suave: #ccfbf1;
+    --plano-rojo: #dc2626;
+    --plano-rojo-hover: #b91c1c;
+    --plano-rojo-suave: #fee2e2;
     /* ROLES: no se declara ni un color por código. El color real llega del
        catálogo de Roles y PermisosUI lo deja en estas mismas variables sobre
        cada elemento; estos cuatro tokens son el respaldo neutro para un rol
        sin color capturado. */
-    --rol-color: #a6a99d;
-    --rol-borde: #8c9182;
-    --rol-fondo: #eceae2;
+    --rol-color: #94a3b8;
+    --rol-borde: #64748b;
+    --rol-fondo: #f1f5f9;
     --rol-texto: var(--plano-texto);
 }
 
@@ -726,8 +726,7 @@ body.plano-body {
     position: relative;
 }
 
-/* Buscador del panel: el input heredaba el gris/azul de general.css y se veía
-   ajeno a la paleta tierra. Aquí queda con superficie blanca y borde oliva. */
+/* Buscador del panel alineado con la paleta azul/turquesa compartida. */
 .lateral-buscador input {
     width: 100%;
     height: 34px;
@@ -1568,7 +1567,7 @@ body.plano-body {
 }
 
 /* =========================================================
-   PALETA TIERRA / OLIVA — alineada con equipos.css
+   PALETA AZUL / TURQUESA — alineada con equipos.css
    ========================================================= */
 
 body.plano-body {

@@ -351,13 +351,16 @@ async function cargarConfiguracionesDelCliente(idCliente) {
         llenarSelectConfig(selectDNS2,    dns2s,    '-- DNS 2 (opcional) --');
 
         selectDominio.disabled = false;
-        selectDominio.innerHTML = '<option value="">-- Dominio admin --</option>';
+        selectDominio.innerHTML = '<option value="">-- Usuario admin · Dominio --</option>';
         doms.forEach(d => {
             const opt = document.createElement('option');
-            opt.value = d.Usuario;
+            opt.value = d.UsuarioAdmin || '';
+            opt.disabled = !d.UsuarioAdmin;
             opt.dataset.password = d.Password;
-            opt.dataset.descripcion = d.Descripcion || '';
-            opt.textContent = d.Descripcion ? `${d.Usuario} (${d.Descripcion})` : d.Usuario;
+            opt.dataset.nombreDominio = d.NombreDominio || '';
+            opt.textContent = d.UsuarioAdmin
+                ? `${d.NombreDominio} · ${d.UsuarioAdmin}`
+                : `${d.NombreDominio} · sin usuario admin`;
             selectDominio.appendChild(opt);
         });
         if (doms.length === 0) {
@@ -489,14 +492,13 @@ async function agregarConfigRed(tipo, selectTarget) {
             <input id="swal-desc" class="swal2-input" placeholder="Descripción (opcional)">
         `,
         focusConfirm: false,
-        showCancelButton: true,
+        showCloseButton: true,
+        allowEscapeKey: true,
         confirmButtonText: 'Guardar',
-        cancelButtonText: 'Cancelar',
         buttonsStyling: false,
         customClass: {
             popup: 'cl-confirm',
-            confirmButton: 'swal2-confirm swal2-styled',
-            cancelButton: 'swal2-cancel swal2-styled'
+            confirmButton: 'swal2-confirm swal2-styled'
         },
         preConfirm: () => {
             const valor = document.getElementById('swal-valor').value.trim();
@@ -527,38 +529,43 @@ async function agregarDominio() {
     if (!idCliente) { toastError('Sin cliente', 'Primero selecciona un cliente.'); return; }
 
     const { value: formValues } = await Swal.fire({
-        title: 'Agregar dominio admin',
+        title: 'Agregar dominio',
         html: `
-            <input id="swal-usuario" class="swal2-input" placeholder="Usuario">
+            <input id="swal-dominio" class="swal2-input" maxlength="100" placeholder="Nombre del dominio">
             <input id="swal-password" class="swal2-input" placeholder="Password">
-            <input id="swal-desc" class="swal2-input" placeholder="Descripción (opcional)">
+            <input id="swal-usuario-admin" class="swal2-input" maxlength="100" placeholder="Usuario administrador del dominio">
         `,
         focusConfirm: false,
-        showCancelButton: true,
+        showCloseButton: true,
+        allowEscapeKey: true,
         confirmButtonText: 'Guardar',
-        cancelButtonText: 'Cancelar',
         buttonsStyling: false,
         customClass: {
             popup: 'cl-confirm',
-            confirmButton: 'swal2-confirm swal2-styled',
-            cancelButton: 'swal2-cancel swal2-styled'
+            confirmButton: 'swal2-confirm swal2-styled'
         },
         preConfirm: () => {
-            const usuario = document.getElementById('swal-usuario').value.trim();
+            const nombreDominio = document.getElementById('swal-dominio').value.trim();
             const password = document.getElementById('swal-password').value;
-            const desc = document.getElementById('swal-desc').value.trim();
-            if (!usuario || !password) { Swal.showValidationMessage('Usuario y password son obligatorios'); return false; }
-            return { usuario, password, desc };
+            const usuarioAdmin = document.getElementById('swal-usuario-admin').value.trim();
+            if (!nombreDominio || nombreDominio.length > 100 || !password ||
+                !usuarioAdmin || usuarioAdmin.length > 100) {
+                Swal.showValidationMessage('Nombre del dominio, usuario administrador y password son obligatorios');
+                return false;
+            }
+            return { nombreDominio, password, usuarioAdmin };
         }
     });
 
     if (!formValues) return;
 
     try {
-        const res = await window.api.dominios.crear(idCliente, formValues.usuario, formValues.password, formValues.desc);
+        const res = await window.api.dominios.crear(
+            idCliente, formValues.nombreDominio, formValues.password, formValues.usuarioAdmin
+        );
         if (res && res.ok) {
             await cargarConfiguracionesDelCliente(idCliente);
-            selectDominio.value = formValues.usuario;
+            selectDominio.value = formValues.usuarioAdmin;
             inputPassword.value = formValues.password;
             toastExito('Agregado correctamente');
         } else {
@@ -1497,7 +1504,10 @@ async function abrirEdicion(id) {
         setSelectValorConHuerfano(selectDNS2,    e.DNS2);
     }
 
-    setSelectValorConHuerfano(selectDominio, e.UsuarioAdmin);
+    const dominioActual = dominios.find(d =>
+        d.UsuarioAdmin === e.UsuarioAdmin || d.NombreDominio === e.UsuarioAdmin
+    );
+    setSelectValorConHuerfano(selectDominio, dominioActual?.UsuarioAdmin || e.UsuarioAdmin);
     inputPassword.value = e.PasswordAdmin ?? '';
 
     /* Al editar se respeta lo guardado; sólo se completa lo que esté vacío
@@ -1600,11 +1610,11 @@ btnGuardar.addEventListener('click', async () => {
                 title: 'IP fuera de rango',
                 html: `<div style="text-align:left;font-size:0.9rem;">
                     ${escaparHTML(res.mensaje || 'La IP no está dentro del rango autorizado.')}<br><br>
-                    <div style="background:#FFF7E8;padding:10px;border-radius:6px;border-left:3px solid #A99A63;">
+                    <div style="background:#f8fafc;padding:10px;border-radius:6px;border-left:3px solid #14b8a6;">
                         <b>IP capturada:</b> ${escaparHTML(datos.ip || '')}<br>
                         <b>Rangos permitidos:</b> ${escaparHTML(permitidos || 'Sin rangos para este perfil')}
                     </div>
-                    <p style="margin-top:10px;color:#7a7563;">
+                    <p style="margin-top:10px;color:#64748b;">
                         Ajusta la IP o configura el rango en <b>Rangos IP</b>.
                     </p></div>`,
                 confirmButtonText: 'Entendido',
@@ -1618,9 +1628,9 @@ btnGuardar.addEventListener('click', async () => {
                 title: 'IP duplicada',
                 html: `<div style="text-align:left;font-size:0.9rem;">
                     La IP <b>${escaparHTML(datos.ip)}</b> ya está asignada al equipo:<br><br>
-                    <div style="background:#FFF7E8;padding:10px;border-radius:6px;border-left:3px solid #A99A63;">
+                    <div style="background:#f8fafc;padding:10px;border-radius:6px;border-left:3px solid #14b8a6;">
                         <b>${escaparHTML(res.choque.Hostname)}</b><br>
-                        <span style="color:#7a7563;">${escaparHTML(res.choque.ClienteCodigo)} — ${escaparHTML(res.choque.PisoNombre)}</span>
+                        <span style="color:#64748b;">${escaparHTML(res.choque.ClienteCodigo)} — ${escaparHTML(res.choque.PisoNombre)}</span>
                     </div></div>`,
                 confirmButtonText: 'Entendido',
                 buttonsStyling: false,
@@ -1632,9 +1642,9 @@ btnGuardar.addEventListener('click', async () => {
                 title: 'Hostname duplicado',
                 html: `<div style="text-align:left;font-size:0.9rem;">
                     El hostname <b>${escaparHTML(datos.hostname)}</b> ya está en uso por:<br><br>
-                    <div style="background:#FFF7E8;padding:10px;border-radius:6px;border-left:3px solid #A99A63;">
+                    <div style="background:#f8fafc;padding:10px;border-radius:6px;border-left:3px solid #14b8a6;">
                         <b>${escaparHTML(res.choque.Hostname)}</b><br>
-                        <span style="color:#7a7563;">${escaparHTML(res.choque.ClienteCodigo)} — ${escaparHTML(res.choque.PisoNombre)}</span>
+                        <span style="color:#64748b;">${escaparHTML(res.choque.ClienteCodigo)} — ${escaparHTML(res.choque.PisoNombre)}</span>
                     </div></div>`,
                 confirmButtonText: 'Entendido',
                 buttonsStyling: false,
@@ -1909,13 +1919,16 @@ async function cargarConfiguracionPasiva(idCliente) {
         llenarSelectConfig(pasDns2,    dns2s,    '-- DNS 2 (opcional) --');
 
         pasDominio.disabled = false;
-        pasDominio.innerHTML = '<option value="">-- Dominio admin --</option>';
+        pasDominio.innerHTML = '<option value="">-- Usuario admin · Dominio --</option>';
         (doms || []).forEach(d => {
             const opt = document.createElement('option');
-            opt.value = d.Usuario;
+            opt.value = d.UsuarioAdmin || '';
+            opt.disabled = !d.UsuarioAdmin;
             opt.dataset.password = d.Password;
-            opt.dataset.descripcion = d.Descripcion || '';
-            opt.textContent = d.Descripcion ? `${d.Usuario} (${d.Descripcion})` : d.Usuario;
+            opt.dataset.nombreDominio = d.NombreDominio || '';
+            opt.textContent = d.UsuarioAdmin
+                ? `${d.NombreDominio} · ${d.UsuarioAdmin}`
+                : `${d.NombreDominio} · sin usuario admin`;
             pasDominio.appendChild(opt);
         });
         if (!doms || !doms.length) {
@@ -2281,7 +2294,7 @@ async function importarPasiva() {
         title: `¿Importar ${pendientes.length} equipo(s)?`,
         html: `<div style="text-align:left;font-size:0.9rem;">
             Se crearán <b>${pendientes.length}</b> equipos estáticos en <b>${escaparHTML(nombrePisoDestino)}</b>.
-            <div style="background:#F4F6F0;padding:10px;border-radius:6px;border-left:3px solid #516848;margin-top:10px;max-height:180px;overflow:auto;">
+            <div style="background:#f0fdfa;padding:10px;border-radius:6px;border-left:3px solid #0f766e;margin-top:10px;max-height:180px;overflow:auto;">
                 ${pendientes.map(f => `${escaparHTML(f.hostname)} — <code>${escaparHTML(f.ip)}</code>`).join('<br>')}
             </div></div>`,
         showCancelButton: true,

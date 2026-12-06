@@ -210,9 +210,9 @@ function pintarTabla() {
             ? '•'.repeat(Math.min(d.Password.length, 12))
             : '—';
 
-        const descripcionHTML = (d.Descripcion && d.Descripcion.trim())
-            ? `<span class="badge-desc">${escaparHTML(d.Descripcion)}</span>`
-            : `<span class="badge-desc vacia">— sin descripción —</span>`;
+        const usuarioAdminHTML = d.UsuarioAdmin
+            ? `<span class="badge-desc">${escaparHTML(d.UsuarioAdmin)}</span>`
+            : `<span class="badge-desc vacia">— sin usuario admin —</span>`;
 
         tr.innerHTML = `
             <td>
@@ -223,11 +223,11 @@ function pintarTabla() {
             <td>
                 <span class="badge-usuario">
                     ${iconoUsuarioSVG()}
-                    ${escaparHTML(d.Usuario)}
+                    ${escaparHTML(d.NombreDominio)}
                 </span>
             </td>
             <td><span class="password-celda">${passwordMostrada}</span></td>
-            <td>${descripcionHTML}</td>
+            <td>${usuarioAdminHTML}</td>
             <td class="acciones-tabla"></td>
         `;
         const celda = tr.querySelector('.acciones-tabla');
@@ -315,30 +315,30 @@ async function abrirCrear() {
                 <option value="">-- Cliente --</option>
                 ${opcionesClientes}
             </select>
-            <input id="swal-usuario" class="swal2-input" placeholder="Usuario">
+            <input id="swal-dominio" class="swal2-input" maxlength="100" placeholder="Nombre del dominio">
             <input id="swal-password" class="swal2-input" placeholder="Password">
-            <input id="swal-desc" class="swal2-input" placeholder="Descripción (opcional)">
+            <input id="swal-usuario-admin" class="swal2-input" maxlength="100" placeholder="Usuario administrador del dominio">
         `,
         focusConfirm: false,
-        showCancelButton: true,
+        showCloseButton: true,
+        allowEscapeKey: true,
         confirmButtonText: 'Guardar',
-        cancelButtonText: 'Cancelar',
         buttonsStyling: false,
         customClass: {
             popup:         'cl-confirm',
-            confirmButton: 'swal2-confirm swal2-styled',
-            cancelButton:  'swal2-cancel swal2-styled'
+            confirmButton: 'swal2-confirm swal2-styled'
         },
         preConfirm: () => {
             const idCliente = parseInt(document.getElementById('swal-cliente').value, 10);
-            const usuario = document.getElementById('swal-usuario').value.trim();
+            const nombreDominio = document.getElementById('swal-dominio').value.trim();
             const password = document.getElementById('swal-password').value;
-            const desc = document.getElementById('swal-desc').value.trim();
-            if (!idCliente || !usuario || !password) {
-                Swal.showValidationMessage('Cliente, usuario y password son obligatorios');
+            const usuarioAdmin = document.getElementById('swal-usuario-admin').value.trim();
+            if (!idCliente || !nombreDominio || nombreDominio.length > 100 ||
+                !password || !usuarioAdmin || usuarioAdmin.length > 100) {
+                Swal.showValidationMessage('Cliente, nombre del dominio, usuario administrador y password son obligatorios');
                 return false;
             }
-            return { idCliente, usuario, password, desc };
+            return { idCliente, nombreDominio, password, usuarioAdmin };
         }
     });
 
@@ -347,9 +347,9 @@ async function abrirCrear() {
     try {
         const res = await window.api.dominios.crear(
             formValues.idCliente,
-            formValues.usuario,
+            formValues.nombreDominio,
             formValues.password,
-            formValues.desc
+            formValues.usuarioAdmin
         );
         if (res && res.ok) {
             await cargarDominios();
@@ -366,36 +366,38 @@ async function abrirEditar(d) {
     const { value: formValues } = await Swal.fire({
         title: 'Editar dominio',
         html: `
-            <input id="swal-usuario" class="swal2-input" placeholder="Usuario" value="${escaparHTML(d.Usuario)}">
+            <input id="swal-dominio" class="swal2-input" maxlength="100" placeholder="Nombre del dominio" value="${escaparHTML(d.NombreDominio)}">
             <input id="swal-password" class="swal2-input" placeholder="Password" value="${escaparHTML(d.Password)}">
-            <input id="swal-desc" class="swal2-input" placeholder="Descripción" value="${escaparHTML(d.Descripcion ?? '')}">
+            <input id="swal-usuario-admin" class="swal2-input" maxlength="100" placeholder="Usuario administrador del dominio" value="${escaparHTML(d.UsuarioAdmin ?? '')}">
         `,
         focusConfirm: false,
-        showCancelButton: true,
+        showCloseButton: true,
+        allowEscapeKey: true,
         confirmButtonText: 'Guardar',
-        cancelButtonText: 'Cancelar',
         buttonsStyling: false,
         customClass: {
             popup:         'cl-confirm',
-            confirmButton: 'swal2-confirm swal2-styled',
-            cancelButton:  'swal2-cancel swal2-styled'
+            confirmButton: 'swal2-confirm swal2-styled'
         },
         preConfirm: () => {
-            const usuario = document.getElementById('swal-usuario').value.trim();
+            const nombreDominio = document.getElementById('swal-dominio').value.trim();
             const password = document.getElementById('swal-password').value;
-            const desc = document.getElementById('swal-desc').value.trim();
-            if (!usuario || !password) {
-                Swal.showValidationMessage('Usuario y password son obligatorios');
+            const usuarioAdmin = document.getElementById('swal-usuario-admin').value.trim();
+            if (!nombreDominio || nombreDominio.length > 100 || !password ||
+                !usuarioAdmin || usuarioAdmin.length > 100) {
+                Swal.showValidationMessage('Nombre del dominio, usuario administrador y password son obligatorios');
                 return false;
             }
-            return { usuario, password, desc };
+            return { nombreDominio, password, usuarioAdmin };
         }
     });
 
     if (!formValues) return;
 
     try {
-        const res = await window.api.dominios.actualizar(d.IdDominio, formValues.usuario, formValues.password, formValues.desc);
+        const res = await window.api.dominios.actualizar(
+            d.IdDominio, formValues.nombreDominio, formValues.password, formValues.usuarioAdmin
+        );
         if (res && res.ok) {
             await cargarDominios();
             toastExito(res.mensaje || 'Dominio actualizado');
@@ -414,18 +416,15 @@ async function eliminar(d) {
     const confirmacion = await Swal.fire({
         icon: 'warning',
         title: '¿Eliminar dominio?',
-        html: `Se eliminará <strong>${escaparHTML(d.Usuario)}</strong> de <strong>${escaparHTML(d.ClienteCodigo)}</strong>.<br>
-               Los equipos ya guardados con este usuario no se ven afectados.`,
-        showCancelButton: true,
+        html: `Se eliminará <strong>${escaparHTML(d.NombreDominio)}</strong> de <strong>${escaparHTML(d.ClienteCodigo)}</strong>.<br>
+               Los equipos ya guardados con esta cuenta administradora no se ven afectados.`,
+        showCloseButton: true,
+        allowEscapeKey: true,
         confirmButtonText: 'Sí, eliminar',
-        cancelButtonText: 'Cancelar',
-        reverseButtons: true,
-        focusCancel: true,
         buttonsStyling: false,
         customClass: {
             popup:         'cl-confirm',
-            confirmButton: 'swal2-confirm swal2-styled cl-peligro',
-            cancelButton:  'swal2-cancel swal2-styled'
+            confirmButton: 'swal2-confirm swal2-styled cl-peligro'
         }
     });
 

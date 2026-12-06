@@ -1,8 +1,8 @@
 :root {
     color-scheme: light;
     font-family: Poppins, "Segoe UI", sans-serif;
-    color: #263126;
-    background: #f2f4ee;
+    color: var(--gray-800, #0f172a);
+    background: var(--gray-100, #f3f6fb);
 }
 
 * { box-sizing: border-box; }
@@ -14,18 +14,18 @@ body {
     padding: 28px;
     place-items: center;
     background:
-        radial-gradient(circle at 15% 15%, rgba(161, 177, 137, .2), transparent 34%),
-        radial-gradient(circle at 90% 85%, rgba(204, 190, 133, .2), transparent 32%),
-        #f2f4ee;
+        radial-gradient(circle at 15% 15%, rgba(37, 99, 235, .12), transparent 34%),
+        radial-gradient(circle at 90% 85%, rgba(20, 184, 166, .12), transparent 32%),
+        var(--gray-100, #f3f6fb);
 }
 
 .setup-card {
     width: min(100%, 520px);
     padding: 38px;
-    border: 1px solid #e4e9df;
+    border: 1px solid var(--gray-200, #e2e8f0);
     border-radius: 22px;
     background: #fff;
-    box-shadow: 0 24px 70px rgba(35, 48, 34, .12);
+    box-shadow: var(--shadow-xl, 0 24px 48px -12px rgba(15, 23, 42, .15));
 }
 
 .setup-icon {
@@ -35,13 +35,14 @@ body {
     margin-bottom: 20px;
     place-items: center;
     border-radius: 15px;
-    background: #eef2e9;
+    color: var(--ui-primary, #2563eb);
+    background: var(--ui-primary-soft, #dbeafe);
     font-size: 1.4rem;
 }
 
 .eyebrow {
     margin: 0 0 8px;
-    color: #647a56;
+    color: var(--ui-primary, #2563eb);
     font-size: .68rem;
     font-weight: 800;
     letter-spacing: .14em;
@@ -54,7 +55,7 @@ h1 {
 }
 
 .intro, .security-note {
-    color: #667164;
+    color: var(--gray-600, #475569);
     font-size: .86rem;
     line-height: 1.55;
 }
@@ -69,12 +70,12 @@ label {
     font-weight: 700;
 }
 
-label span { color: #858e80; font-weight: 400; }
+label span { color: var(--gray-500, #64748b); font-weight: 400; }
 
 .hint {
     display: none;
     margin-top: -2px;
-    color: #647a56;
+    color: var(--ui-primary, #2563eb);
     font-size: .72rem;
     line-height: 1.4;
 }
@@ -85,7 +86,7 @@ input {
     width: 100%;
     height: 43px;
     padding: 0 12px;
-    border: 1px solid #dce2d8;
+    border: 1px solid var(--gray-300, #cbd5e1);
     border-radius: 9px;
     outline: none;
     background: #fff;
@@ -93,8 +94,8 @@ input {
 }
 
 input:focus {
-    border-color: #708766;
-    box-shadow: 0 0 0 3px rgba(112, 135, 102, .14);
+    border-color: var(--ui-primary, #2563eb);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, .14);
 }
 
 button {
@@ -103,12 +104,12 @@ button {
     border: 0;
     border-radius: 10px;
     color: #fff;
-    background: #526b49;
+    background: var(--ui-primary, #2563eb);
     font: 700 .88rem Poppins, "Segoe UI", sans-serif;
     cursor: pointer;
 }
 
-button:hover { background: #435a3b; }
+button:hover { background: var(--ui-primary-hover, #1d4ed8); }
 button:disabled { opacity: .65; cursor: wait; }
 
 .message {
@@ -121,8 +122,8 @@ button:disabled { opacity: .65; cursor: wait; }
 }
 
 .message.visible { display: block; }
-.message.error { color: #8a3027; background: #fff0ed; }
-.message.success { color: #37603a; background: #edf7ec; }
+.message.error { color: #991b1b; background: #fef2f2; }
+.message.success { color: #0f766e; background: #ccfbf1; }
 .security-note { margin: 18px 0 0; font-size: .73rem; }
 
 @media (max-width: 520px) {

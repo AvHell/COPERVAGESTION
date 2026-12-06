@@ -3,9 +3,9 @@
    ========================================================= */
 const Swal = window.Swal;
 
-/* Color oliva por defecto: mismo valor que usa la capa de datos
+/* Color azul por defecto: mismo valor que usa la capa de datos
    (src/js/db/roles.js) y el input de roles.html. */
-const COLOR_DEFECTO = '#6E7B5B';
+const COLOR_DEFECTO = '#2563EB';
 
 /* =========================================================
    TOASTS — versión limpia
@@ -195,7 +195,6 @@ function cerrarModal() {
 }
 
 document.getElementById('modal-rol-cerrar').addEventListener('click', cerrarModal);
-document.getElementById('btn-cancelar').addEventListener('click', cerrarModal);
 modalRol.addEventListener('click', (e) => {
     if (e.target === modalRol) cerrarModal();
 });
@@ -441,16 +440,13 @@ async function eliminarRol(id) {
         icon: 'warning',
         title: '¿Eliminar rol?',
         html: `Se eliminará <strong>${escaparHTML(nombreMostrar)}</strong>.<br>Esta acción no se puede deshacer.`,
-        showCancelButton: true,
+        showCloseButton: true,
+        allowEscapeKey: true,
         confirmButtonText: 'Sí, eliminar',
-        cancelButtonText: 'Cancelar',
-        reverseButtons: true,
-        focusCancel: true,
         buttonsStyling: false,
         customClass: {
             popup:         'cl-confirm',
-            confirmButton: 'swal2-confirm swal2-styled cl-peligro',
-            cancelButton:  'swal2-cancel swal2-styled'
+            confirmButton: 'swal2-confirm swal2-styled cl-peligro'
         }
     });
 

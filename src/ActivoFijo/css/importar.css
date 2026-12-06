@@ -1,40 +1,40 @@
 /* =========================================================
-   IMPORTACIÓN MASIVA — Paleta Tierra / Oliva
+   IMPORTACIÓN MASIVA — Paleta Azul / Turquesa
    ========================================================= */
 
 :root {
-    --tierra-oro:     #A99A63;
-    --tierra-crema:   #FFF7E8;
-    --tierra-arena:   #C7BFA2;
-    --tierra-oliva:   #6E7B5B;
-    --tierra-carbon:  #2E3228;
+    --tierra-oro:     #14b8a6;
+    --tierra-crema:   #f8fafc;
+    --tierra-arena:   #cbd5e1;
+    --tierra-oliva:   #2563eb;
+    --tierra-carbon:  #0f172a;
 
-    --carbon-600: #4a5042;
+    --carbon-600: #1e293b;
 
-    --rojo-base:   #B5442E;
-    --rojo-hover:  #9c3823;
-    --rojo-soft:   #F3DED6;
-    --rojo-text:   #7a2a1b;
+    --rojo-base:   #dc2626;
+    --rojo-hover:  #b91c1c;
+    --rojo-soft:   #fee2e2;
+    --rojo-text:   #991b1b;
 
     --verde-ok:    #15803d;
     --verde-ok-bg: #dcfce7;
     --verde-ok-br: #86efac;
 
-    --gray-50:  #faf8f2;
-    --gray-100: #f4f0e6;
-    --gray-200: #e6e0cf;
-    --gray-300: #cfc7b0;
-    --gray-400: #a8a08a;
-    --gray-500: #7a7563;
-    --gray-600: #575347;
-    --gray-700: #3f3c33;
-    --gray-800: #2e3228;
-    --gray-900: #1d201a;
+    --gray-50:  #f8fafc;
+    --gray-100: #f3f6fb;
+    --gray-200: #e2e8f0;
+    --gray-300: #cbd5e1;
+    --gray-400: #94a3b8;
+    --gray-500: #64748b;
+    --gray-600: #475569;
+    --gray-700: #334155;
+    --gray-800: #0f172a;
+    --gray-900: #0f172a;
 
-    --shadow-xs: 0 1px 2px rgba(46,50,40,0.05);
-    --shadow-sm: 0 1px 3px rgba(46,50,40,0.07), 0 1px 2px rgba(46,50,40,0.04);
-    --shadow-md: 0 4px 12px -2px rgba(46,50,40,0.09), 0 2px 6px -2px rgba(46,50,40,0.05);
-    --shadow-lg: 0 12px 28px -6px rgba(46,50,40,0.11), 0 6px 12px -4px rgba(46,50,40,0.06);
+    --shadow-xs: 0 1px 2px rgba(15,23,42,.05);
+    --shadow-sm: 0 1px 3px rgba(15,23,42,.07), 0 1px 2px rgba(15,23,42,.04);
+    --shadow-md: 0 4px 12px -2px rgba(15,23,42,.09), 0 2px 6px -2px rgba(15,23,42,.05);
+    --shadow-lg: 0 12px 28px -6px rgba(15,23,42,.11), 0 6px 12px -4px rgba(15,23,42,.06);
 
     --radius-sm: 8px;
     --radius-md: 12px;

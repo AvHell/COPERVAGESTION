@@ -770,7 +770,7 @@ async function crearRangosFragmentados() {
         title: '¿Crear rangos fragmentados?',
         html: `<div style="text-align:left;font-size:0.9rem;">
             Se crearán ${bloques.length} rangos para el cliente seleccionado:<br><br>
-            <div style="background:#F4F6F0;padding:10px;border-radius:6px;border-left:3px solid #516848;">
+            <div style="background:#f0fdfa;padding:10px;border-radius:6px;border-left:3px solid #0f766e;">
                 ${detalle}
             </div>
             <p style="margin-top:10px;color:#7a7563;">

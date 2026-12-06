@@ -194,8 +194,8 @@ contextBridge.exposeInMainWorld('api', {
     dominios: {
         listarPorCliente: (idCliente)          => ipcRenderer.invoke('dominios:listarPorCliente', idCliente),
         listarTodas:      (filtros)            => ipcRenderer.invoke('dominios:listarTodas', filtros),
-        crear:            (idCliente, u, p, d) => ipcRenderer.invoke('dominios:crear', idCliente, u, p, d),
-        actualizar:       (id, u, p, d)        => ipcRenderer.invoke('dominios:actualizar', id, u, p, d),
+        crear:            (idCliente, nombreDominio, password, usuarioAdmin) => ipcRenderer.invoke('dominios:crear', idCliente, nombreDominio, password, usuarioAdmin),
+        actualizar:       (id, nombreDominio, password, usuarioAdmin) => ipcRenderer.invoke('dominios:actualizar', id, nombreDominio, password, usuarioAdmin),
         eliminar:         (id)                 => ipcRenderer.invoke('dominios:eliminar', id)
     },
 

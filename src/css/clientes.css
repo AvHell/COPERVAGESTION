@@ -42,7 +42,7 @@ html, body { height: 100%; }
 
     /* Acento dorado de la cabecera (mismo oro que Catálogos/Equipos) y ancho
        máximo compartido para que el contenido quede alineado con el resto. */
-    --cl-oro:         #A99A63;
+    --cl-oro:         #14b8a6;
     --cl-ancho:       1440px;
 }
 
@@ -637,7 +637,7 @@ button svg, button .icono-svg {
 
 /* Barra de progreso del timer */
 .swal2-toast.cl-toast .swal2-timer-progress-bar {
-    background: linear-gradient(90deg, #1e3a5f 0%, #274d7a 100%);
+    background: linear-gradient(90deg, var(--cl-azul) 0%, var(--cl-azul-hover) 100%);
     height: 3px;
 }
 

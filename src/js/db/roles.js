@@ -1,8 +1,8 @@
 const { getPool, sql } = require('./conexion');
 
-/* Color oliva de la paleta: único valor por defecto de la capa de datos.
+/* Color azul de la paleta: único valor por defecto de la capa de datos.
    Debe coincidir con el que muestran los formularios (roles.html). */
-const COLOR_DEFECTO = '#6E7B5B';
+const COLOR_DEFECTO = '#2563EB';
 
 let columnasColorPromise = null;
 

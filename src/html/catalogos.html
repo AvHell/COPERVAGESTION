@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#2E3228">
+    <meta name="theme-color" content="#0f172a">
     <title>Catálogos del Sistema</title>
 
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
@@ -295,7 +295,7 @@
             <div class="panel-header">
                 <div class="panel-title">
                     <h2>Dominios</h2>
-                    <p>Credenciales administrativas por cliente</p>
+                    <p>Dominios y cuentas de administración por cliente</p>
                 </div>
                 <div class="panel-actions">
                     <div class="filtro-group">
@@ -307,7 +307,7 @@
                             <circle cx="11" cy="11" r="8"/>
                             <line x1="21" y1="21" x2="16.65" y2="16.65"/>
                         </svg>
-                        <input type="text" id="dom-filtro-busqueda" placeholder="Buscar usuario o descripción...">
+                        <input type="text" id="dom-filtro-busqueda" placeholder="Buscar dominio o usuario administrador...">
                     </div>
                     <button id="dom-btn-nuevo" class="btn-primary">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -323,9 +323,9 @@
                     <thead>
                         <tr>
                             <th style="width:140px;">Cliente</th>
-                            <th style="width:25%;">Usuario</th>
+                            <th style="width:25%;">Nombre del dominio</th>
                             <th style="width:140px;">Password</th>
-                            <th>Descripción</th>
+                            <th>Usuario administrador</th>
                             <th style="width:120px; text-align:right;">Acciones</th>
                         </tr>
                     </thead>
@@ -423,7 +423,7 @@
                     <div class="field field-color">
                         <label for="cli-color">Color del cliente</label>
                         <div class="color-picker-field">
-                            <input type="color" id="cli-color" value="#6E7B5B" aria-label="Color hexadecimal del cliente">
+                            <input type="color" id="cli-color" value="#2563EB" aria-label="Color hexadecimal del cliente">
                             <span>El color se utilizará en las etiquetas y vistas del sistema.</span>
                         </div>
                     </div>
@@ -532,7 +532,7 @@
                     <div class="field field-color">
                         <label for="rol-color">Color del rol</label>
                         <div class="color-picker-field">
-                            <input type="color" id="rol-color" value="#6E7B5B" aria-label="Color hexadecimal del rol">
+                            <input type="color" id="rol-color" value="#2563EB" aria-label="Color hexadecimal del rol">
                             <span>El color se utilizará en las etiquetas y vistas del sistema.</span>
                         </div>
                     </div>

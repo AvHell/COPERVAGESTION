@@ -875,9 +875,9 @@
           title: '¿Cerrar sesión?',
           text: 'Se cerrará tu sesión actual.',
           icon: 'question',
-          showCancelButton: true,
-          confirmButtonText: 'Cerrar sesión',
-          cancelButtonText: 'Cancelar'
+          showCloseButton: true,
+          allowEscapeKey: true,
+          confirmButtonText: 'Cerrar sesión'
         });
         if (!result.isConfirmed) return;
       }
@@ -903,16 +903,16 @@
       .global-toast-container { background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
       .swal2-popup.swal2-toast .swal2-close { display: none !important; }
       .swal2-container:has(.swal2-popup.swal2-toast) { background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-      .app-swal-container { background: rgba(24, 30, 25, .48) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-      .swal2-popup.app-swal-popup { padding: 1.65rem !important; border: 1px solid rgba(81, 104, 72, .16) !important; border-radius: 20px !important; color: #263126 !important; background: #fff !important; box-shadow: 0 24px 70px rgba(18, 30, 20, .24) !important; font-family: Poppins, system-ui, sans-serif !important; }
-      .app-swal-popup .swal2-title { color: #263126 !important; font: 800 1.25rem/1.3 Poppins, sans-serif !important; }
-      .app-swal-popup .swal2-html-container { margin-top: .55rem !important; color: #687365 !important; font-size: .92rem !important; line-height: 1.55 !important; }
+      .app-swal-container { background: rgba(15, 23, 42, .48) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+      .swal2-popup.app-swal-popup { padding: 1.65rem !important; border: 1px solid rgba(37, 99, 235, .16) !important; border-radius: 20px !important; color: #0f172a !important; background: #fff !important; box-shadow: 0 24px 70px rgba(15, 23, 42, .24) !important; font-family: Poppins, system-ui, sans-serif !important; }
+      .app-swal-popup .swal2-title { color: #0f172a !important; font: 800 1.25rem/1.3 Poppins, sans-serif !important; }
+      .app-swal-popup .swal2-html-container { margin-top: .55rem !important; color: #475569 !important; font-size: .92rem !important; line-height: 1.55 !important; }
       .app-swal-popup .swal2-actions { gap: .65rem !important; margin-top: 1.35rem !important; }
       .app-swal-confirm-button, .app-swal-cancel-button { min-height: 42px !important; padding: 0 1.15rem !important; border: 0 !important; border-radius: 11px !important; font: 700 .85rem Poppins, system-ui, sans-serif !important; transition: transform .16s ease, box-shadow .16s ease, background .16s ease !important; }
-      .app-swal-confirm-button { color: #fff !important; background: #526b49 !important; box-shadow: 0 5px 12px rgba(82, 107, 73, .22) !important; }
-      .app-swal-confirm-button:hover { background: #435a3b !important; box-shadow: 0 7px 16px rgba(82, 107, 73, .28) !important; transform: translateY(-1px); }
-      .app-swal-cancel-button { color: #445044 !important; background: #edf0e9 !important; }
-      .app-swal-cancel-button:hover { background: #e1e6dc !important; transform: translateY(-1px); }
+      .app-swal-confirm-button { color: #fff !important; background: #2563eb !important; box-shadow: 0 5px 12px rgba(37, 99, 235, .22) !important; }
+      .app-swal-confirm-button:hover { background: #1d4ed8 !important; box-shadow: 0 7px 16px rgba(37, 99, 235, .28) !important; transform: translateY(-1px); }
+      .app-swal-cancel-button { color: #334155 !important; background: #f1f5f9 !important; }
+      .app-swal-cancel-button:hover { background: #e2e8f0 !important; transform: translateY(-1px); }
       @media (prefers-reduced-motion: reduce) { .app-swal-confirm-button, .app-swal-cancel-button { transition: none !important; } }
     `;
     document.head.appendChild(style);

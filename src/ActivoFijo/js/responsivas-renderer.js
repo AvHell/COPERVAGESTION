@@ -1,6 +1,6 @@
 /* =========================================================
    ACTIVO FIJO — RENDERER DE RESPONSIVAS
-   Paleta Tierra / Oliva · Tooltips · Modales sin inputs nativos
+   Paleta Azul / Turquesa · Tooltips · Modales sin inputs nativos
    ========================================================= */
 const Swal = window.Swal;
 

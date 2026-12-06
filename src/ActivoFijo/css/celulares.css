@@ -26,7 +26,7 @@
 }
 
 .cel-resumen-card--total {
-    border-color: rgba(110, 123, 91, 0.35);
+    border-color: rgba(37, 99, 235, 0.26);
     background: linear-gradient(135deg, #fff 0%, var(--tierra-crema) 100%);
 }
 
@@ -74,7 +74,7 @@
     gap: 18px;
     margin-bottom: 16px;
     padding: 18px 20px;
-    border: 1px solid rgba(110, 123, 91, 0.24);
+    border: 1px solid rgba(37, 99, 235, 0.2);
     border-radius: var(--radius-lg);
     background: linear-gradient(120deg, #fff 0%, var(--tierra-crema) 100%);
     box-shadow: var(--shadow-sm);
@@ -150,10 +150,10 @@
     display: inline-flex;
     align-items: center;
     padding: 4px 9px;
-    border: 1px solid rgba(110, 123, 91, 0.28);
+    border: 1px solid rgba(20, 184, 166, 0.28);
     border-radius: 999px;
-    background: rgba(110, 123, 91, 0.1);
-    color: #4c5738;
+    background: #f0fdfa;
+    color: #0f766e;
     font: 700 0.67rem var(--font-display);
     white-space: nowrap;
 }
@@ -164,25 +164,18 @@
     color: #9c5847;
 }
 
-/* ---------- Tablas anchas (responsiva de cambios) ----------
-   El historial tiene 4 columnas con textos largos: si no cabe, el
-   contenedor scrollea en horizontal. Para que ese scroll no rompa el
-   layout de la página, el ajuste va aquí y el resto de la tarjeta
-   (borde + sombra) se conserva con el padding negativo. */
+/* ---------- Tablas anchas ----------
+   Cada tabla ancha tiene un solo contenedor desplazable; el overflow no
+   se propaga al documento y deja intactas las tarjetas que lo contienen. */
 .cel-tabla-scroll {
+    width: 100%;
+    max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 2px;
-    margin: -2px;
-    border-radius: var(--radius-lg);
-}
-
-/* La tarjeta (borde + sombra) tiene que cubrir TODO el ancho de la tabla:
-   dentro de un contenedor con scroll, un <div> normal se queda en el ancho
-   visible y la tabla se saldría por fuera del borde. */
-.cel-tabla-scroll > .card-tabla {
-    width: max-content;
-    min-width: 100%;
+    padding: 0;
+    margin: 0;
+    border-radius: 0;
+    overscroll-behavior-x: contain;
 }
 
 /* ============================================================
@@ -191,10 +184,6 @@
 .tabs-main {
     width: 100%;
     max-width: none;
-}
-
-.cel-tabla-scroll {
-    width: 100%;
 }
 
 .cel-tabla-stock {
@@ -337,9 +326,9 @@
 }
 
 .cel-stock-estado--asignado {
-    border-color: rgba(110, 123, 91, 0.28);
-    background: rgba(110, 123, 91, 0.12);
-    color: #4c5738;
+    border-color: #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
 }
 
 .cel-stock-estado--baja {
@@ -416,7 +405,7 @@
 .cel-stock-form .cel-swal-nota {
     margin-bottom: 16px;
     padding: 12px 14px;
-    border: 1px solid rgba(110, 123, 91, 0.2);
+    border: 1px solid rgba(37, 99, 235, 0.2);
     border-radius: 10px;
     background: var(--tierra-crema);
 }
@@ -450,7 +439,7 @@
 .cel-stock-form .swal-cat-input:focus {
     border-color: var(--tierra-oliva);
     outline: none;
-    box-shadow: 0 0 0 3px rgba(110, 123, 91, 0.14);
+    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.18);
 }
 
 .cel-stock-form textarea.swal-cat-input {
@@ -566,12 +555,12 @@
 }
 
 .cel-ident strong {
-    color: var(--gray-800, #2E3228);
+    color: var(--gray-800, #0f172a);
     font-weight: 600;
 }
 
 .cel-sub {
-    color: var(--gray-500, #8A8F84);
+    color: var(--gray-500, #64748b);
     font-size: 0.74rem;
     font-variant-numeric: tabular-nums;
 }
@@ -581,22 +570,34 @@
     align-items: center;
     max-width: none;
     padding: 3px 9px;
-    border: 1px solid rgba(110, 123, 91, 0.28);
+    border: 1px solid #99f6e4;
     border-radius: 999px;
-    background: rgba(110, 123, 91, 0.11);
-    color: #4C5738;
+    background: #f0fdfa;
+    color: #0f766e;
     font: 700 0.68rem var(--font-display);
     line-height: 1.35;
     white-space: normal;
     overflow-wrap: normal;
 }
 
-#card-tabla {
+#card-tabla,
+#card-tabla-eliminados {
+    width: 100%;
+    max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
 }
 
-#card-tabla .data-table {
+#card-tabla {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+#card-tabla .data-table,
+#card-tabla-eliminados .data-table {
     min-width: 1180px;
 }
 
@@ -610,7 +611,7 @@
 }
 
 .cel-tenue {
-    color: var(--gray-400, #A8ADA2);
+    color: var(--gray-400, #94a3b8);
 }
 
 /* ---------- Chips Sí / No (línea nueva) ---------- */
@@ -627,15 +628,15 @@
 }
 
 .cel-chip--si {
-    background: rgba(110, 123, 91, 0.14);
-    border-color: rgba(110, 123, 91, 0.3);
-    color: #4C5738;
+    background: #f0fdfa;
+    border-color: #99f6e4;
+    color: #0f766e;
 }
 
 .cel-chip--no {
-    background: var(--gray-100, #F1F2EE);
-    border-color: var(--gray-200, #E3E5DF);
-    color: var(--gray-500, #8A8F84);
+    background: var(--gray-100, #f1f5f9);
+    border-color: var(--gray-200, #e2e8f0);
+    color: var(--gray-500, #64748b);
 }
 
 /* ---------- Acciones de fila ---------- */
@@ -648,7 +649,7 @@
 
 /* ---------- Detalles del formulario ---------- */
 .cel-opcional {
-    color: var(--gray-400, #A8ADA2);
+    color: var(--gray-400, #94a3b8);
     font-weight: 400;
     font-size: 0.72rem;
 }
@@ -673,14 +674,14 @@
 .cel-switch input {
     width: 16px;
     height: 16px;
-    accent-color: var(--tierra-oliva, #6E7B5B);
+    accent-color: var(--tierra-oliva, #2563eb);
     cursor: pointer;
 }
 
 /* ---------- Historial ---------- */
 .cel-historial-nota {
     margin: 0 0 12px;
-    color: var(--gray-500, #8A8F84);
+    color: var(--gray-500, #64748b);
     font-size: 0.79rem;
     line-height: 1.5;
 }
@@ -709,7 +710,7 @@
 #cat-paneles .crud-catalogo {
     width: 100%;
     padding: 18px;
-    border-color: rgba(110, 123, 91, 0.22);
+    border-color: rgba(37, 99, 235, 0.2);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-sm);
 }
@@ -785,10 +786,37 @@
     }
 }
 
+/* El resaltado es visible en escritorio; en móvil se aplica al borde de la tarjeta. */
+#card-tabla .data-table tbody tr,
+#card-tabla-eliminados .data-table tbody tr,
+.cel-tabla-scroll .data-table tbody tr {
+    transition: background-color .15s ease, box-shadow .15s ease, border-color .15s ease;
+}
+
+#card-tabla .data-table tbody tr:hover td,
+#card-tabla-eliminados .data-table tbody tr:hover td,
+.cel-tabla-scroll .data-table tbody tr:hover td {
+    background: #dbeafe;
+}
+
 /* En móvil responsivas.css convierte .data-table en tarjetas apiladas y
    etiqueta cada celda con su data-label; el scroll horizontal del
    historial estorbaría, así que se anula. */
 @media (max-width: 768px) {
+    .subnav-bar {
+        width: 100%;
+        max-width: 100%;
+        padding: 10px 12px;
+        overflow: hidden;
+    }
+
+    .tabs-vista {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        overflow-x: auto;
+    }
+
     .cel-btn-exportar span {
         display: none;
     }
@@ -806,18 +834,13 @@
         border-radius: 0;
     }
 
-    /* Sin scroll horizontal la tarjeta vuelve a ser un bloque normal
-       (responsivas.css ya la deja transparente en móvil). */
-    .cel-tabla-scroll > .card-tabla {
-        width: auto;
-        min-width: 0;
-    }
-
-    #card-tabla {
+    #card-tabla,
+    #card-tabla-eliminados {
         overflow: visible;
     }
 
-    #card-tabla .data-table {
+    #card-tabla .data-table,
+    #card-tabla-eliminados .data-table {
         min-width: 0;
     }
 
@@ -828,6 +851,7 @@
 
     .cel-tabla-stock,
     .cel-tabla-inventario,
+    .cel-tabla-historial,
     #cat-paneles .cel-tabla-catalogos {
         min-width: 0;
     }
@@ -835,6 +859,22 @@
     .cel-vista-banner {
         align-items: flex-start;
         flex-direction: column;
+    }
+
+    .data-table tbody tr:hover {
+        border-color: #60a5fa;
+        background: #dbeafe;
+        box-shadow: var(--shadow-sm);
+    }
+
+    .data-table tbody tr:hover td {
+        background: transparent;
+    }
+
+    #card-tabla .data-table tbody tr:hover td,
+    #card-tabla-eliminados .data-table tbody tr:hover td,
+    .cel-tabla-scroll .data-table tbody tr:hover td {
+        background: transparent;
     }
 
     .cel-vista-metricas {
@@ -932,9 +972,9 @@
 }
 
 .cel-badge--asignado {
-    border-color: rgba(110, 123, 91, 0.3);
-    background: rgba(110, 123, 91, 0.12);
-    color: #4c5738;
+    border-color: #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
 }
 
 .cel-badge--firma-pendiente {

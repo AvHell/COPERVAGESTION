@@ -5,10 +5,10 @@
 
 const Swal = window.Swal;
 
-/* Color oliva por defecto para clientes y roles: mismo valor que usan
+/* Color azul por defecto para clientes y roles: mismo valor que usan
    las capas de datos (src/js/db/clientes.js y src/js/db/roles.js) y los
    inputs de color de catalogos.html. */
-const COLOR_DEFECTO = '#6E7B5B';
+const COLOR_DEFECTO = '#2563EB';
 
 /* =========================================================
    ALERTAS MODALES
@@ -60,6 +60,15 @@ function escaparHTML(str) {
     return String(str ?? '')
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function habilitarEscapeModal(modal, cerrarModal) {
+    modal.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && modal.style.display === 'flex') {
+            event.preventDefault();
+            cerrarModal();
+        }
+    });
 }
 
 /* =========================================================
@@ -362,6 +371,7 @@ const TabClientes = (() => {
         });
 
         $('modal-cliente-cerrar').addEventListener('click', cerrarModal);
+        habilitarEscapeModal(modal, cerrarModal);
         modal.addEventListener('click', (e) => { if (e.target === modal) cerrarModal(); });
 
         formulario.addEventListener('submit', async (e) => {
@@ -643,6 +653,7 @@ const TabPisos = (() => {
         });
 
         $('modal-piso-cerrar').addEventListener('click', cerrarModal);
+        habilitarEscapeModal(modal, cerrarModal);
         modal.addEventListener('click', (e) => { if (e.target === modal) cerrarModal(); });
 
         formulario.addEventListener('submit', async (e) => {
@@ -891,6 +902,7 @@ const TabRoles = (() => {
         });
 
         $('modal-rol-cerrar').addEventListener('click', cerrarModal);
+        habilitarEscapeModal(modal, cerrarModal);
         modal.addEventListener('click', (e) => { if (e.target === modal) cerrarModal(); });
 
         formulario.addEventListener('submit', async (e) => {
@@ -973,7 +985,7 @@ const TabDominios = (() => {
         tbody.innerHTML = '';
         if (!dominios || dominios.length === 0) {
             const tr = document.createElement('tr');
-            tr.innerHTML = `<td colspan="5" class="empty-td" style="text-align:center;color:#a8a08a;padding:40px;font-style:italic;font-size:0.88rem;">Sin dominios registrados</td>`;
+            tr.innerHTML = `<td colspan="5" class="empty-td" style="text-align:center;color:var(--gray-500);padding:40px;font-style:italic;font-size:0.88rem;">Sin dominios registrados</td>`;
             tbody.appendChild(tr);
             pagDom.mostrar(false);
             return;
@@ -986,15 +998,15 @@ const TabDominios = (() => {
             const passHTML = tienePass
                 ? `<span class="pass-plano">${escaparHTML(d.Password)}</span>`
                 : `<span class="pass-plano sin-dato" style="background:var(--gray-100); color:var(--gray-400); border-color:var(--gray-200);">sin contraseña</span>`;
-            const descHTML = (d.Descripcion && d.Descripcion.trim())
-                ? `<span class="badge-desc">${escaparHTML(d.Descripcion)}</span>`
-                : `<span class="badge-desc vacia">— sin descripción —</span>`;
+            const usuarioAdminHTML = d.UsuarioAdmin
+                ? `<span class="badge-desc">${escaparHTML(d.UsuarioAdmin)}</span>`
+                : `<span class="badge-desc vacia">— sin usuario admin —</span>`;
 
             tr.innerHTML = `
                 <td data-label="Cliente">${renderBadgeCliente(d.ClienteCodigo)}</td>
-                <td data-label="Usuario"><span class="badge-nombre">${escaparHTML(d.Usuario)}</span></td>
+                <td data-label="Nombre del dominio"><span class="badge-nombre">${escaparHTML(d.NombreDominio)}</span></td>
                 <td data-label="Password">${passHTML}</td>
-                <td data-label="Descripción">${descHTML}</td>
+                <td data-label="Usuario administrador">${usuarioAdminHTML}</td>
                 <td data-label="Acciones" class="acciones-tabla"></td>
             `;
             const celda = tr.querySelector('.acciones-tabla');
@@ -1039,12 +1051,13 @@ const TabDominios = (() => {
                     <option value="">-- Selecciona cliente --</option>
                     ${opciones}
                 </select>
-                <input id="swal-usuario" class="swal2-input" placeholder="Usuario">
+                <input id="swal-dominio" class="swal2-input" maxlength="100" placeholder="Nombre del dominio">
                 <input id="swal-password" class="swal2-input" placeholder="Password">
-                <input id="swal-desc" class="swal2-input" placeholder="Descripción (opcional)">
+                <input id="swal-usuario-admin" class="swal2-input" maxlength="100" placeholder="Usuario administrador del dominio">
             `,
             focusConfirm: false,
             showCloseButton: true,
+            allowEscapeKey: true,
             confirmButtonText: 'Guardar',
             buttonsStyling: false,
             customClass: {
@@ -1053,21 +1066,22 @@ const TabDominios = (() => {
             },
             preConfirm: () => {
                 const idCliente = parseInt($('swal-cliente').value, 10);
-                const usuario = $('swal-usuario').value.trim();
+                const nombreDominio = $('swal-dominio').value.trim();
                 const password = $('swal-password').value;
-                const desc = $('swal-desc').value.trim();
-                if (!idCliente || !usuario || !password) {
-                    Swal.showValidationMessage('Cliente, usuario y password son obligatorios');
+                const usuarioAdmin = $('swal-usuario-admin').value.trim();
+                if (!idCliente || !nombreDominio || nombreDominio.length > 100 ||
+                    !password || !usuarioAdmin || usuarioAdmin.length > 100) {
+                    Swal.showValidationMessage('Cliente, nombre del dominio, usuario administrador y password son obligatorios');
                     return false;
                 }
-                return { idCliente, usuario, password, desc };
+                return { idCliente, nombreDominio, password, usuarioAdmin };
             }
         });
 
         if (!formValues) return;
         try {
             const res = await window.api.dominios.crear(
-                formValues.idCliente, formValues.usuario, formValues.password, formValues.desc
+                formValues.idCliente, formValues.nombreDominio, formValues.password, formValues.usuarioAdmin
             );
             if (res && res.ok) {
                 await cargar();
@@ -1084,12 +1098,13 @@ const TabDominios = (() => {
         const { value: formValues } = await Swal.fire({
             title: 'Editar dominio',
             html: `
-                <input id="swal-usuario" class="swal2-input" placeholder="Usuario" value="${escaparHTML(d.Usuario)}">
+                <input id="swal-dominio" class="swal2-input" maxlength="100" placeholder="Nombre del dominio" value="${escaparHTML(d.NombreDominio)}">
                 <input id="swal-password" class="swal2-input" placeholder="Password" value="${escaparHTML(d.Password)}">
-                <input id="swal-desc" class="swal2-input" placeholder="Descripción" value="${escaparHTML(d.Descripcion ?? '')}">
+                <input id="swal-usuario-admin" class="swal2-input" maxlength="100" placeholder="Usuario administrador del dominio" value="${escaparHTML(d.UsuarioAdmin ?? '')}">
             `,
             focusConfirm: false,
             showCloseButton: true,
+            allowEscapeKey: true,
             confirmButtonText: 'Guardar',
             buttonsStyling: false,
             customClass: {
@@ -1097,21 +1112,22 @@ const TabDominios = (() => {
                 confirmButton: 'swal2-confirm swal2-styled'
             },
             preConfirm: () => {
-                const usuario = $('swal-usuario').value.trim();
+                const nombreDominio = $('swal-dominio').value.trim();
                 const password = $('swal-password').value;
-                const desc = $('swal-desc').value.trim();
-                if (!usuario || !password) {
-                    Swal.showValidationMessage('Usuario y password son obligatorios');
+                const usuarioAdmin = $('swal-usuario-admin').value.trim();
+                if (!nombreDominio || nombreDominio.length > 100 || !password ||
+                    !usuarioAdmin || usuarioAdmin.length > 100) {
+                    Swal.showValidationMessage('Nombre del dominio, usuario administrador y password son obligatorios');
                     return false;
                 }
-                return { usuario, password, desc };
+                return { nombreDominio, password, usuarioAdmin };
             }
         });
 
         if (!formValues) return;
         try {
             const res = await window.api.dominios.actualizar(
-                d.IdDominio, formValues.usuario, formValues.password, formValues.desc
+                d.IdDominio, formValues.nombreDominio, formValues.password, formValues.usuarioAdmin
             );
             if (res && res.ok) {
                 await cargar();
@@ -1128,7 +1144,7 @@ const TabDominios = (() => {
         const confirmacion = await Swal.fire({
             icon: 'warning',
             title: '¿Eliminar dominio?',
-            html: `Se eliminará <strong>${escaparHTML(d.Usuario)}</strong> del cliente <strong>${escaparHTML(d.ClienteCodigo)}</strong>.<br>Esta acción no se puede deshacer.`,
+            html: `Se eliminará <strong>${escaparHTML(d.NombreDominio)}</strong> del cliente <strong>${escaparHTML(d.ClienteCodigo)}</strong>.<br>Esta acción no se puede deshacer.`,
             showCloseButton: true,
             confirmButtonText: 'Sí, eliminar',
             buttonsStyling: false,
@@ -1393,8 +1409,8 @@ const TabConfig = (() => {
         const { value: formValues } = await Swal.fire({
             title: 'Editar configuración',
             html: `
-                <div style="text-align:left;font-size:13px;color:#575347;margin:0 0 12px;padding:10px 14px;background:#FFF7E8;border-radius:10px;border:1px solid #C7BFA2;">
-                    <strong style="color:#2E3228;">${escaparHTML(c.ClienteCodigo)}</strong> · ${escaparHTML(nombreTipoConfig(c.Tipo))}
+                <div style="text-align:left;font-size:13px;color:#475569;margin:0 0 12px;padding:10px 14px;background:#f8fafc;border-radius:10px;border:1px solid #cbd5e1;">
+                    <strong style="color:#0f172a;">${escaparHTML(c.ClienteCodigo)}</strong> · ${escaparHTML(nombreTipoConfig(c.Tipo))}
                 </div>
                 <input id="swal-valor" class="swal2-input" placeholder="Valor" value="${escaparHTML(c.Valor)}">
                 <input id="swal-desc" class="swal2-input" placeholder="Descripción" value="${escaparHTML(c.Descripcion ?? '')}">

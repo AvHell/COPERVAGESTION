@@ -1,21 +1,21 @@
 /* =========================================================
-   ACTIVOS FIJOS — Paleta Tierra / Oliva
+   ACTIVOS FIJOS — Paleta azul / turquesa
    Badges Sólidos · Tooltips robustos
    ========================================================= */
 
 :root {
-    --tierra-oro:     #A99A63;
-    --tierra-crema:   #FFF7E8;
-    --tierra-arena:   #C7BFA2;
-    --tierra-oliva:   #6E7B5B;
-    --tierra-carbon:  #2E3228;
+    --tierra-oro:     #14b8a6;
+    --tierra-crema:   #f8fafc;
+    --tierra-arena:   #cbd5e1;
+    --tierra-oliva:   #2563eb;
+    --tierra-carbon:  #0f172a;
 
-    --carbon-600: #4a5042;
+    --carbon-600: #1d4ed8;
 
-    --rojo-base:   #B5442E;
-    --rojo-hover:  #9c3823;
-    --rojo-soft:   #F3DED6;
-    --rojo-text:   #7a2a1b;
+    --rojo-base:   #dc2626;
+    --rojo-hover:  #b91c1c;
+    --rojo-soft:   #fee2e2;
+    --rojo-text:   #991b1b;
 
     --verde-excel: #15803d;
     --verde-hover: #166534;
@@ -23,23 +23,23 @@
     --azul-asignado: #2563eb;
     --azul-soft:     #bfdbfe;
 
-    --gray-50:  #faf8f2;
-    --gray-100: #f4f0e6;
-    --gray-200: #e6e0cf;
-    --gray-300: #cfc7b0;
-    --gray-400: #a8a08a;
-    --gray-500: #7a7563;
-    --gray-600: #575347;
-    --gray-700: #3f3c33;
-    --gray-800: #2e3228;
-    --gray-900: #1d201a;
+    --gray-50:  #f8fafc;
+    --gray-100: #f1f5f9;
+    --gray-200: #e2e8f0;
+    --gray-300: #cbd5e1;
+    --gray-400: #94a3b8;
+    --gray-500: #64748b;
+    --gray-600: #475569;
+    --gray-700: #334155;
+    --gray-800: #1e293b;
+    --gray-900: #0f172a;
 
-    --shadow-xs: 0 1px 2px rgba(46,50,40,0.05);
-    --shadow-sm: 0 1px 3px rgba(46,50,40,0.07), 0 1px 2px rgba(46,50,40,0.04);
-    --shadow-md: 0 4px 12px -2px rgba(46,50,40,0.09), 0 2px 6px -2px rgba(46,50,40,0.05);
-    --shadow-lg: 0 12px 28px -6px rgba(46,50,40,0.11), 0 6px 12px -4px rgba(46,50,40,0.06);
-    --shadow-xl: 0 24px 48px -12px rgba(46,50,40,0.15), 0 12px 24px -8px rgba(46,50,40,0.07);
-    --shadow-2xl: 0 32px 64px -16px rgba(46,50,40,0.24);
+    --shadow-xs: 0 1px 2px rgba(15,23,42,0.05);
+    --shadow-sm: 0 1px 3px rgba(15,23,42,0.07), 0 1px 2px rgba(15,23,42,0.04);
+    --shadow-md: 0 4px 12px -2px rgba(15,23,42,0.09), 0 2px 6px -2px rgba(15,23,42,0.05);
+    --shadow-lg: 0 12px 28px -6px rgba(15,23,42,0.11), 0 6px 12px -4px rgba(15,23,42,0.06);
+    --shadow-xl: 0 24px 48px -12px rgba(15,23,42,0.15), 0 12px 24px -8px rgba(15,23,42,0.07);
+    --shadow-2xl: 0 32px 64px -16px rgba(15,23,42,0.24);
 
     --radius-sm: 8px;
     --radius-md: 12px;
@@ -88,8 +88,8 @@ body {
     background-image:
         repeating-linear-gradient(
             90deg,
-            rgba(169,154,99,0.08) 0px,
-            rgba(169,154,99,0.08) 1px,
+            rgba(20,184,166,0.08) 0px,
+            rgba(20,184,166,0.08) 1px,
             transparent 1px,
             transparent 28px
         );
@@ -287,7 +287,7 @@ body {
 .buscador input:focus {
     outline: none;
     border-color: var(--tierra-oliva);
-    box-shadow: 0 0 0 4px rgba(110,123,91,0.15);
+    box-shadow: 0 0 0 4px rgba(37,99,235,0.15);
 }
 .btn-limpiar {
     position: absolute;
@@ -612,7 +612,7 @@ body {
     max-width: 100%;
     padding: 4px 9px;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: 999px;
     font-family: var(--font-mono);
     font-size: 0.74rem;
     font-weight: 600;
@@ -623,15 +623,36 @@ body {
     vertical-align: middle;
 }
 .tabla-activos td.col-red .badge-host {
-    background: var(--tierra-crema) !important;
-    color: var(--tierra-carbon) !important;
-    border-color: #d8cca9 !important;
+    background: #dbeafe !important;
+    color: #1d4ed8 !important;
+    border-color: #bfdbfe !important;
+    transition: transform .16s ease, box-shadow .16s ease, background .16s ease, color .16s ease;
 }
-.tabla-activos td.col-red .badge-host:hover { background: #f2e7cd !important; }
+.tabla-activos td.col-red .badge-host:hover,
+.tabla-activos td.col-red .badge-host:focus-visible {
+    background: #2563eb !important;
+    color: #fff !important;
+    border-color: #2563eb !important;
+    box-shadow: 0 4px 10px rgba(37, 99, 235, .2);
+    transform: translateY(-1px);
+}
 .tabla-activos td.col-red .badge-dominio {
-    background: #f3f4ef !important;
-    color: var(--gray-700) !important;
-    border-color: var(--gray-200) !important;
+    background: #ccfbf1 !important;
+    color: #0f766e !important;
+    border-color: #99f6e4 !important;
+    transition: transform .16s ease, box-shadow .16s ease, background .16s ease, color .16s ease;
+}
+.tabla-activos td.col-red .badge-dominio:hover,
+.tabla-activos td.col-red .badge-dominio:focus-visible {
+    background: #0f766e !important;
+    color: #fff !important;
+    border-color: #0f766e !important;
+    box-shadow: 0 4px 10px rgba(15, 118, 110, .2);
+    transform: translateY(-1px);
+}
+.tabla-activos td.col-red .badge-dominio:focus-visible {
+    outline: 2px solid #0f766e;
+    outline-offset: 2px;
 }
 /* El botón copiable conserva el aspecto de insignia: se anula el
    padding/borde en cero de .copiable. */
@@ -639,7 +660,7 @@ body {
     padding: 4px 9px;
     border-width: 1px;
     border-style: solid;
-    border-radius: 7px;
+    border-radius: 999px;
     font: inherit;
     cursor: copy;
 }
@@ -1097,7 +1118,7 @@ body {
     padding: 9px 12px;
     border-left: 3px solid var(--rojo-base);
     border-radius: 0 8px 8px 0;
-    background: var(--rojo-soft, #f3ded6);
+    background: var(--rojo-soft, #fee2e2);
     color: var(--rojo-text, #7a2a1b);
     font-size: 0.82rem;
     line-height: 1.45;
@@ -1144,7 +1165,7 @@ body {
 .grid-form textarea:focus {
     outline: none;
     border-color: var(--tierra-oliva);
-    box-shadow: 0 0 0 4px rgba(110,123,91,0.15);
+    box-shadow: 0 0 0 4px rgba(37,99,235,0.15);
 }
 .grid-form select {
     appearance: none;
@@ -1253,7 +1274,7 @@ body {
     background: #ffffff !important;
     border: 1px solid var(--gray-200) !important;
     box-shadow:
-        0 0 0 1px rgba(169,154,99,0.08),
+        0 0 0 1px rgba(20,184,166,0.1),
         0 32px 64px -16px rgba(46,50,40,0.32),
         0 16px 32px -16px rgba(46,50,40,0.16) !important;
     position: relative;
@@ -1444,7 +1465,7 @@ body {
 .swal2-popup .campo-motivo textarea:hover:not(:focus) { border-color: var(--gray-300); }
 .swal2-popup .campo-motivo textarea:focus {
     border-color: var(--tierra-oliva);
-    box-shadow: 0 0 0 4px rgba(110,123,91,0.15);
+    box-shadow: 0 0 0 4px rgba(37,99,235,0.15);
 }
 .swal2-popup .campo-motivo.error textarea {
     border-color: var(--rojo-base);
@@ -1579,7 +1600,7 @@ body {
 }
 
 .swal2-popup.cl-ver .swal2-html-container {
-    padding: 24px 36px 32px !important;
+    padding: 20px 24px 24px !important;
     text-align: left !important;
     /* El modal se adapta a la ventana: el scroll vive aquí dentro y la
        cabecera (título y X) nunca se pierde. */
@@ -1612,6 +1633,26 @@ body {
     gap: 14px 28px;
 }
 .ver-grid-full { grid-template-columns: 1fr; }
+.ver-resumen-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 10px;
+}
+.ver-resumen-grid .ver-seccion {
+    padding: 12px 14px;
+    border-radius: 12px;
+}
+.ver-resumen-grid .ver-seccion-titulo {
+    margin-bottom: 8px;
+    padding-bottom: 7px;
+}
+.ver-resumen-grid .ver-grid { gap: 8px 14px; }
+.ver-resumen-grid .ver-item { gap: 2px; }
+.ver-resumen-grid .ver-label { font-size: .64rem; }
+.ver-resumen-grid .ver-valor { font-size: .82rem; line-height: 1.4; }
+.ver-resumen-grid .ver-seccion-wide,
+.ver-resumen-grid .ver-meta { grid-column: 1 / -1; }
 .ver-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ver-label {
     font-size: 0.7rem;
@@ -1931,8 +1972,8 @@ body {
     color: var(--rojo-text);
 }
 
-/* Tooltip: mismo aspecto que el de los botones de acción de la tabla. */
-.copiable[data-tooltip]::after,
+/* Los tooltips de identificadores se montan en body para evitar que tablas
+   con overflow los recorten. El tooltip del buscador queda local a la ficha. */
 .ver-buscador-limpiar[data-tooltip]::after {
     content: attr(data-tooltip);
     position: absolute;
@@ -1954,12 +1995,24 @@ body {
     z-index: 100;
     box-shadow: 0 4px 12px -2px rgba(46,50,40,0.25);
 }
-.copiable[data-tooltip]:hover::after,
-.copiable[data-tooltip]:focus-visible::after,
 .ver-buscador-limpiar[data-tooltip]:hover::after,
 .ver-buscador-limpiar[data-tooltip]:focus-visible::after {
     opacity: 1;
     transform: translateY(0);
+}
+.af-floating-tooltip {
+    position: fixed;
+    z-index: 99999;
+    max-width: calc(100vw - 16px);
+    padding: 7px 10px;
+    border: 1px solid rgba(148, 163, 184, .22);
+    border-radius: 8px;
+    background: #0f172a;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, .24);
+    color: #f8fafc;
+    font: 500 .72rem/1.35 var(--font-sans);
+    white-space: nowrap;
+    pointer-events: none;
 }
 /* El botón de limpiar está pegado al borde derecho: su tooltip crece
    hacia la izquierda para no salirse de la ficha. */
@@ -2311,6 +2364,7 @@ body {
         min-width: 0 !important;
     }
     .ver-grid { grid-template-columns: 1fr; gap: 12px; }
+    .ver-resumen-grid { grid-template-columns: 1fr; }
     .ver-seccion { padding: 14px 16px; }
     .ver-seccion-titulo { margin-bottom: 12px; padding-bottom: 9px; }
     /* En pantalla chica la cabecera de "Ver" se achica, pero la X sigue
@@ -2362,7 +2416,7 @@ body {
 }
 .swal2-popup .export-tipo-select:focus {
     border-color: var(--tierra-oliva);
-    box-shadow: 0 0 0 4px rgba(110,123,91,0.15);
+    box-shadow: 0 0 0 4px rgba(37,99,235,0.15);
 }
 
 /* =========================================================
@@ -2417,7 +2471,7 @@ body {
 
 .menu-toggle[aria-expanded="true"] {
     border-color: var(--tierra-oliva);
-    box-shadow: 0 0 0 3px rgba(110,123,91,0.14);
+    box-shadow: 0 0 0 3px rgba(37,99,235,0.14);
 }
 
 .menu-toggle:focus-visible { outline: 2px solid var(--tierra-oro); outline-offset: 2px; }
@@ -2905,7 +2959,7 @@ tr.fila-inactiva:hover > td.acciones-tabla {
 .grid-form input[type="text"]:focus, .grid-form select:focus {
     outline: none;
     border-color: var(--tierra-oliva);
-    box-shadow: 0 0 0 4px rgba(110,123,91,0.15);
+    box-shadow: 0 0 0 4px rgba(37,99,235,0.15);
 }
 
 .field-hint {
@@ -2988,7 +3042,7 @@ tr.fila-inactiva:hover > td.acciones-tabla {
 .buscador-usuario input[type="text"]:focus {
     outline: none;
     border-color: var(--tierra-oliva);
-    box-shadow: 0 0 0 4px rgba(110,123,91,0.15);
+    box-shadow: 0 0 0 4px rgba(37,99,235,0.15);
 }
 .buscador-usuario .btn-limpiar {
     position: absolute;
@@ -3011,7 +3065,7 @@ tr.fila-inactiva:hover > td.acciones-tabla {
     display: block;
     padding: 8px 11px;
     border-radius: 9px;
-    background: rgba(110,123,91,0.1);
+    background: rgba(37,99,235,0.1);
     border-left: 3px solid var(--tierra-oliva);
     color: var(--gray-600);
     font-size: 0.76rem;
@@ -3129,7 +3183,7 @@ tr.fila-inactiva:hover > td.acciones-tabla {
 .btn-spinner {
     width: 14px;
     height: 14px;
-    border: 2px solid rgba(255,247,232,0.35);
+    border: 2px solid rgba(248,250,252,0.35);
     border-top-color: var(--tierra-crema);
     border-radius: 50%;
     animation: spin 0.6s linear infinite;
@@ -3146,7 +3200,7 @@ tr.fila-inactiva:hover > td.acciones-tabla {
     background: #ffffff !important;
     border: 1px solid var(--gray-200) !important;
     box-shadow:
-        0 0 0 1px rgba(169,154,99,0.08),
+        0 0 0 1px rgba(20,184,166,0.1),
         0 32px 64px -16px rgba(46,50,40,0.32),
         0 16px 32px -16px rgba(46,50,40,0.16) !important;
     position: relative;
@@ -3289,7 +3343,7 @@ tr.fila-inactiva:hover > td.acciones-tabla {
 
 .swal2-popup.cl-confirm .swal2-select:focus, .swal2-popup.cl-confirm .swal2-input:focus {
     border-color: var(--tierra-oliva) !important;
-    box-shadow: 0 0 0 4px rgba(110,123,91,0.15) !important;
+    box-shadow: 0 0 0 4px rgba(37,99,235,0.15) !important;
 }
 
 .swal2-popup.cl-alert .swal2-actions, .swal2-popup.cl-confirm .swal2-actions {

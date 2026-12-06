@@ -120,6 +120,14 @@ function escaparHTML(str) {
         .replace(/'/g, '&#39;');
 }
 
+function normalizarTextoBusqueda(valor) {
+    return String(valor ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+}
+
 function iconoUsuarioSVG() {
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -432,10 +440,13 @@ function aplicarFiltros(lista) {
     if (filtroTexto) {
         resultado = resultado.filter(h => {
             const texto = [
-                h.NombreUsuario, h.Nombres, h.Apellidos,
+                h.NombreUsuario, h.NombreCompleto, h.UsuarioNombre,
+                h.Usuario, h.Nombres, h.Apellidos,
                 h.Hostname, h.Detalle, h.Accion,
                 h.PisoOrigen, h.PisoDestino, h.NombrePisoBase
-            ].filter(Boolean).join(' ').toLowerCase();
+            ].filter(valor => valor !== null && valor !== undefined && valor !== '')
+                .map(normalizarTextoBusqueda)
+                .join(' ');
             return texto.includes(filtroTexto);
         });
     }
@@ -556,7 +567,7 @@ selectLugar.addEventListener('change', () => {
    EVENTOS — BÚSQUEDA
    ========================================================= */
 inputBusqueda.addEventListener('input', () => {
-    filtroTexto = inputBusqueda.value.trim().toLowerCase();
+    filtroTexto = normalizarTextoBusqueda(inputBusqueda.value);
     btnLimpiarBusqueda.classList.toggle('oculto', !filtroTexto);
     pagHistorico.reiniciar();
     if (historicos.length > 0) renderTabla();

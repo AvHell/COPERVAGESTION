@@ -1,5 +1,5 @@
 /* =========================================================
-   DOCUMENTACIÓN — hereda la paleta Tierra / Oliva de Catálogos
+   DOCUMENTACIÓN — hereda la paleta Azul / Turquesa de Catálogos
    (catalogos.css se carga antes; aquí sólo lo propio del módulo)
    ========================================================= */
 
@@ -274,7 +274,7 @@
     color: #fff;
     background: var(--tierra-oliva);
 }
-.tarjeta-icono.tipo-pdf   { background: #B5442E; }
+.tarjeta-icono.tipo-pdf   { background: #dc2626; }
 .tarjeta-icono.tipo-imagen { background: #5C7C93; }
 .tarjeta-icono.tipo-hoja  { background: #4F7A56; }
 .tarjeta-icono.tipo-texto { background: #7A7563; }

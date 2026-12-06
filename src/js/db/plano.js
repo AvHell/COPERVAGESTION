@@ -112,6 +112,7 @@ async function actualizarDimensiones(idUsuario, idPiso, filas, columnas) {
    UBICACIONES
    ========================================================= */
 
+/* The DA.Usuario fallback resolves older equipment rows that stored the domain name. */
 async function listarPorLugar(idPiso) {
     const pool = await getPool();
     const r = await pool.request()
@@ -124,14 +125,19 @@ async function listarPorLugar(idPiso) {
                    R.Codigo AS RolCodigo,
                    C.Codigo AS ClienteCodigo,
                    C.Nombre AS ClienteNombre,
-                   DA.Descripcion AS DescripcionAdmin
+                   DA.Usuario AS NombreDominio,
+                   DA.Descripcion AS UsuarioAdminDominio
             FROM PlanoUbicaciones P
             INNER JOIN Equipos E ON E.IdEquipo = P.IdEquipo
             INNER JOIN RolesEquipo R ON R.IdRolEquipo = E.IdRolEquipo
             INNER JOIN Clientes C ON C.IdCliente = E.IdCliente
-            LEFT JOIN DominiosAdmin DA
-                   ON DA.IdCliente = E.IdCliente
-                  AND DA.Usuario   = E.UsuarioAdmin
+            OUTER APPLY (
+                SELECT TOP (1) D.Usuario, D.Descripcion
+                FROM dbo.DominiosAdmin D
+                WHERE D.IdCliente = E.IdCliente
+                  AND (D.Descripcion = E.UsuarioAdmin OR D.Usuario = E.UsuarioAdmin)
+                ORDER BY CASE WHEN D.Descripcion = E.UsuarioAdmin THEN 0 ELSE 1 END, D.Usuario
+            ) DA
             WHERE P.IdPiso = @IdPiso
         `);
     return r.recordset;
@@ -145,13 +151,18 @@ const SELECT_EQUIPOS_SIN_UBICAR = `
            E.UsuarioAdmin, E.PasswordAdmin,
            C.Codigo AS ClienteCodigo, C.Nombre AS ClienteNombre,
            R.Codigo AS RolCodigo,
-           DA.Descripcion AS DescripcionAdmin
+           DA.Usuario AS NombreDominio,
+           DA.Descripcion AS UsuarioAdminDominio
     FROM Equipos E
     INNER JOIN RolesEquipo R ON R.IdRolEquipo = E.IdRolEquipo
     INNER JOIN Clientes C ON C.IdCliente = E.IdCliente
-    LEFT JOIN DominiosAdmin DA
-           ON DA.IdCliente = E.IdCliente
-          AND DA.Usuario   = E.UsuarioAdmin
+    OUTER APPLY (
+        SELECT TOP (1) D.Usuario, D.Descripcion
+        FROM dbo.DominiosAdmin D
+        WHERE D.IdCliente = E.IdCliente
+          AND (D.Descripcion = E.UsuarioAdmin OR D.Usuario = E.UsuarioAdmin)
+        ORDER BY CASE WHEN D.Descripcion = E.UsuarioAdmin THEN 0 ELSE 1 END, D.Usuario
+    ) DA
 `;
 
 /* Con idEscenarioFuturo la lista se calcula contra la PROPUESTA: un equipo
@@ -728,7 +739,8 @@ async function obtenerUbicacionesFuturas(idEscenario, idPiso) {
                    U.DatosEquipoJson,
                    C.Codigo AS ClienteCodigo, C.Nombre AS ClienteNombre,
                    R.Codigo AS RolCodigo, R.Nombre AS RolNombre,
-                   DA.Descripcion AS DescripcionAdmin
+                   DA.Usuario AS NombreDominio,
+                   DA.Descripcion AS UsuarioAdminDominio
             FROM dbo.EscenarioPlanoFuturoUbicaciones U
             INNER JOIN dbo.EscenariosPlanoFuturo E
                 ON E.IdEscenarioFuturo = U.IdEscenarioFuturo
@@ -741,9 +753,13 @@ async function obtenerUbicacionesFuturas(idEscenario, idPiso) {
             INNER JOIN dbo.Equipos Equipo ON Equipo.IdEquipo = U.IdEquipo
             INNER JOIN dbo.Clientes C ON C.IdCliente = Equipo.IdCliente
             INNER JOIN dbo.RolesEquipo R ON R.IdRolEquipo = Equipo.IdRolEquipo
-            LEFT JOIN dbo.DominiosAdmin DA
-                ON DA.IdCliente = Equipo.IdCliente
-               AND DA.Usuario = Equipo.UsuarioAdmin
+            OUTER APPLY (
+                SELECT TOP (1) D.Usuario, D.Descripcion
+                FROM dbo.DominiosAdmin D
+                WHERE D.IdCliente = Equipo.IdCliente
+                  AND (D.Descripcion = Equipo.UsuarioAdmin OR D.Usuario = Equipo.UsuarioAdmin)
+                ORDER BY CASE WHEN D.Descripcion = Equipo.UsuarioAdmin THEN 0 ELSE 1 END, D.Usuario
+            ) DA
             WHERE U.IdEscenarioFuturo = @IdEscenarioFuturo
               AND EP.IdPiso = @IdPiso
             ORDER BY U.Fila, U.Columna

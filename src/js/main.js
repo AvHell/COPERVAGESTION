@@ -1125,15 +1125,15 @@ ipcMain.handle('cel-exportar-excel', async (_e, filtros = {}) => {
         const fechaReporte = new Date().toLocaleString('es-MX');
         hoja.mergeCells(1, 1, 1, columnas.length);
         hoja.getCell(1, 1).value = 'REPORTE DE CELULARES';
-        hoja.getCell(1, 1).font = { name: 'Aptos Display', size: 18, bold: true, color: { argb: 'FFFFFFFF' } };
-        hoja.getCell(1, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2E3228' } };
+        hoja.getCell(1, 1).font = { name: 'Poppins', size: 18, bold: true, color: { argb: 'FFFFFFFF' } };
+        hoja.getCell(1, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
         hoja.getCell(1, 1).alignment = { vertical: 'middle' };
         hoja.getRow(1).height = 34;
 
         hoja.mergeCells(2, 1, 2, columnas.length);
         hoja.getCell(2, 1).value = `Inventario activo · ${filas.length} registros · Generado ${fechaReporte}`;
-        hoja.getCell(2, 1).font = { name: 'Aptos', size: 10, color: { argb: 'FF5E6654' }, italic: true };
-        hoja.getCell(2, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F3EF' } };
+        hoja.getCell(2, 1).font = { name: 'Poppins', size: 10, color: { argb: 'FF475569' }, italic: true };
+        hoja.getCell(2, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
         hoja.getCell(2, 1).alignment = { vertical: 'middle' };
         hoja.getRow(2).height = 22;
         hoja.addRow([]);
@@ -1141,10 +1141,10 @@ ipcMain.handle('cel-exportar-excel', async (_e, filtros = {}) => {
         const filaEncabezados = hoja.addRow(columnas.map(columna => columna.header));
         filaEncabezados.height = 30;
         filaEncabezados.eachCell(celda => {
-            celda.font = { name: 'Aptos', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
-            celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF6E7B5B' } };
+            celda.font = { name: 'Poppins', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+            celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } };
             celda.alignment = { vertical: 'middle', wrapText: true };
-            celda.border = { bottom: { style: 'medium', color: { argb: 'FFBDA66A' } } };
+            celda.border = { bottom: { style: 'medium', color: { argb: 'FF14B8A6' } } };
         });
 
         filas.forEach(fila => {
@@ -1158,19 +1158,19 @@ ipcMain.handle('cel-exportar-excel', async (_e, filtros = {}) => {
             const row = hoja.addRow(valores);
             row.height = 22;
             row.eachCell({ includeEmpty: true }, celda => {
-                celda.font = { name: 'Aptos', size: 10, color: { argb: 'FF34382F' } };
+                celda.font = { name: 'Poppins', size: 10, color: { argb: 'FF334155' } };
                 celda.alignment = { vertical: 'top', wrapText: true };
                 celda.border = {
-                    bottom: { style: 'hair', color: { argb: 'FFE0E3DC' } }
+                    bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } }
                 };
-                if (row.number % 2 === 1) {
-                    celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF5F6F2' } };
+                if (row.number % 2 === 0) {
+                    celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
                 }
             });
         });
         hoja.autoFilter = {
             from: { row: 4, column: 1 },
-            to: { row: 4, column: columnas.length }
+            to: { row: hoja.rowCount, column: columnas.length }
         };
         hoja.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 
@@ -1829,17 +1829,26 @@ ipcMain.handle('equipos:exportarExcel', async (_e, opciones = {}) => {
             headerRow: true,
             totalsRow: false,
             style: { theme: 'TableStyleMedium4', showRowStripes: true },
-            columns: encabezados.map(name => ({ name })),
+            columns: encabezados.map(name => ({ name, filterButton: true })),
             rows: filas
         });
         worksheet.getRow(1).eachCell(cell => {
-            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF55744F' } };
-            cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } };
+            cell.font = { name: 'Poppins', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
             cell.alignment = { vertical: 'middle', wrapText: true };
         });
         worksheet.eachRow((row, rowNumber) => {
             row.height = rowNumber === 1 ? 30 : 22;
             row.alignment = { vertical: 'middle', wrapText: true };
+            if (rowNumber > 1) {
+                row.eachCell({ includeEmpty: true }, cell => {
+                    cell.font = { name: 'Poppins', size: 10, color: { argb: 'FF334155' } };
+                    cell.border = { bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } } };
+                    if (rowNumber % 2 === 0) {
+                        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+                    }
+                });
+            }
         });
         await workbook.xlsx.writeFile(filePath);
         return { ok: true, ruta: filePath };
@@ -1943,8 +1952,8 @@ ipcMain.handle('inventario-ip:plantilla', async () => {
         hoja.addRow(columnas.map(columna => valorEjemplo(columna, 1)));
 
         hoja.getRow(1).eachCell(celda => {
-            celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF55744F' } };
-            celda.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+            celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } };
+            celda.font = { name: 'Poppins', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
             celda.alignment = { vertical: 'middle', wrapText: true };
         });
         hoja.getRow(1).height = 30;
@@ -1952,7 +1961,10 @@ ipcMain.handle('inventario-ip:plantilla', async () => {
             fila.alignment = { vertical: 'middle', wrapText: true };
             if (numero > 1) fila.font = { color: { argb: 'FF8A8A8A' }, italic: true };
         });
-        hoja.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columnas.length } };
+        hoja.autoFilter = {
+            from: { row: 1, column: 1 },
+            to: { row: hoja.rowCount, column: columnas.length }
+        };
 
         /* Listas desplegables: sólo se agregan si la lista cabe en el límite
            de Excel (255 caracteres en una validación en línea). */
@@ -2175,13 +2187,22 @@ ipcMain.handle('inventario-ip:exportarExcel', async (_e, opciones = {}) => {
             rows: filtrados.map(registro => columnas.map(columna => columna.valor(registro)))
         });
         worksheet.getRow(1).eachCell(celda => {
-            celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF55744F' } };
-            celda.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+            celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } };
+            celda.font = { name: 'Poppins', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
             celda.alignment = { vertical: 'middle', wrapText: true };
         });
         worksheet.eachRow((fila, numero) => {
             fila.height = numero === 1 ? 30 : 22;
             fila.alignment = { vertical: 'middle', wrapText: true };
+            if (numero > 1) {
+                fila.eachCell({ includeEmpty: true }, celda => {
+                    celda.font = { name: 'Poppins', size: 10, color: { argb: 'FF334155' } };
+                    celda.border = { bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } } };
+                    if (numero % 2 === 0) {
+                        celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+                    }
+                });
+            }
         });
         await workbook.xlsx.writeFile(filePath);
         return { ok: true, ruta: filePath, total: filtrados.length };
@@ -2209,8 +2230,8 @@ ipcMain.handle('inventario-ip:importarAplicar', async (_e, registros, opciones) 
    ========================================================= */
 ipcMain.handle('dominios:listarPorCliente', async (_e, idCliente)       => { const err = requerirSesion('catalogos'); if (err) return err; return await dominiosDB.listarPorCliente(idCliente); });
 ipcMain.handle('dominios:listarTodas',      async (_e, filtros)         => { const err = requerirSesion('catalogos'); if (err) return err; return await dominiosDB.listarTodas(filtros); });
-ipcMain.handle('dominios:crear',            async (_e, idCliente, u, p, d) => { const err = requerirSesion('catalogos:dominios:gestionar'); if (err) return err; return await dominiosDB.crear(idCliente, u, p, d); });
-ipcMain.handle('dominios:actualizar',       async (_e, id, u, p, d)    => { const err = requerirSesion('catalogos:dominios:gestionar'); if (err) return err; return await dominiosDB.actualizar(id, u, p, d); });
+ipcMain.handle('dominios:crear',            async (_e, idCliente, nombreDominio, password, usuarioAdmin) => { const err = requerirSesion('catalogos:dominios:gestionar'); if (err) return err; return await dominiosDB.crear(idCliente, nombreDominio, password, usuarioAdmin); });
+ipcMain.handle('dominios:actualizar',       async (_e, id, nombreDominio, password, usuarioAdmin) => { const err = requerirSesion('catalogos:dominios:gestionar'); if (err) return err; return await dominiosDB.actualizar(id, nombreDominio, password, usuarioAdmin); });
 ipcMain.handle('dominios:eliminar',         async (_e, id)             => { const err = requerirSesion('catalogos:dominios:gestionar'); if (err) return err; return await dominiosDB.eliminar(id); });
 
 /* =========================================================
@@ -2324,13 +2345,22 @@ async function exportarMantenimientosExcel(idPiso) {
         to: `H${filas.length + 1}`
     };
     worksheet.getRow(1).eachCell(cell => {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF55744F' } };
-        cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } };
+        cell.font = { name: 'Poppins', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
         cell.alignment = { vertical: 'middle', wrapText: true };
     });
     worksheet.eachRow((row, rowNumber) => {
         row.height = rowNumber === 1 ? 30 : 36;
         row.alignment = { vertical: 'top', wrapText: true };
+        if (rowNumber > 1) {
+            row.eachCell({ includeEmpty: true }, cell => {
+                cell.font = { name: 'Poppins', size: 10, color: { argb: 'FF334155' } };
+                cell.border = { bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } } };
+                if (rowNumber % 2 === 0) {
+                    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+                }
+            });
+        }
     });
     await workbook.xlsx.writeFile(filePath);
     return { ok: true, ruta: filePath };

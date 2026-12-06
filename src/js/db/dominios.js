@@ -4,7 +4,10 @@ async function listarPorCliente(idCliente) {
     const pool = await getPool();
     const r = await pool.request()
         .input('IdCliente', sql.Int, idCliente)
-        .query(`SELECT IdDominio, IdCliente, Usuario, Password, Descripcion
+        // The legacy schema stores the domain in Usuario and its admin account in Descripcion.
+        .query(`SELECT IdDominio, IdCliente,
+                       Usuario AS NombreDominio, Password,
+                       Descripcion AS UsuarioAdmin
                 FROM DominiosAdmin
                 WHERE IdCliente = @IdCliente AND Activo = 1
                 ORDER BY Usuario`);
@@ -27,7 +30,9 @@ async function listarTodas(filtros = {}) {
     }
 
     const r = await req.query(`
-        SELECT D.IdDominio, D.IdCliente, D.Usuario, D.Password, D.Descripcion, D.FechaCreacion,
+        SELECT D.IdDominio, D.IdCliente,
+               D.Usuario AS NombreDominio, D.Password,
+               D.Descripcion AS UsuarioAdmin, D.FechaCreacion,
                C.Codigo AS ClienteCodigo, C.Nombre AS ClienteNombre
         FROM DominiosAdmin D
         INNER JOIN Clientes C ON C.IdCliente = D.IdCliente
@@ -37,34 +42,34 @@ async function listarTodas(filtros = {}) {
     return r.recordset;
 }
 
-async function crear(idCliente, usuario, password, descripcion) {
+async function crear(idCliente, nombreDominio, password, usuarioAdmin) {
     const pool = await getPool();
     try {
         await pool.request()
             .input('IdCliente', sql.Int, idCliente)
-            .input('Usuario', sql.NVarChar(100), usuario)
+            .input('NombreDominio', sql.NVarChar(100), nombreDominio)
             .input('Password', sql.NVarChar(255), password)
-            .input('Descripcion', sql.NVarChar(200), descripcion)
+            .input('UsuarioAdmin', sql.NVarChar(100), usuarioAdmin)
             .query(`INSERT INTO DominiosAdmin (IdCliente, Usuario, Password, Descripcion)
-                    VALUES (@IdCliente, @Usuario, @Password, @Descripcion)`);
+                    VALUES (@IdCliente, @NombreDominio, @Password, @UsuarioAdmin)`);
         return { ok: true, mensaje: 'Dominio agregado' };
     } catch (err) {
         if (err.number === 2627 || err.number === 2601) {
-            return { ok: false, mensaje: 'Ese usuario ya existe para este cliente.' };
+            return { ok: false, mensaje: 'Ese nombre de dominio ya existe para este cliente.' };
         }
         throw err;
     }
 }
 
-async function actualizar(id, usuario, password, descripcion) {
+async function actualizar(id, nombreDominio, password, usuarioAdmin) {
     const pool = await getPool();
     await pool.request()
         .input('IdDominio', sql.Int, id)
-        .input('Usuario', sql.NVarChar(100), usuario)
+        .input('NombreDominio', sql.NVarChar(100), nombreDominio)
         .input('Password', sql.NVarChar(255), password)
-        .input('Descripcion', sql.NVarChar(200), descripcion)
+        .input('UsuarioAdmin', sql.NVarChar(100), usuarioAdmin)
         .query(`UPDATE DominiosAdmin
-                SET Usuario = @Usuario, Password = @Password, Descripcion = @Descripcion
+                SET Usuario = @NombreDominio, Password = @Password, Descripcion = @UsuarioAdmin
                 WHERE IdDominio = @IdDominio`);
     return { ok: true, mensaje: 'Dominio actualizado' };
 }

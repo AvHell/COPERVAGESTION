@@ -89,7 +89,6 @@ function cerrarModal() {
     clientesSeleccionados.clear();
 }
 document.getElementById('modal-lugar-cerrar').addEventListener('click', cerrarModal);
-document.getElementById('btn-cancelar').addEventListener('click', cerrarModal);
 modalLugar.addEventListener('click', (e) => { if (e.target === modalLugar) cerrarModal(); });
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && modalLugar.style.display === 'flex') cerrarModal();
@@ -354,14 +353,13 @@ async function eliminarPiso(id, nombre) {
         icon: 'warning',
         title: '¿Eliminar piso?',
         html: `Se eliminará el piso <strong>${escaparHTML(nombre)}</strong>.<br>Esta acción no se puede deshacer.`,
-        showCancelButton: true,
+        showCloseButton: true,
+        allowEscapeKey: true,
         confirmButtonText: 'Sí, eliminar',
-        cancelButtonText: 'Cancelar',
-        reverseButtons: true, focusCancel: true, buttonsStyling: false,
+        buttonsStyling: false,
         customClass: {
             popup: 'cl-confirm',
-            confirmButton: 'swal2-confirm swal2-styled cl-peligro',
-            cancelButton: 'swal2-cancel swal2-styled'
+            confirmButton: 'swal2-confirm swal2-styled cl-peligro'
         }
     });
     if (!confirmacion.isConfirmed) return;

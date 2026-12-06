@@ -180,7 +180,7 @@ input:focus,
 select:focus {
     outline: none;
     border-color: var(--azul-institucional);
-    box-shadow: 0 0 0 3px rgba(30, 58, 95, 0.12);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, .14);
 }
 
 input::placeholder {

@@ -235,6 +235,115 @@ function engancharCopiables(contenedor) {
     });
 }
 
+function instalarTooltipsRed() {
+    const selector = '.copiable[data-tooltip]';
+    const tooltipId = 'tooltip-red-activos';
+    let elementoActivo = null;
+    let tooltip = null;
+    let observador = null;
+
+    function actualizarAria(elemento, agregar) {
+        const ids = new Set((elemento.getAttribute('aria-describedby') || '')
+            .split(/\s+/).filter(Boolean));
+        if (agregar) ids.add(tooltipId);
+        else ids.delete(tooltipId);
+        if (ids.size) elemento.setAttribute('aria-describedby', [...ids].join(' '));
+        else elemento.removeAttribute('aria-describedby');
+    }
+
+    function posicionarTooltip() {
+        if (!elementoActivo || !tooltip) return;
+        const rect = elementoActivo.getBoundingClientRect();
+        const margen = 8;
+        const ancho = tooltip.offsetWidth;
+        const alto = tooltip.offsetHeight;
+        const izquierda = Math.max(margen, Math.min(
+            rect.left + (rect.width - ancho) / 2,
+            window.innerWidth - ancho - margen
+        ));
+        let arriba = rect.top - alto - margen;
+        if (arriba < margen) arriba = rect.bottom + margen;
+        if (arriba + alto > window.innerHeight - margen) {
+            arriba = Math.max(margen, window.innerHeight - alto - margen);
+        }
+        tooltip.style.left = `${izquierda}px`;
+        tooltip.style.top = `${arriba}px`;
+    }
+
+    function ocultarTooltip() {
+        if (elementoActivo) actualizarAria(elementoActivo, false);
+        if (observador) observador.disconnect();
+        observador = null;
+        elementoActivo = null;
+        if (tooltip) tooltip.remove();
+        tooltip = null;
+    }
+
+    function mostrarTooltip(elemento) {
+        const texto = elemento.getAttribute('data-tooltip');
+        if (!texto) {
+            ocultarTooltip();
+            return;
+        }
+        if (elementoActivo === elemento) {
+            tooltip.textContent = texto;
+            posicionarTooltip();
+            return;
+        }
+
+        ocultarTooltip();
+        elementoActivo = elemento;
+        tooltip = document.createElement('div');
+        tooltip.id = tooltipId;
+        tooltip.className = 'af-floating-tooltip';
+        tooltip.setAttribute('role', 'tooltip');
+        tooltip.textContent = texto;
+        actualizarAria(elemento, true);
+        document.body.append(tooltip);
+        posicionarTooltip();
+
+        observador = new MutationObserver(() => {
+            if (elementoActivo === elemento && tooltip) {
+                tooltip.textContent = elemento.getAttribute('data-tooltip') || '';
+                posicionarTooltip();
+            }
+        });
+        observador.observe(elemento, { attributes: true, attributeFilter: ['data-tooltip'] });
+    }
+
+    function encontrarElemento(evento) {
+        return evento.target instanceof Element ? evento.target.closest(selector) : null;
+    }
+
+    function relacionadoDentro(elemento, relacionado) {
+        return relacionado instanceof Node && elemento.contains(relacionado);
+    }
+
+    document.addEventListener('pointerover', evento => {
+        const elemento = encontrarElemento(evento);
+        if (!elemento || elemento === elementoActivo || relacionadoDentro(elemento, evento.relatedTarget)) return;
+        mostrarTooltip(elemento);
+    });
+    document.addEventListener('pointerout', evento => {
+        const elemento = encontrarElemento(evento);
+        if (!elemento || elemento !== elementoActivo || elemento.matches(':hover') || elemento === document.activeElement) return;
+        ocultarTooltip();
+    });
+    document.addEventListener('focusin', evento => {
+        const elemento = encontrarElemento(evento);
+        if (elemento) mostrarTooltip(elemento);
+    });
+    document.addEventListener('focusout', evento => {
+        const elemento = encontrarElemento(evento);
+        if (!elemento || elemento !== elementoActivo || elemento.matches(':hover')) return;
+        ocultarTooltip();
+    });
+    window.addEventListener('scroll', ocultarTooltip, true);
+    window.addEventListener('resize', ocultarTooltip);
+}
+
+instalarTooltipsRed();
+
 function mostrarMensaje(texto, tipo) {
     mensaje.textContent = texto;
     mensaje.className = 'alert ' + tipo;
@@ -666,10 +775,10 @@ function celdaRed(valor, opciones) {
 
     const clase = `badge badge-${variante}${copiable ? ' copiable' : ''}`;
     if (!copiable) {
-        return `<span class="${clase}" title="${escaparHTML(tooltip || texto)}">${escaparHTML(texto)}</span>`;
+        return `<span class="${clase}">${escaparHTML(texto)}</span>`;
     }
     return `<button type="button" class="${clase}" data-copiar-texto="${escaparHTML(texto)}"`
-        + ` data-tooltip="${escaparHTML(tooltip || 'Copiar')}">${escaparHTML(texto)}</button>`;
+        + ` data-tooltip="${escaparHTML(tooltip || 'Copiar')}" aria-label="Copiar hostname ${escaparHTML(texto)}">${escaparHTML(texto)}</button>`;
 }
 
 
@@ -922,7 +1031,7 @@ btnExportar.addEventListener('click', async () => {
             await Swal.fire({
                 icon: 'success',
                 title: 'Excel generado',
-                html: `Se guardó en:<br><code style="background:#FFF7E8;padding:4px 8px;border-radius:6px;color:#2E3228;word-break:break-all;font-size:0.82rem;">${escaparHTML(res.ruta)}</code>${extra}`,
+                html: `Se guardó en:<br><code style="background:#f8fafc;padding:4px 8px;border-radius:6px;color:#0f172a;word-break:break-all;font-size:0.82rem;">${escaparHTML(res.ruta)}</code>${extra}`,
                 showCloseButton: true,
                 confirmButtonText: 'Aceptar',
                 buttonsStyling: false,
@@ -1642,14 +1751,14 @@ async function verActivo(id) {
     ` : '';
 
     const seccionAcc = (tipo.RequiereAccesorios && a.Accesorios) ? `
-        <div class="ver-seccion">
+        <div class="ver-seccion ver-seccion-wide">
             <div class="ver-seccion-titulo">Accesorios</div>
             <div class="ver-grid ver-grid-full">${row('Accesorios', a.Accesorios)}</div>
         </div>
     ` : '';
 
     const seccionObs = a.Observaciones ? `
-        <div class="ver-seccion">
+        <div class="ver-seccion ver-seccion-wide">
             <div class="ver-seccion-titulo">Observaciones</div>
             <div class="ver-observaciones">${escaparHTML(a.Observaciones)}</div>
         </div>
@@ -1678,7 +1787,7 @@ async function verActivo(id) {
             id: 'resumen',
             titulo: 'Resumen',
             cuenta: '',
-            html: `${seccionIdent}${seccionUbi}${seccionSit}${seccionSpec}${seccionAcc}${seccionObs}${meta}`
+            html: `<div class="ver-resumen-grid">${seccionIdent}${seccionUbi}${seccionSit}${seccionSpec}${seccionAcc}${seccionObs}${meta}</div>`
         },
         { id: 'red',       titulo: 'Red',       cuenta: nRed,       html: seccionRedEquipo },
         { id: 'cuentas',   titulo: 'Cuentas',   cuenta: nCuentas,   html: seccionCuentasEquipo },

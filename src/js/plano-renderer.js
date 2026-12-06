@@ -31,8 +31,8 @@ function crearEstadoPanel(sufijo) {
 
 /* Colores por defecto de las zonas. Ya no hay paleta fija: el usuario elige
    el color con un <input type="color"> igual que en Catálogos del sistema. */
-const COLOR_ZONA_DEFECTO = '#A99A63';
-const COLOR_ZONA_LIBRE_DEFECTO = '#B5442E';
+const COLOR_ZONA_DEFECTO = '#2563EB';
+const COLOR_ZONA_LIBRE_DEFECTO = '#14B8A6';
 
 /* Zona Libre: marcar celdas vacías */
 let modoZonaLibre = false;
@@ -107,7 +107,7 @@ function colorParaInput(c, fallback = COLOR_ZONA_DEFECTO) {
 /* Color neutro cuando el cliente todavía no tiene ColorHex en Catálogos.
    No hay tabla de colores por código: la única fuente de verdad es el
    catálogo (clientes.ColorHex), igual que en el resto de páginas. */
-const COLOR_CLIENTE_NEUTRO = '#2e3228';
+const COLOR_CLIENTE_NEUTRO = '#0f172a';
 
 const CELL_W = 74;
 const CELL_H = 52;
@@ -180,10 +180,10 @@ const CSS_PDF = `
         max-width: 250px;
         margin-bottom: 5px;
         padding: 4px 8px;
-        border: 1px solid #a99a63;
+        border: 1px solid #14b8a6;
         border-radius: 6px;
-        background: #f4f0e6;
-        color: #566348;
+        background: #ccfbf1;
+        color: #0f766e;
         font-size: 0.68rem;
         font-weight: 800;
         letter-spacing: 0.06em;
@@ -191,7 +191,7 @@ const CSS_PDF = `
         text-align: right;
         overflow-wrap: anywhere;
     }
-    .marca-propuesta small { color: #575347; font-size: 0.66rem; font-weight: 600; letter-spacing: 0; }
+    .marca-propuesta small { color: #475569; font-size: 0.66rem; font-weight: 600; letter-spacing: 0; }
 
     .seccion-titulo {
         font-size: 0.82rem;
@@ -333,10 +333,10 @@ const CSS_PDF = `
     .badge-dhcp {
         display: inline-block;
         padding: 1px 5px;
-        border: 1px solid #cfc7b0;
+        border: 1px solid #cbd5e1;
         border-radius: 3px;
-        background: #f4f0e6;
-        color: #575347;
+        background: #f3f6fb;
+        color: #475569;
         font-family: 'Poppins', 'Segoe UI', sans-serif;
         font-size: 0.62rem;
         font-weight: 700;
@@ -393,24 +393,24 @@ const CSS_PDF = `
     }
 
     :root {
-        --plano-fondo: #faf8f2;
+        --plano-fondo: #f8fafc;
         --plano-superficie: #ffffff;
-        --plano-superficie-suave: #f4f0e6;
-        --plano-borde: #e6e0cf;
-        --plano-borde-fuerte: #cfc7b0;
-        --plano-texto: #2e3228;
-        --plano-texto-secundario: #575347;
-        --plano-texto-suave: #7a7563;
-        --plano-oliva: #6e7b5b;
-        --plano-oro: #a99a63;
-        --plano-rojo: #b5442e;
-        --plano-rojo-suave: #f3ded6;
+        --plano-superficie-suave: #f3f6fb;
+        --plano-borde: #e2e8f0;
+        --plano-borde-fuerte: #cbd5e1;
+        --plano-texto: #0f172a;
+        --plano-texto-secundario: #475569;
+        --plano-texto-suave: #64748b;
+        --plano-oliva: #2563eb;
+        --plano-oro: #14b8a6;
+        --plano-rojo: #dc2626;
+        --plano-rojo-suave: #fee2e2;
         /* ROLES: ningún color por código. El renderer inyecta el color del
            catálogo de Roles inline; estos tokens son el respaldo neutro. */
-        --rol-color: #a6a99d;
-        --rol-borde: #8c9182;
-        --rol-fondo: #eceae2;
-        --rol-texto: #2e3228;
+        --rol-color: #94a3b8;
+        --rol-borde: #64748b;
+        --rol-fondo: #f1f5f9;
+        --rol-texto: #0f172a;
     }
 
     html, body { color: var(--plano-texto); }
@@ -619,8 +619,8 @@ function datosTooltipCelda(contenido, fila, columna, panel) {
         ip: contenido.IP,
         cliente: contenido.ClienteCodigo || '',
         clienteNombre: contenido.ClienteNombre || '',
-        usuarioAdmin: contenido.UsuarioAdmin || '',
-        descripcionAdmin: contenido.DescripcionAdmin || '',
+        usuarioAdmin: contenido.UsuarioAdminDominio || contenido.UsuarioAdmin || '',
+        nombreDominio: contenido.NombreDominio || '',
         pisoNombre: pisos.find(p => Number(p.IdPiso) === Number(panel.idPiso))?.Nombre || '',
         fila,
         col: columna
@@ -642,12 +642,10 @@ function mostrarTooltip(ev, contenido) {
 
     const ipTexto = contenido.ip ? contenido.ip : 'DHCP (sin IP estática)';
 
-    /* OJO con el JOIN de dominios: DescripcionAdmin es la Descripcion del
-       catálogo DominiosAdmin (el dominio en sí) y UsuarioAdmin es la cuenta. */
     const filas = [
         ['Cliente', clienteHTML, ''],
         ['Dirección IP', esc(ipTexto), 'mono'],
-        ['Dominio', esc(contenido.descripcionAdmin || '—'), 'mono'],
+        ['Dominio', esc(contenido.nombreDominio || '—'), 'mono'],
         ['Usuario admin', esc(contenido.usuarioAdmin || '—'), ''],
         ...(contenido.pisoNombre ? [['Piso', esc(contenido.pisoNombre), '']] : [])
     ];
@@ -1131,13 +1129,16 @@ async function edCargarConfiguracionesDelCliente(idCliente) {
 
         if (edUsuario) {
             edUsuario.disabled = false;
-            edUsuario.innerHTML = '<option value="">-- Dominio admin --</option>';
+            edUsuario.innerHTML = '<option value="">-- Usuario admin · Dominio --</option>';
             doms.forEach(d => {
                 const opt = document.createElement('option');
-                opt.value = d.Usuario;
+                opt.value = d.UsuarioAdmin || '';
+                opt.disabled = !d.UsuarioAdmin;
                 opt.dataset.password = d.Password;
-                opt.dataset.descripcion = d.Descripcion || '';
-                opt.textContent = d.Descripcion ? `${d.Usuario} (${d.Descripcion})` : d.Usuario;
+                opt.dataset.nombreDominio = d.NombreDominio || '';
+                opt.textContent = d.UsuarioAdmin
+                    ? `${d.NombreDominio} · ${d.UsuarioAdmin}`
+                    : `${d.NombreDominio} · sin usuario admin`;
                 edUsuario.appendChild(opt);
             });
             if (doms.length === 0) {
@@ -1356,7 +1357,7 @@ async function abrirModalNuevoEquipo(panel) {
             html: `<div style="text-align:left;font-size:0.9rem;">
                 Una propuesta futura no puede crear equipos que no existan: el
                 inventario es único y la propuesta sólo reubica equipos ya registrados.<br><br>
-                <div style="background:#FFF7E8;padding:10px;border-radius:6px;border-left:3px solid #A99A63;">
+                <div style="background:#f8fafc;padding:10px;border-radius:6px;border-left:3px solid #14b8a6;">
                     El equipo se dará de alta en el <b>inventario real</b> y después
                     aparecerá en <b>Equipos sin ubicar</b> de la propuesta para
                     colocarlo donde quieras.
@@ -1508,7 +1509,13 @@ async function abrirModalEditarEquipo(equipo, panel) {
         if (edHostnameLibre) edHostnameLibre.value = equipo.Hostname || '';
     }
 
-    edSetSelectValorConHuerfano(edUsuario, equipo.UsuarioAdmin || '');
+    const dominioActual = edDominiosCargados.find(d =>
+        d.UsuarioAdmin === equipo.UsuarioAdmin || d.NombreDominio === equipo.UsuarioAdmin
+    );
+    edSetSelectValorConHuerfano(
+        edUsuario,
+        equipo.UsuarioAdminDominio || dominioActual?.UsuarioAdmin || equipo.UsuarioAdmin || ''
+    );
     if (edPassword) edPassword.value = equipo.PasswordAdmin ?? '';
 
     /* Red y administración: si el cliente tiene un único valor cargado en el
@@ -1712,7 +1719,7 @@ async function alertaRangoIP(res, ip) {
         title: 'IP fuera de rango',
         html: `<div style="text-align:left;font-size:0.9rem;">
             ${escapar(res?.mensaje || 'La IP no está dentro del rango autorizado.')}<br><br>
-            <div style="background:#FFF7E8;padding:10px;border-radius:6px;border-left:3px solid #A99A63;">
+            <div style="background:#f8fafc;padding:10px;border-radius:6px;border-left:3px solid #14b8a6;">
                 <b>IP capturada:</b> ${escapar(ip || '')}<br>
                 <b>Rangos permitidos:</b> ${escapar(permitidos || 'Sin rangos para este perfil')}
             </div>
@@ -2489,8 +2496,9 @@ async function cargarPanelDatos(panel) {
                 DNS1:          u.DNS1,
                 DNS2:          u.DNS2,
                 UsuarioAdmin:  u.UsuarioAdmin,
+                UsuarioAdminDominio: u.UsuarioAdminDominio,
                 PasswordAdmin: u.PasswordAdmin,
-                DescripcionAdmin: u.DescripcionAdmin,
+                NombreDominio: u.NombreDominio,
                 RolCodigo:     u.RolCodigo,
                 _fila:         u.Fila,
                 _col:          u.Columna
@@ -4255,7 +4263,7 @@ function construirBloquesPlano(panel, layout) {
                 <td class="mono">${celdaRed(e.PuertaEnlace)}</td>
                 <td class="mono">${celdaRed(e.DNS1)}</td>
                 <td class="mono">${celdaRed(e.DNS2)}</td>
-                <td class="mono">${e.DescripcionAdmin || '-'}</td>
+                <td class="mono">${e.NombreDominio || '-'}</td>
                 <td class="mono">${e.PasswordAdmin || '-'}</td>
                 <td class="mono">${e.UsuarioAdmin || '-'}</td>
             </tr>

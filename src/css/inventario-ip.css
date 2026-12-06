@@ -1,30 +1,29 @@
 /* =========================================================
    CONTROL GENERAL DE IP
-   Tokens, tipografía y reglas de color tomados del plano
-   visual (src/css/plano.css) para que la interfaz coincida.
+   Tokens de color y tipografía compartidos con la interfaz general.
    ========================================================= */
 
 :root {
-    --ip-fondo: #f4f0e6;
+    --ip-fondo: #f8fafc;
     --ip-superficie: #ffffff;
-    --ip-superficie-suave: #fafaF6;
-    --ip-borde: #e6e0cf;
-    --ip-borde-fuerte: #cfc7b0;
-    --ip-texto: #2e3228;
-    --ip-texto-secundario: #575347;
-    --ip-texto-suave: #7a7563;
-    --ip-oliva: #6e7b5b;
-    --ip-oliva-oscuro: #566348;
-    --ip-oliva-suave: #e8ebdf;
-    --ip-oro: #a99a63;
-    --ip-oro-suave: #f5efd9;
-    --ip-rojo: #b5442e;
-    --ip-rojo-hover: #9c3823;
-    --ip-rojo-suave: #f3ded6;
-    --ip-azul: #557fa8;
-    --ip-azul-suave: #e5edf4;
-    --ip-carbon: #2e3228;
-    --ip-crema: #fff7e8;
+    --ip-superficie-suave: #f8fafc;
+    --ip-borde: #e2e8f0;
+    --ip-borde-fuerte: #cbd5e1;
+    --ip-texto: #0f172a;
+    --ip-texto-secundario: #475569;
+    --ip-texto-suave: #64748b;
+    --ip-oliva: #2563eb;
+    --ip-oliva-oscuro: #1d4ed8;
+    --ip-oliva-suave: #dbeafe;
+    --ip-oro: #14b8a6;
+    --ip-oro-suave: #ccfbf1;
+    --ip-rojo: #dc2626;
+    --ip-rojo-hover: #b91c1c;
+    --ip-rojo-suave: #fee2e2;
+    --ip-azul: #0ea5e9;
+    --ip-azul-suave: #e0f2fe;
+    --ip-carbon: #0f172a;
+    --ip-crema: #f8fafc;
 
     /* La familia y sus pesos se sirven localmente desde ui-foundation.css. */
     --ip-font-sans: 'Poppins', 'Segoe UI', sans-serif;
@@ -32,8 +31,8 @@
     --ip-font-mono: 'Poppins', 'Segoe UI', sans-serif;
 
     --ip-radius: 12px;
-    --ip-sombra: 0 5px 22px #2427190a;
-    --ip-sombra-alta: 0 18px 60px #17190f40;
+    --ip-sombra: 0 5px 22px rgba(15, 23, 42, .06);
+    --ip-sombra-alta: 0 18px 60px rgba(15, 23, 42, .25);
 
     font-family: var(--ip-font-sans);
     color: var(--ip-texto);
@@ -71,7 +70,7 @@ h1, h2, h3, h4, .eyebrow { font-family: var(--ip-font-display); }
 }
 .eyebrow {
     margin-bottom: 5px !important;
-    color: #c7bfa2;
+    color: #99f6e4;
     font-size: .75rem;
     font-weight: 600;
     letter-spacing: .06em;
@@ -85,11 +84,11 @@ h1, h2, h3, h4, .eyebrow { font-family: var(--ip-font-display); }
     gap: 8px;
 }
 .header .header-actions .button.secondary {
-    border-color: #4d5343;
-    background: #3a4034;
-    color: #f2f1e9;
+    border-color: #334155;
+    background: #1e293b;
+    color: #f8fafc;
 }
-.header .header-actions .button.secondary:hover { background: #454c3d; }
+.header .header-actions .button.secondary:hover { background: #334155; }
 
 main {
     display: grid;
@@ -125,6 +124,13 @@ main {
 .section-heading p { margin: 6px 0 0; color: var(--ip-texto-suave); font-size: .86rem; }
 .section-heading input { width: min(360px, 100%); }
 .section-actions { display: flex; align-items: end; gap: 10px; }
+.section-actions .button.primary {
+    min-height: 38px;
+    padding: 8px 14px;
+    font-size: .84rem;
+    line-height: 1.2;
+    white-space: nowrap;
+}
 
 /* =========================================================
    FORMULARIOS Y BOTONES
@@ -150,9 +156,9 @@ input, select {
     color: var(--ip-texto);
     font: inherit;
 }
-input:focus, select:focus { outline: 2px solid #a99a6380; border-color: var(--ip-oro); }
+input:focus, select:focus { outline: 2px solid rgba(20, 184, 166, .25); border-color: var(--ip-oro); }
 .wide { grid-column: 1 / -1; }
-.form-actions { display: flex; gap: 10px; }
+.form-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
 /* Aviso de rango de cliente dentro del formulario de registro general */
 .ayuda-rango {
@@ -161,16 +167,16 @@ input:focus, select:focus { outline: 2px solid #a99a6380; border-color: var(--ip
     padding: 8px 11px;
     border-left: 3px solid var(--ip-borde-fuerte);
     border-radius: 6px;
-    background: #f2f1ea;
+    background: var(--ip-superficie-suave);
     color: var(--ip-texto-secundario);
     font-size: .8rem;
     font-weight: 600;
     line-height: 1.35;
 }
 .ayuda-rango.oculto { display: none; }
-.ayuda-rango.ok { border-left-color: #7aa87f; background: #e8f2e9; color: #25643a; }
-.ayuda-rango.alerta { border-left-color: var(--ip-rojo); background: var(--ip-rojo-suave); color: #8a3122; }
-.ayuda-rango.neutra { border-left-color: var(--ip-oro); background: var(--ip-oro-suave); color: #5f5433; }
+.ayuda-rango.ok { border-left-color: #16a34a; background: #f0fdf4; color: #166534; }
+.ayuda-rango.alerta { border-left-color: var(--ip-rojo); background: var(--ip-rojo-suave); color: #991b1b; }
+.ayuda-rango.neutra { border-left-color: var(--ip-oro); background: var(--ip-oro-suave); color: #0f766e; }
 
 .button {
     min-height: 38px;
@@ -216,7 +222,7 @@ input:focus, select:focus { outline: 2px solid #a99a6380; border-color: var(--ip
     color: var(--ip-texto);
     box-shadow: var(--ip-sombra-alta);
 }
-.form-modal::backdrop { background: #17190f80; }
+.form-modal::backdrop { background: rgba(15, 23, 42, .52); }
 .modal-heading {
     display: flex;
     align-items: flex-start;
@@ -226,6 +232,17 @@ input:focus, select:focus { outline: 2px solid #a99a6380; border-color: var(--ip
 }
 .modal-heading h2 { margin: 0; font-size: 1.15rem; color: var(--ip-texto); }
 .modal-heading p { margin: 6px 0 0; color: var(--ip-texto-suave); font-size: .86rem; }
+.form-modal .modal-close {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    place-items: center;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 1.35rem;
+    line-height: 1;
+}
 .form-modal .form-grid { margin: 0; }
 .catalog-modal { width: min(520px, calc(100% - 28px)); }
 
@@ -253,7 +270,7 @@ input:focus, select:focus { outline: 2px solid #a99a6380; border-color: var(--ip
 .table-wrap { overflow: auto; max-height: none; }
 
 table { width: 100%; border-collapse: collapse; white-space: nowrap; }
-th, td { padding: 11px 10px; border-bottom: 1px solid #ecebe5; text-align: left; }
+th, td { padding: 11px 10px; border-bottom: 1px solid var(--ip-borde); text-align: left; }
 th {
     background: var(--ip-superficie-suave);
     color: var(--ip-texto-secundario);
@@ -286,13 +303,13 @@ td { font-size: .84rem; }
     max-width: min(280px, calc(100vw - 16px));
     padding: 6px 10px;
     border-radius: 6px;
-    background: #2e3228;
-    color: #f6f2e6;
+    background: #0f172a;
+    color: #f8fafc;
     font-size: .72rem;
     line-height: 1.35;
     text-align: center;
     overflow-wrap: anywhere;
-    box-shadow: 0 4px 12px -2px rgba(46, 50, 40, .25);
+    box-shadow: 0 4px 12px -2px rgba(15, 23, 42, .25);
     pointer-events: none;
 }
 .empty { padding: 16px; color: var(--ip-texto-suave); text-align: center; }
@@ -304,73 +321,73 @@ td { font-size: .84rem; }
     min-height: 27px;
     padding: 4px 9px;
     overflow: hidden;
-    border: 1px solid #d8d2c2;
+    border: 1px solid var(--ip-borde);
     border-radius: 7px;
-    background: #f3f0e8;
-    color: #37392f;
+    background: var(--ip-superficie-suave);
+    color: var(--ip-texto-secundario);
     font-size: .78rem;
     font-weight: 600;
     line-height: 1.2;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.ip-badge.vacio { color: #8b8b80; font-weight: 500; }
-.ip-badge.origen-cliente { border-color: #b6d7bd; background: var(--ip-oliva-suave); color: var(--ip-oliva-oscuro); }
-.ip-badge.origen-general { border-color: #c9c7bc; background: #eeede7; color: #515247; }
+.ip-badge.vacio { color: var(--ip-texto-suave); font-weight: 500; }
+.ip-badge.origen-cliente { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
+.ip-badge.origen-general { border-color: var(--ip-borde); background: var(--ip-superficie-suave); color: var(--ip-texto-secundario); }
 /* Red reportada por el colector para un activo fijo: ni infraestructura
    capturada a mano ni equipo de cliente con IP estática. */
-.ip-badge.origen-activo { border-color: #b7c6d3; background: #e8eff5; color: #3c5568; }
+.ip-badge.origen-activo { border-color: #99f6e4; background: #f0fdfa; color: #0f766e; }
 /* Una IP puede venir del colector y además estar capturada como equipo de
    cliente o en el control general. Se muestra un solo renglón: la insignia
    "Activo" con la de su origen heredado (+ Cliente / + General). */
 .origen-celda { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .ip-badge.fusionado {
-    border-color: #c6cfd6;
+    border-color: var(--ip-borde-fuerte);
     border-style: dashed;
-    background: #f4f7fa;
-    color: #4a6376;
+    background: #f1f5f9;
+    color: var(--ip-texto-secundario);
     cursor: help;
 }
-.ip-badge.estado-ocupado { border-color: #a7d6b1; background: #e5f5e8; color: #25643a; }
-.ip-badge.estado-libre { border-color: #d8d6cb; background: #f2f1ea; color: #6f7066; }
-.ip-badge.estado-reservado { border-color: #d8b49a; background: var(--ip-oro-suave); color: #6b4b25; }
+.ip-badge.estado-ocupado { border-color: #bbf7d0; background: #f0fdf4; color: #166534; }
+.ip-badge.estado-libre { border-color: var(--ip-borde); background: var(--ip-superficie-suave); color: var(--ip-texto-secundario); }
+.ip-badge.estado-reservado { border-color: #fde68a; background: #fffbeb; color: #92400e; }
 /* Procedencia de la IP (OrigenIP / EsConfiable). Verde = dirección fija que
    sirve como inventario; ámbar = la asigna un DHCP o un controlador WiFi y
    puede cambiar en cada reconexión (se oculta por defecto en la tabla). */
 .ip-badge.origen-ip { font-size: .74rem; letter-spacing: .01em; white-space: nowrap; }
-.ip-badge.origen-ip.confiable { border-color: #b6c7a9; background: var(--ip-oliva-suave); color: var(--ip-oliva-oscuro); }
+.ip-badge.origen-ip.confiable { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
 .ip-badge.origen-ip.volatil {
-    border-color: #dcc99a;
+    border-color: #fde68a;
     border-style: dashed;
     background: var(--ip-oro-suave);
-    color: #8a7a42;
+    color: #92400e;
     cursor: help;
 }
 .ip-badge.origen-ip.vacio {
-    border-color: #e0ddd1;
+    border-color: var(--ip-borde);
     border-style: dashed;
-    background: #f7f6f1;
-    color: #8b8b80;
+    background: var(--ip-superficie-suave);
+    color: var(--ip-texto-suave);
     font-weight: 500;
 }
-.fila-reservada { background: #fdfaf1; }
+.fila-reservada { background: #fffbeb; }
 .fila-reservada td { color: var(--ip-texto-secundario); }
 .reservado-nota {
     display: inline-flex;
     align-items: center;
     min-height: 27px;
     padding: 4px 9px;
-    border: 1px dashed #d8b49a;
+    border: 1px dashed #fcd34d;
     border-radius: 7px;
-    background: #fbf6e8;
-    color: #6b4b25;
+    background: #fffbeb;
+    color: #92400e;
     font-size: .75rem;
     font-weight: 600;
     white-space: nowrap;
     cursor: help;
 }
-.ip-badge.ip { border-color: #c7d5e8; background: var(--ip-azul-suave); color: #25486d; font-family: var(--ip-font-mono); }
-.ip-badge.hostname { border-color: #d3c8ad; background: var(--ip-oro-suave); color: #54482d; }
+.ip-badge.ip { border-color: #bae6fd; background: var(--ip-azul-suave); color: #075985; font-family: var(--ip-font-mono); }
+.ip-badge.hostname { border-color: #99f6e4; background: var(--ip-oro-suave); color: #0f766e; }
 /* Hostname de un equipo que SÍ pertenece a un cliente: el color de fondo,
    borde y texto llega inline desde el renderer (estiloColorTenue) usando el
    ColorHex del catálogo. Aquí solo se fija el comportamiento del texto para
@@ -394,7 +411,7 @@ td { font-size: .84rem; }
     display: inline-flex;
     gap: 6px;
     padding: 4px 10px;
-    border: 1px solid #1d201a;
+    border: 1px solid #1e293b;
     background: var(--ip-carbon);
     color: var(--ip-crema);
     font-weight: 600;
@@ -405,7 +422,7 @@ td { font-size: .84rem; }
     padding-left: 6px;
     margin-left: 2px;
     overflow: hidden;
-    border-left: 1px solid rgba(255, 247, 232, .3);
+    border-left: 1px solid rgba(248, 250, 252, .3);
     font-weight: 500;
     opacity: .92;
     text-overflow: ellipsis;
@@ -550,7 +567,7 @@ td { font-size: .84rem; }
     font-size: .78rem;
     color: var(--ip-texto);
 }
-.edicion-cliente-grid > label select:focus { outline: 2px solid #a99a6380; border-color: var(--ip-oro); }
+.edicion-cliente-grid > label select:focus { outline: 2px solid rgba(20, 184, 166, .25); border-color: var(--ip-oro); }
 
 /* =========================================================
    CATÁLOGOS EDITABLES (MODAL)
@@ -652,20 +669,20 @@ td { font-size: .84rem; }
     border: 1px solid var(--ip-borde);
 }
 .segmentos-resumen b { color: var(--ip-texto); font-weight: 800; }
-.segmentos-resumen .dato-ocupado { border-color: #b6c7a9; background: var(--ip-oliva-suave); color: var(--ip-oliva-oscuro); }
+.segmentos-resumen .dato-ocupado { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
 .segmentos-resumen .dato-ocupado b { color: var(--ip-oliva-oscuro); }
 .segmentos-resumen .dato-libre b { color: var(--ip-texto-secundario); }
-.segmentos-resumen .dato-reservado { border-color: #dcc99a; background: var(--ip-oro-suave); color: #8a7a42; }
-.segmentos-resumen .dato-reservado b { color: #8a7a42; }
+.segmentos-resumen .dato-reservado { border-color: #fde68a; background: #fffbeb; color: #92400e; }
+.segmentos-resumen .dato-reservado b { color: #92400e; }
 /* Aviso de IP volátiles ocultas: se muestran sólo si el usuario las pide. */
 .segmentos-resumen .dato-volatil {
-    border-color: #dcc99a;
+    border-color: #fde68a;
     border-style: dashed;
-    background: #fdf8ea;
-    color: #8a7a42;
+    background: #fffbeb;
+    color: #92400e;
     cursor: help;
 }
-.segmentos-resumen .dato-volatil b { color: #8a7a42; }
+.segmentos-resumen .dato-volatil b { color: #92400e; }
 
 .segmentos-lista {
     display: grid;
@@ -700,8 +717,8 @@ td { font-size: .84rem; }
 }
 .segmento-item:hover {
     border-color: var(--ip-borde-fuerte);
-    background: var(--ip-oro-suave);
-    box-shadow: 0 6px 18px #24271914;
+    background: #eff6ff;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, .08);
     transform: translateY(-1px);
 }
 .segmento-item:focus-visible {
@@ -711,7 +728,7 @@ td { font-size: .84rem; }
 .segmento-item.activo {
     border-color: var(--ip-oliva);
     background: linear-gradient(180deg, #fff, var(--ip-oliva-suave));
-    box-shadow: inset 3px 0 0 var(--ip-oliva), 0 6px 18px #24271914;
+    box-shadow: inset 3px 0 0 var(--ip-oliva), 0 6px 18px rgba(15, 23, 42, .08);
 }
 .segmento-cabecera {
     display: flex;
@@ -763,14 +780,14 @@ td { font-size: .84rem; }
 }
 .kpi-cifra.ocupada strong { color: var(--ip-oliva-oscuro); }
 .kpi-cifra.libre strong { color: var(--ip-texto-secundario); }
-.kpi-cifra.reservada strong { color: #a08c46; }
+.kpi-cifra.reservada strong { color: #b45309; }
 .kpi-porcentaje {
     margin-left: auto;
     align-self: center;
     padding: 2px 8px;
     border-radius: 999px;
     background: var(--ip-oliva-suave);
-    border: 1px solid #b6c7a9;
+    border: 1px solid #bfdbfe;
     color: var(--ip-oliva-oscuro);
     font-size: .72rem;
     font-weight: 800;
@@ -782,7 +799,7 @@ td { font-size: .84rem; }
     display: block;
     height: 7px;
     border-radius: 999px;
-    background: #eceade;
+    background: var(--ip-borde);
     overflow: hidden;
 }
 .kpi-progreso-relleno {
@@ -793,7 +810,7 @@ td { font-size: .84rem; }
     background: linear-gradient(90deg,
         var(--ip-oliva) 0 var(--pct-ocupado, 0%),
         var(--ip-oro) var(--pct-ocupado, 0%) var(--pct-acumulado, 0%),
-        #e4e1d3 var(--pct-acumulado, 0%) 100%);
+        #cbd5e1 var(--pct-acumulado, 0%) 100%);
     transition: width .18s ease;
 }
 
@@ -819,8 +836,8 @@ td { font-size: .84rem; }
     text-transform: uppercase;
     letter-spacing: .03em;
 }
-.segmento-pill.ocupado { background: var(--ip-oliva-suave); color: var(--ip-oliva-oscuro); border: 1px solid #b6c7a9; }
-.segmento-pill.libre { background: #f1f0ea; color: #74756a; border: 1px solid #ddd9cb; }
+.segmento-pill.ocupado { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.segmento-pill.libre { background: var(--ip-superficie-suave); color: var(--ip-texto-secundario); border: 1px solid var(--ip-borde); }
 
 .segmento-contenido { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 
@@ -859,7 +876,7 @@ td { font-size: .84rem; }
 }
 .barra-kpi.libre strong { color: var(--ip-texto-secundario); }
 .barra-kpi.porcentaje {
-    border-color: #b6c7a9;
+    border-color: #bfdbfe;
     background: var(--ip-oliva-suave);
     color: var(--ip-oliva-oscuro);
     font-weight: 700;
@@ -888,9 +905,9 @@ td { font-size: .84rem; }
 }
 .segmento-barra .filtro-volatiles:hover { background: var(--ip-superficie-suave); border-color: var(--ip-borde-fuerte); }
 .segmento-barra .filtro-volatiles:has(input:checked) {
-    border-color: #dcc99a;
+    border-color: #99f6e4;
     background: var(--ip-oro-suave);
-    color: #8a7a42;
+    color: #0f766e;
 }
 .segmento-barra .filtro-volatiles input {
     width: 15px;
@@ -925,17 +942,17 @@ td { font-size: .84rem; }
     font-weight: 700;
     letter-spacing: .04em;
     text-transform: uppercase;
-    border-bottom: 1px solid #dedbcd;
+    border-bottom: 1px solid var(--ip-borde);
 }
-.tabla-ip tbody tr:nth-child(even) { background: #fbfaf6; }
-.tabla-ip tbody tr:hover { background: var(--ip-oliva-suave); }
+.tabla-ip tbody tr:nth-child(even) { background: #f8fafc; }
+.tabla-ip tbody tr:hover { background: #eff6ff; }
 /* Ancho mínimo para que las columnas respiren; el .table-wrap scrollea. */
 .tabla-ip { min-width: 1080px; }
 /* IP libres: no existen en la base de datos, se muestran atenuadas. */
-.tabla-ip tbody tr.fila-libre td { color: #8b8b80; }
-.tabla-ip tbody tr.fila-libre .ip-badge.ip { border-color: #e2e0d6; background: #f7f6f1; color: #74756a; }
-.tabla-ip tbody tr.fila-libre:hover { background: #f6f4ec; }
-.tabla-ip td { border-bottom: 1px solid #eeede5; vertical-align: middle; color: var(--ip-texto-secundario); }
+.tabla-ip tbody tr.fila-libre td { color: var(--ip-texto-suave); }
+.tabla-ip tbody tr.fila-libre .ip-badge.ip { border-color: var(--ip-borde); background: var(--ip-superficie-suave); color: var(--ip-texto-suave); }
+.tabla-ip tbody tr.fila-libre:hover { background: #eff6ff; }
+.tabla-ip td { border-bottom: 1px solid var(--ip-borde); vertical-align: middle; color: var(--ip-texto-secundario); }
 .tabla-ip tbody tr:last-child td { border-bottom: 0; }
 
 

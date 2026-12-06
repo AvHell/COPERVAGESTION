@@ -9,6 +9,18 @@ const modalCatalogos = $('modal-catalogos');
 const tipoCatalogo = $('tipo-catalogo');
 const textoCatalogo = $('nombre-catalogo');
 
+function permitirEscape(dialogo, cerrar = () => dialogo.close()) {
+    dialogo.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !dialogo.open) return;
+        event.preventDefault();
+        cerrar();
+    });
+}
+
+permitirEscape(modalIP, limpiarFormulario);
+permitirEscape(modalCatalogos, () => modalCatalogos.close());
+permitirEscape(modalCatalogo, limpiarFormularioCatalogo);
+
 let registros = [];
 let filas = [];
 let catalogos = [];
@@ -165,7 +177,7 @@ function badgeCliente(registro) {
    general no tienen dueño y llevan una insignia neutra.
    ========================================================= */
 
-const COLOR_CLIENTE_DEFECTO = '#6E7B5B';
+const COLOR_CLIENTE_DEFECTO = '#2563EB';
 
 /* Devuelve "#RRGGBB" en mayúsculas o el color por defecto si no es válido. */
 function normalizarColorHex(valor, defecto = COLOR_CLIENTE_DEFECTO) {
@@ -1190,9 +1202,9 @@ function renderizarCatalogos() {
                 icon: 'warning',
                 title: '¿Eliminar opción?',
                 text: `Se eliminará "${item.Nombre}" del catálogo.`,
-                showCancelButton: true,
-                confirmButtonText: 'Eliminar',
-                cancelButtonText: 'Cancelar'
+                showCloseButton: true,
+                allowEscapeKey: true,
+                confirmButtonText: 'Eliminar'
             });
             if (!confirmacion.isConfirmed) return;
             try {
@@ -1330,7 +1342,7 @@ async function mostrarAvisoRangoCliente(detalle, ip) {
         title: 'IP reservada a un cliente',
         html: `<div style="text-align:left;font-size:.9rem;">
             ${escaparHTML(detalle?.mensaje || 'La IP pertenece a un rango declarado por un cliente.')}<br><br>
-            <div style="background:#FFF7E8;padding:10px;border-radius:6px;border-left:3px solid #A99A63;">
+            <div style="background:#f8fafc;padding:10px;border-radius:6px;border-left:3px solid #14b8a6;">
                 <b>IP capturada:</b> ${escaparHTML(ip || '')}<br>
                 <b>Cliente:</b> ${escaparHTML(rango?.ClienteCodigo || '—')}<br>
                 <b>Perfil:</b> ${escaparHTML(rango?.RolNombre || 'Cualquier perfil')}<br>
@@ -1663,14 +1675,12 @@ $('btn-nuevo-registro').addEventListener('click', () => {
     $('ip').focus();
 });
 $('btn-cerrar-ip').addEventListener('click', limpiarFormulario);
-$('btn-cancelar-edicion').addEventListener('click', limpiarFormulario);
 $('btn-catalogos').addEventListener('click', abrirModalCatalogos);
 $('btn-cerrar-catalogos').addEventListener('click', () => {
     if (modalCatalogos.open) modalCatalogos.close();
 });
 $('btn-nueva-opcion').addEventListener('click', () => abrirModalCatalogo());
 $('btn-cerrar-catalogo').addEventListener('click', limpiarFormularioCatalogo);
-$('btn-cancelar-catalogo').addEventListener('click', limpiarFormularioCatalogo);
 $('btn-exportar').addEventListener('click', () => exportarExcel().catch(error => mostrarError(error.message)));
 $('btn-plantilla').addEventListener('click', () => descargarPlantilla().catch(error => mostrarError(error.message)));
 $('btn-importar').addEventListener('click', () => importarExcel().catch(error => mostrarError(error.message)));

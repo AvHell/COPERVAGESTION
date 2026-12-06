@@ -520,13 +520,18 @@ async function obtenerPorId(idEquipo) {
                    E.UsuarioAdmin, E.PasswordAdmin,
                    C.Codigo AS ClienteCodigo, C.Nombre AS ClienteNombre,
                    R.Codigo AS RolCodigo,
-                   DA.Descripcion AS DescripcionAdmin
+                   DA.Usuario AS NombreDominio,
+                   DA.Descripcion AS UsuarioAdminDominio
             FROM Equipos E
             INNER JOIN RolesEquipo R ON R.IdRolEquipo = E.IdRolEquipo
             INNER JOIN Clientes C ON C.IdCliente = E.IdCliente
-            LEFT JOIN DominiosAdmin DA
-                   ON DA.IdCliente = E.IdCliente
-                  AND DA.Usuario   = E.UsuarioAdmin
+            OUTER APPLY (
+                SELECT TOP (1) D.Usuario, D.Descripcion
+                FROM dbo.DominiosAdmin D
+                WHERE D.IdCliente = E.IdCliente
+                  AND (D.Descripcion = E.UsuarioAdmin OR D.Usuario = E.UsuarioAdmin)
+                ORDER BY CASE WHEN D.Descripcion = E.UsuarioAdmin THEN 0 ELSE 1 END, D.Usuario
+            ) DA
             WHERE E.IdEquipo = @IdEquipo
         `);
     return r.recordset[0] || null;

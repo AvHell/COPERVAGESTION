@@ -1,23 +1,23 @@
 :root {
     color-scheme: light;
-    --fondo: #f5f3ed;
-    --panel: #fffefa;
-    --texto: #302f29;
-    --texto-suave: #777468;
-    --borde: #ded9cc;
-    --oliva: #596247;
-    --oliva-hover: #48513a;
-    --tierra: #a17448;
-    --arena: #eee8d8;
-    --rojo: #a84437;
-    --verde: #55744f;
-    --sombra: 0 8px 26px rgba(49, 45, 33, .08);
+    --fondo: #f8fafc;
+    --panel: #ffffff;
+    --texto: #0f172a;
+    --texto-suave: #64748b;
+    --borde: #e2e8f0;
+    --oliva: #2563eb;
+    --oliva-hover: #1d4ed8;
+    --tierra: #14b8a6;
+    --arena: #dbeafe;
+    --rojo: #dc2626;
+    --verde: #0f766e;
+    --sombra: 0 8px 26px rgba(15, 23, 42, .08);
     /* ROLES: no se declara ni un color por código. El color real llega del
        catálogo de Roles (PermisosUI lo inyecta inline con !important); estos
        cuatro tokens son sólo el respaldo neutro para un rol sin color. */
-    --rol-color: #a6a99d;
-    --rol-borde: #8c9182;
-    --rol-fondo: #eceae2;
+    --rol-color: #94a3b8;
+    --rol-borde: #cbd5e1;
+    --rol-fondo: #f1f5f9;
     --rol-texto: var(--texto);
 }
 
@@ -25,7 +25,7 @@
 
 body {
     margin: 0;
-    min-width: 360px;
+    min-width: 0;
     min-height: 100vh;
     background: var(--fondo);
     color: var(--texto);
@@ -40,7 +40,7 @@ button { cursor: pointer; }
     align-items: center;
     gap: 20px;
     padding: 18px 28px;
-    background: #e9e5d8;
+    background: #f1f5f9;
     border-bottom: 1px solid var(--borde);
 }
 
@@ -119,7 +119,7 @@ main { width: 100%; max-width: none; margin: 0; padding: 24px 28px 40px; }
 .section-heading h2 { margin-top: 2px; font-size: 1.15rem; }
 .leyenda { display: flex; flex-wrap: wrap; gap: 12px; color: var(--texto-suave); font-size: .76rem; }
 .leyenda span { display: inline-flex; align-items: center; gap: 6px; }
-.leyenda-punto { width: 10px; height: 10px; border-radius: 50%; background: #c9c5ba; }
+.leyenda-punto { width: 10px; height: 10px; border-radius: 50%; background: #cbd5e1; }
 .leyenda-punto.mantenido { background: var(--verde); }
 .leyenda-punto.clonado { background: var(--rojo); }
 .leyenda-punto.zona-libre { background: var(--arena); border: 1px solid var(--tierra); }
@@ -155,9 +155,9 @@ main { width: 100%; max-width: none; margin: 0; padding: 24px 28px 40px; }
     overflow: hidden;
     padding: 6px;
     line-height: 1.15;
-    border: 1px solid #c9c5ba;
+    border: 1px solid var(--borde);
     border-radius: 7px;
-    background: #fffefa;
+    background: var(--panel);
     color: var(--texto);
     text-align: left;
 }
@@ -172,7 +172,7 @@ main { width: 100%; max-width: none; margin: 0; padding: 24px 28px 40px; }
     border-color: var(--rol-borde);
     background: var(--rol-fondo);
 }
-.celda:hover { border-color: var(--tierra); background: #f7f0e2; }
+.celda:hover { border-color: var(--tierra); background: #eff6ff; }
 .celda.vacia { border-style: dashed; background: rgba(255,255,255,.55); }
 .celda.con-mantenimiento {
     padding-top: 12px;
@@ -193,14 +193,14 @@ main { width: 100%; max-width: none; margin: 0; padding: 24px 28px 40px; }
     letter-spacing: .03em;
 }
 /* La marca REALIZADO es la misma para mantenimiento y clonación. */
-.celda .fecha-marca { color: #49483f; font-size: .64rem; font-weight: 700; }
-.celda .coordenada { position: absolute; bottom: 3px; right: 5px; color: #928f84; font-size: .58rem; }
+.celda .fecha-marca { color: #334155; font-size: .64rem; font-weight: 700; }
+.celda .coordenada { position: absolute; bottom: 3px; right: 5px; color: #94a3b8; font-size: .58rem; }
 
 /* Zonas libres heredadas del plano visual: la celda toma el color capturado en
    el plano y el nombre se escribe sobre el bloque completo de celdas. */
 .celda.celda-libre {
     border-style: solid;
-    border-color: rgba(46, 50, 40, .28);
+    border-color: rgba(15, 23, 42, .24);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .55);
 }
 
@@ -236,8 +236,8 @@ main { width: 100%; max-width: none; margin: 0; padding: 24px 28px 40px; }
 }
 .tabla-scroll { overflow: auto; }
 table { width: 100%; border-collapse: collapse; font-size: .78rem; }
-th, td { padding: 10px 9px; border-bottom: 1px solid #ece8de; text-align: left; vertical-align: top; }
-th { position: sticky; top: 0; background: #f3f0e7; color: #5a584f; font-size: .68rem; letter-spacing: .04em; text-transform: uppercase; }
+th, td { padding: 10px 9px; border-bottom: 1px solid var(--borde); text-align: left; vertical-align: top; }
+th { position: sticky; top: 0; background: #eff6ff; color: #334155; font-size: .68rem; letter-spacing: .04em; text-transform: uppercase; }
 td { max-width: 260px; overflow-wrap: anywhere; }
 
 .dialog-equipo {
@@ -248,9 +248,9 @@ td { max-width: 260px; overflow-wrap: anywhere; }
     border-radius: 14px;
     background: var(--panel);
     color: var(--texto);
-    box-shadow: 0 22px 80px rgba(34, 30, 20, .24);
+    box-shadow: 0 22px 80px rgba(15, 23, 42, .24);
 }
-.dialog-equipo::backdrop { background: rgba(35, 33, 27, .48); }
+.dialog-equipo::backdrop { background: rgba(15, 23, 42, .52); }
 .dialog-historial {
     width: min(1320px, calc(100vw - 32px));
     max-width: none;
@@ -260,15 +260,15 @@ td { max-width: 260px; overflow-wrap: anywhere; }
     border-radius: 14px;
     background: var(--panel);
     color: var(--texto);
-    box-shadow: 0 22px 80px rgba(34, 30, 20, .24);
+    box-shadow: 0 22px 80px rgba(15, 23, 42, .24);
 }
-.dialog-historial::backdrop { background: rgba(35, 33, 27, .48); }
+.dialog-historial::backdrop { background: rgba(15, 23, 42, .52); }
 .dialog-historial .historial-panel { margin: 0; padding: 22px; box-shadow: none; }
 .dialog-historial .section-heading { align-items: center; }
 .historial-filtros { display: grid; grid-template-columns: minmax(240px, 1fr) auto; gap: 5px 12px; align-items: center; margin: 0 0 14px; }
 .historial-filtros label { color: var(--texto-suave); font-size: .78rem; font-weight: 700; }
 .historial-filtros input { grid-column: 1; width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid var(--borde); border-radius: 8px; background: #fff; color: var(--texto); }
-.historial-filtros input:focus { outline: 2px solid rgba(89, 98, 71, .28); border-color: var(--oliva); }
+.historial-filtros input:focus { outline: 2px solid rgba(37, 99, 235, .2); border-color: var(--oliva); }
 .historial-filtros span { grid-column: 2; grid-row: 2; color: var(--texto-suave); font-size: .76rem; }
 .dialog-historial .tabla-scroll { max-height: 68vh; overflow: auto; }
 .dialog-historial table { min-width: 900px; table-layout: auto; font-size: .86rem; }
@@ -293,10 +293,10 @@ td { max-width: 260px; overflow-wrap: anywhere; }
     margin: 0;
     overflow: hidden;
     padding: 4px 10px;
-    border: 1px solid #1d201a;
+    border: 1px solid #0f172a;
     border-radius: 7px;
-    background: #2e3228;
-    color: #fff7e8;
+    background: #0f172a;
+    color: #f8fafc;
     font-family: 'Poppins', 'Segoe UI', sans-serif;
     font-size: .78rem;
     font-weight: 600;
@@ -305,14 +305,14 @@ td { max-width: 260px; overflow-wrap: anywhere; }
 }
 .badge-cliente { gap: 6px; }
 .badge-cliente .nombre { max-width: 100%; overflow-wrap: anywhere; }
-.badge-mantenimiento[data-color="BOTON"] { background: #2e3228; color: #fff7e8; border-color: #1d201a; }
-.badge-mantenimiento[data-color="FECHA"] { background: #55744f; color: #fff; border-color: #3e5a38; }
-.badge-mantenimiento[data-color="UBICACION"] { background: #fde047; color: #713f12; border-color: #ca8a04; }
+.badge-mantenimiento[data-color="BOTON"] { background: #2563eb; color: #fff; border-color: #2563eb; }
+.badge-mantenimiento[data-color="FECHA"] { background: #0f766e; color: #fff; border-color: #0f766e; }
+.badge-mantenimiento[data-color="UBICACION"] { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
 /* Los badges de cliente ([data-color] + .badge-cliente / data-colorKind="client")
    y de rol (.rol-pill, .hostname-badge) NO llevan color aquí: PermisosUI
    aplica el ColorHex configurado en Catálogos (inline con !important) y lo
    refresca solo con su MutationObserver. */
-.ultimo-registro { margin: 12px 0; padding: 10px 12px; border-left: 3px solid var(--verde); border-radius: 5px; background: #f0f3eb; color: #4a5940; font-size: .8rem; }
+.ultimo-registro { margin: 12px 0; padding: 10px 12px; border-left: 3px solid var(--verde); border-radius: 5px; background: #f0fdfa; color: #115e59; font-size: .8rem; }
 .ultimo-registro.clonado { border-color: var(--rojo); background: #f8efec; color: #81372e; }
 .campo { display: grid; gap: 6px; margin-top: 14px; }
 .campo textarea { resize: vertical; min-height: 96px; }
@@ -328,7 +328,7 @@ td { max-width: 260px; overflow-wrap: anywhere; }
     border: 1px solid var(--borde) !important;
     border-radius: 12px !important;
     background: var(--panel) !important;
-    box-shadow: 0 8px 26px rgba(49, 45, 33, .18) !important;
+    box-shadow: 0 8px 26px rgba(15, 23, 42, .18) !important;
     font-family: inherit !important;
 }
 .mt-toast .swal2-title {

@@ -23,6 +23,9 @@ const CATALOGO = {
   'activofijo_activos':            { grupo: 'Activo Fijo',  etiqueta: 'Inventario' },
   'activofijo_responsivas':        { grupo: 'Activo Fijo',  etiqueta: 'Responsivas' },
   'activofijo_importar':           { grupo: 'Activo Fijo',  etiqueta: 'Importación masiva' },
+  /* Módulo aislado: los celulares no se dan de alta en el inventario
+     general de Activo Fijo (ver ActivoFijo/consultas/celulares.js). */
+  'celulares':                     { grupo: 'Activo Fijo',  etiqueta: 'Celulares' },
 
   /* ---------- CATÁLOGOS: acciones finas ---------- */
   'catalogos:clientes:crear':      { grupo: 'Catálogos',    etiqueta: 'Crear cliente' },
@@ -106,7 +109,29 @@ const CATALOGO = {
   'af-resp:pdf':                   { grupo: 'Activo Fijo',  etiqueta: 'Generar PDF' },
 
   /* ---------- ACTIVO FIJO: importación ---------- */
-  'af-imp:ejecutar':               { grupo: 'Activo Fijo',  etiqueta: 'Ejecutar importación' }
+  'af-imp:ejecutar':               { grupo: 'Activo Fijo',  etiqueta: 'Ejecutar importación' },
+
+  /* ---------- ACTIVO FIJO: celulares ----------
+     Módulo aislado del inventario general. Estas claves son las mismas
+     que siembra scripts/celulares-modulo.sql y las que exige el bloque
+     IPC cel-* de src/js/main.js, así que no renombrar sin tocar ambos. */
+  'cel:listado:ver':               { grupo: 'Activo Fijo',  etiqueta: 'Ver listado de celulares' },
+  'cel:crear':                     { grupo: 'Activo Fijo',  etiqueta: 'Dar de alta un celular' },
+  'cel:editar':                    { grupo: 'Activo Fijo',  etiqueta: 'Editar celular' },
+  'cel:eliminar':                  { grupo: 'Activo Fijo',  etiqueta: 'Dar de baja / eliminar definitivamente' },
+  'cel:restaurar':                 { grupo: 'Activo Fijo',  etiqueta: 'Restaurar celular dado de baja' },
+  'cel:historial':                 { grupo: 'Activo Fijo',  etiqueta: 'Ver historial de cambios' },
+  'cel:pdf':                       { grupo: 'Activo Fijo',  etiqueta: 'Ver / generar responsiva PDF' },
+  'cel:inventario:ver':            { grupo: 'Activo Fijo',  etiqueta: 'Ver inventario de números' },
+  'cel:inventario:exportar':       { grupo: 'Activo Fijo',  etiqueta: 'Exportar inventario de números' },
+  'cel:stock:ver':                 { grupo: 'Activo Fijo',  etiqueta: 'Ver stock de números (chips) y sus movimientos' },
+  'cel:stock:crear':               { grupo: 'Activo Fijo',  etiqueta: 'Agregar números al stock' },
+  'cel:stock:cambiar':             { grupo: 'Activo Fijo',  etiqueta: 'Cambiar el número de un teléfono' },
+  'cel:stock:baja':                { grupo: 'Activo Fijo',  etiqueta: 'Dar de baja definitiva un número del stock' },
+  'cel:cat:ver':                   { grupo: 'Activo Fijo',  etiqueta: 'Ver catálogos de celulares' },
+  'cel:cat:crear':                 { grupo: 'Activo Fijo',  etiqueta: 'Crear registro en catálogos de celulares' },
+  'cel:cat:editar':                { grupo: 'Activo Fijo',  etiqueta: 'Editar registro en catálogos de celulares' },
+  'cel:cat:eliminar':              { grupo: 'Activo Fijo',  etiqueta: 'Eliminar registro en catálogos de celulares' }
 };
 
 const CLAVES = Object.keys(CATALOGO);

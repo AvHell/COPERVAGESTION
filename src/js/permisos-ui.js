@@ -17,7 +17,10 @@
            dentro de activos.html (Inventario de activo fijo). */
         { key: 'activofijo_activos', label: 'Inventario de activo fijo', permiso: 'activofijo_activos', icon: '▣' },
         { key: 'activofijo_responsivas', label: 'Responsivas', permiso: 'activofijo_responsivas', icon: '▧' },
-        { key: 'activofijo_importar', label: 'Importación', permiso: 'activofijo_importar', icon: '⇧' }
+        { key: 'activofijo_importar', label: 'Importación', permiso: 'activofijo_importar', icon: '⇧' },
+        /* Módulo aislado: los celulares ya no se dan de alta en el
+           inventario general (ver consultas/celulares.js). */
+        { key: 'activofijo_celulares', label: 'Celulares', permiso: 'celulares', icon: '▯' }
       ]
     },
     {
@@ -225,6 +228,27 @@
     'importar.html': {
       '#btn-importar': 'af-imp:ejecutar',
       '#btn-descargar-plantilla': 'af-imp:ejecutar'
+    },
+    /* Celulares: módulo aislado con sus propias claves cel:*.
+       El inventario de números tiene permiso independiente del
+       listado, y la captura rápida de catálogos exige cel:cat:crear. */
+    'celulares.html': {
+      '#btn-nuevo': 'cel:crear',
+      '#btn-exportar': 'cel:listado:ver',
+      '#btn-guardar': 'cel:crear|cel:editar',
+      '#card-tabla': 'cel:listado:ver',
+      '#vista-inventario': 'cel:inventario:ver',
+      '#card-tabla-eliminados': 'cel:restaurar|cel:eliminar',
+      '.btn-cat-inline': 'cel:cat:crear',
+      '#cat-paneles': 'cel:cat:ver',
+      /* Stock de números (chips): ver/crear/cambiar/baja son claves
+         propias porque el stock y el cambio de número son flujos
+         independientes del listado de teléfonos. */
+      '.cel-stock': 'cel:stock:ver',
+      '#stock-lista': 'cel:stock:ver',
+      '#btn-agregar-numeros': 'cel:stock:crear',
+      '#btn-cambiar-numero': 'cel:stock:cambiar',
+      '#btn-ver-movimientos': 'cel:stock:ver'
     }
   };
 
@@ -378,6 +402,17 @@
       guardar: 'af-imp:ejecutar',
       exportar: 'af-imp:ejecutar',
       gestionar: 'activofijo_importar'
+    },
+    /* Celulares: el PDF es la "salida" natural del módulo, y la
+       gestión (catálogos propios) usa las claves cel:cat:*. */
+    'celulares.html': {
+      ver: 'cel:listado:ver',
+      crear: 'cel:crear',
+      editar: 'cel:editar',
+      eliminar: 'cel:eliminar',
+      guardar: 'cel:crear|cel:editar',
+      exportar: 'cel:pdf',
+      gestionar: 'celulares'
     }
   };
 

@@ -58,6 +58,39 @@ contextBridge.exposeInMainWorld('api', {
     abrirActivoFijoActivos:     () => ipcRenderer.invoke('abrir-activofijo-activos'),
     abrirActivoFijoResponsivas: () => ipcRenderer.invoke('abrir-activofijo-responsivas'),
     abrirActivoFijoImportar:    () => ipcRenderer.invoke('abrir-activofijo-importar'),
+    abrirCelulares:             () => ipcRenderer.invoke('abrir-activofijo-celulares'),
+
+    /* =========================================================
+       MÓDULO CELULARES (aislado del inventario general)
+       ========================================================= */
+    celulares: {
+        listar:        filtros      => ipcRenderer.invoke('cel-listar', filtros),
+        activosDisponibles: filtros => ipcRenderer.invoke('cel-activos-disponibles', filtros),
+        inventario:    filtros      => ipcRenderer.invoke('cel-inventario', filtros),
+        exportarExcel: filtros      => ipcRenderer.invoke('cel-exportar-excel', filtros),
+        obtener:       id           => ipcRenderer.invoke('cel-obtener', id),
+        crear:         datos        => ipcRenderer.invoke('cel-crear', datos),
+        actualizar:    (id, datos)  => ipcRenderer.invoke('cel-actualizar', id, datos),
+        eliminar:      (id, motivo) => ipcRenderer.invoke('cel-eliminar', id, motivo),
+        restaurar:     id           => ipcRenderer.invoke('cel-restaurar', id),
+        eliminarDefinitivo: id      => ipcRenderer.invoke('cel-eliminar-definitivo', id),
+        historial:     id           => ipcRenderer.invoke('cel-historial', id),
+        verPDF:        id           => ipcRenderer.invoke('cel-ver-pdf', id),
+        guardarPDF:    id           => ipcRenderer.invoke('cel-guardar-pdf', id),
+        /* Catálogos propios + carteras/usuarios del sistema (sólo lectura) */
+        catalogos:     ()           => ipcRenderer.invoke('cel-catalogos'),
+        listarCatalogo: (clave, filtros) => ipcRenderer.invoke('cel-catalogo-listar', clave, filtros),
+        crearCatalogo: (clave, datos)    => ipcRenderer.invoke('cel-catalogo-crear', clave, datos),
+        actualizarCatalogo: (clave, id, datos) => ipcRenderer.invoke('cel-catalogo-actualizar', clave, id, datos),
+        eliminarCatalogo:   (clave, id)  => ipcRenderer.invoke('cel-catalogo-eliminar', clave, id),
+
+        /* Stock de números (chips) y trazabilidad */
+        listarStock:      filtros     => ipcRenderer.invoke('cel-stock-listar', filtros),
+        altaNumeros:      datos       => ipcRenderer.invoke('cel-stock-alta', datos),
+        bajaNumero:       datos       => ipcRenderer.invoke('cel-stock-baja', datos),
+        cambiarNumero:    datos       => ipcRenderer.invoke('cel-numero-cambiar', datos),
+        movimientosNumero: filtros    => ipcRenderer.invoke('cel-numero-movimientos', filtros)
+    },
 
     /* =========================================================
        CLIENTES

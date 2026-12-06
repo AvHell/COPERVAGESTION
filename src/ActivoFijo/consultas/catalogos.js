@@ -1254,6 +1254,30 @@ function camposResponsiva3FN() {
     return campos;
 }
 
+/* =========================================================
+   TIPOS DE ACTIVO "CELULAR" (excluidos del inventario general)
+   ---------------------------------------------------------
+   Los teléfonos celulares viven en su propio módulo (tablas
+   Celulares*), así que el inventario general ya no los da de alta.
+   Un tipo se considera de celular cuando pide IMEI o teléfono, o
+   cuando su nombre lo delata (los catálogos viejos no siempre
+   tienen las banderas capturadas).
+
+   Espera un alias de ActivoFijoTipos (por omisión "t").
+   Se comparte entre activos.js y responsivas.js para que ambos
+   módulos apliquen exactamente la misma regla.
+   ========================================================= */
+function tiposCelularSql(alias = 't') {
+    return `(
+        ISNULL(${alias}.RequiereIMEI, 0) = 1
+        OR ISNULL(${alias}.RequiereTelefono, 0) = 1
+        OR ${alias}.Nombre LIKE '%celular%'
+        OR ${alias}.Nombre LIKE '%smartphone%'
+        OR ${alias}.Nombre LIKE '%telefono%'
+        OR ${alias}.Nombre LIKE '%teléfono%'
+    )`;
+}
+
 module.exports = {
     listar, crear, actualizar, eliminar, restaurar, eliminarDefinitivo, CATALOGOS,
     asegurarCatalogosExtendidos, esValorActivo, listarEspecificaciones,
@@ -1261,5 +1285,6 @@ module.exports = {
     prepararNombresCatalogo, unirNombresCatalogo, columnasExistentes,
     camposEspecificaciones3FN, camposResponsiva3FN,
     tablaExiste, prepararAccesoriosEquipo, sincronizarAccesoriosEquipo,
-    TABLA_ACCESORIOS_EQUIPO
+    TABLA_ACCESORIOS_EQUIPO,
+    tiposCelularSql
 };

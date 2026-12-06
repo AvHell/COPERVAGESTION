@@ -279,6 +279,9 @@ async function activosDisponibles() {
         LEFT  JOIN ActivoFijoMarcas  m  ON m.IdMarca = af.IdMarca
         ${lectura.joins.join('\n        ')}
         WHERE t.RequiereResponsiva = 1
+          /* Los celulares tienen su propia responsiva en el módulo
+             Celulares: no se ofrecen aquí. */
+          AND NOT ${catalogosDB.tiposCelularSql('t')}
           AND st.Nombre IN ('DISPONIBLE', 'DEVUELTO', 'ASIGNADO', 'PENDIENTE')
           AND NOT EXISTS (
               SELECT 1

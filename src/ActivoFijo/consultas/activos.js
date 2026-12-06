@@ -710,6 +710,11 @@ async function crear(datos, idUsuario) {
             return { ok: false, mensaje: 'El tipo es obligatorio.' };
         }
 
+        /* Aislamiento del módulo Celulares: aquí sólo entran laptop, CPU
+           y demás activos; los teléfonos se capturan en su módulo. */
+        const tipoCelular = await bloquearTipoCelular(pool, datos.IdTipo);
+        if (tipoCelular) return { ok: false, mensaje: tipoCelular };
+
         let IdEstado = null;
         if (datos.IdEstado) {
             IdEstado = datos.IdEstado;
@@ -874,6 +879,13 @@ async function actualizar(id, datos, idUsuario) {
         else if (datos.Tipo) IdTipo = await getIdPorNombre(pool, 'ActivoFijoTipos', 'IdTipo', datos.Tipo);
         if (!IdTipo) IdTipo = current.IdTipo;
         if (!IdTipo) return { ok: false, mensaje: 'El tipo es obligatorio.' };
+
+        /* Sólo se bloquea cuando el tipo CAMBIA: los activos que ya eran
+           celulares antes del módulo se siguen pudiendo editar. */
+        if (Number(IdTipo) !== Number(current.IdTipo)) {
+            const tipoCelular = await bloquearTipoCelular(pool, IdTipo);
+            if (tipoCelular) return { ok: false, mensaje: tipoCelular };
+        }
 
         let IdEstado = null;
         if (datos.IdEstado) IdEstado = datos.IdEstado;
@@ -1840,20 +1852,42 @@ async function catalogoPorTipo(idTipo) {
 /* =========================================================
    CATÁLOGOS AUXILIARES
    ========================================================= */
+/* Los teléfonos celulares se administran en el módulo Celulares, así que
+   el inventario general ya no los ofrece al dar de alta un activo. El
+   tipo sigue existiendo en su catálogo (con sus activos históricos), sólo
+   se excluye de los selectores y del alta/edición. */
 async function listarTipos() {
     const pool = await getPool();
     const r = await pool.request().query(`
-        SELECT IdTipo, Nombre, GrupoSubtipo,
-               RequiereResponsiva, RequiereIMEI, RequiereTelefono,
-               RequiereSitio, RequiereSubtipo, RequiereClasificacion,
-               RequiereTamanio, RequiereCapacidad, RequiereVoltaje,
-               RequiereUsuarioAsignado,
-               RequierePrecio, RequiereEspecificaciones, RequiereAccesorios
-        FROM ActivoFijoTipos
-        WHERE Activo = 1
-        ORDER BY Nombre
+        SELECT t.IdTipo, t.Nombre, t.GrupoSubtipo,
+               t.RequiereResponsiva, t.RequiereIMEI, t.RequiereTelefono,
+               t.RequiereSitio, t.RequiereSubtipo, t.RequiereClasificacion,
+               t.RequiereTamanio, t.RequiereCapacidad, t.RequiereVoltaje,
+               t.RequiereUsuarioAsignado,
+               t.RequierePrecio, t.RequiereEspecificaciones, t.RequiereAccesorios
+        FROM ActivoFijoTipos t
+        WHERE t.Activo = 1
+          AND NOT ${catalogosDB.tiposCelularSql('t')}
+        ORDER BY t.Nombre
     `);
     return r.recordset;
+}
+
+/* Devuelve el mensaje de bloqueo si el tipo es de celular, o null si el
+   tipo sí pertenece al inventario general. */
+async function bloquearTipoCelular(pool, idTipo) {
+    if (!idTipo) return null;
+    const r = await pool.request()
+        .input('IdTipo', sql.Int, idTipo)
+        .query(`
+            SELECT TOP 1 t.Nombre
+            FROM ActivoFijoTipos t
+            WHERE t.IdTipo = @IdTipo
+              AND ${catalogosDB.tiposCelularSql('t')}
+        `);
+    if (r.recordset.length === 0) return null;
+    return `Los teléfonos celulares ya no se dan de alta en el inventario general ` +
+        `(tipo "${r.recordset[0].Nombre}"). Usa el módulo Celulares.`;
 }
 
 async function listarMarcas() {

@@ -39,6 +39,9 @@ const activoFijoImportacionDB = require('../ActivoFijo/consultas/importacion');
    El módulo "Detalle del activo" ya no existe como página: este archivo
    sólo alimenta la ficha "Ver" del inventario (af-activos-componentes). */
 const activoFijoDetalleDB     = require('../ActivoFijo/consultas/detalle');
+/* Módulo de Celulares: aislado del inventario general de Activo Fijo. */
+const celularesDB             = require('../ActivoFijo/consultas/celulares');
+const celularPDF              = require('../ActivoFijo/consultas/celular-pdf');
 
 /* =========================================================
    RUTAS
@@ -49,9 +52,29 @@ const HTML_AF    = path.join(__dirname, '..', 'ActivoFijo', 'html');
 const PRELOAD    = path.join(__dirname, 'preload.js');
 const PRELOAD_CONFIG = path.join(__dirname, 'preload-configuracion.js');
 
-const PLANTILLA_PDF = app.isPackaged
-  ? path.join(process.resourcesPath, 'Formatos', 'ResponsivaCelulares.pdf')
-  : path.join(__dirname, '..', '..', 'Formatos', 'ResponsivaCelulares.pdf');
+/* La carpeta "Formatos" ya se empaqueta tal cual (extraResources en
+   package.json), así que ahí viven la plantilla y el logo del PDF. */
+const CARPETA_FORMATOS = app.isPackaged
+  ? path.join(process.resourcesPath, 'Formatos')
+  : path.join(__dirname, '..', '..', 'Formatos');
+
+const PLANTILLA_PDF = path.join(CARPETA_FORMATOS, 'ResponsivaCelulares.pdf');
+
+/* Logo de la responsiva de celular. Se aceptan PNG o JPG porque pdf-lib no
+   sabe leer .ico (el del escritorio) ni .svg. Gana el primero que exista. */
+const NOMBRES_LOGO_PDF = ['LogoResponsiva.png', 'LogoResponsiva.jpg', 'LogoResponsiva.jpeg'];
+
+function leerLogoPDF() {
+    for (const nombre of NOMBRES_LOGO_PDF) {
+        const ruta = path.join(CARPETA_FORMATOS, nombre);
+        try {
+            if (fs.existsSync(ruta)) return { ruta, bytes: fs.readFileSync(ruta) };
+        } catch (err) {
+            console.warn(`[PDF] No se pudo leer el logo ${ruta}:`, err.message);
+        }
+    }
+    return null;
+}
 
 /* =========================================================
    ICONO
@@ -62,6 +85,8 @@ const ICONO_APP = app.isPackaged
 
 console.log('===========================================');
 console.log('Ruta plantilla PDF:', PLANTILLA_PDF, '¿Existe?', fs.existsSync(PLANTILLA_PDF));
+console.log('Logo responsiva:', NOMBRES_LOGO_PDF.map(n => path.join(CARPETA_FORMATOS, n))
+    .filter(r => fs.existsSync(r)).join(' | ') || '(ninguno, se usa el recuadro LOGOTIPO)');
 console.log('Ruta ícono:', ICONO_APP, '¿Existe?', fs.existsSync(ICONO_APP));
 console.log('===========================================');
 
@@ -391,7 +416,10 @@ const RUTAS_MODULOS = {
        (#catalogos) junto al inventario. */
     activofijo_activos: { basePath: HTML_AF, archivo: 'activos.html', permiso: 'activofijo_activos', titulo: 'Inventario - Activo Fijo' },
     activofijo_responsivas: { basePath: HTML_AF, archivo: 'responsivas.html', permiso: 'activofijo_responsivas', titulo: 'Responsivas - Activo Fijo' },
-    activofijo_importar: { basePath: HTML_AF, archivo: 'importar.html', permiso: 'activofijo_importar', titulo: 'Importar Masivo - Activo Fijo' }
+    activofijo_importar: { basePath: HTML_AF, archivo: 'importar.html', permiso: 'activofijo_importar', titulo: 'Importar Masivo - Activo Fijo' },
+    /* Los teléfonos celulares viven en su propio módulo: el inventario
+       general ya no permite darlos de alta. */
+    activofijo_celulares: { basePath: HTML_AF, archivo: 'celulares.html', permiso: 'celulares', titulo: 'Celulares - Activo Fijo' }
 };
 
 async function navegarModuloEnVentana(win, modulo) {
@@ -886,6 +914,7 @@ ipcMain.handle('ventana:cerrar-actual', (e) => {
 ipcMain.handle('abrir-activofijo-activos', (e) => navegarModuloEnVentana(BrowserWindow.fromWebContents(e.sender), 'activofijo_activos'));
 ipcMain.handle('abrir-activofijo-responsivas', (e) => navegarModuloEnVentana(BrowserWindow.fromWebContents(e.sender), 'activofijo_responsivas'));
 ipcMain.handle('abrir-activofijo-importar', (e) => navegarModuloEnVentana(BrowserWindow.fromWebContents(e.sender), 'activofijo_importar'));
+ipcMain.handle('abrir-activofijo-celulares', (e) => navegarModuloEnVentana(BrowserWindow.fromWebContents(e.sender), 'activofijo_celulares'));
 
 /* =========================================================
    IPC: CATÁLOGOS AF
@@ -1026,6 +1055,340 @@ ipcMain.handle('af-import-opciones', async ()           => { const err = requeri
 ipcMain.handle('af-import-layouts',  async ()           => { const err = requerirSesion('af-imp:ejecutar'); if (err) return err; return activoFijoImportacionDB.listarLayouts(); });
 ipcMain.handle('af-import-layout',   async (_e, clave)  => { const err = requerirSesion('af-imp:ejecutar'); if (err) return err; return activoFijoImportacionDB.obtenerLayout(clave); });
 ipcMain.handle('af-import-procesar', async (_e, datos)  => { const err = requerirSesion('af-imp:ejecutar'); if (err) return err; return await activoFijoImportacionDB.importar(datos, usuarioActual?.IdUsuario); });
+
+/* =========================================================
+   IPC: CELULARES (módulo aislado del inventario general)
+   ========================================================= */
+ipcMain.handle('cel-listar',     async (_e, filtros) => {
+    const err = requerirPermiso(['cel:listado:ver', 'celulares'], 'cel:listado:ver');
+    if (err) return err;
+    try {
+        return await celularesDB.listar(filtros || {});
+    } catch (error) {
+        return { ok: false, mensaje: error.message };
+    }
+});
+
+ipcMain.handle('cel-activos-disponibles', async (_e, filtros) => {
+    const err = requerirSesion('cel:crear');
+    if (err) return err;
+    try {
+        return await celularesDB.listarActivosDisponibles(filtros || {});
+    } catch (error) {
+        return { ok: false, mensaje: error.message };
+    }
+});
+
+ipcMain.handle('cel-exportar-excel', async (_e, filtros = {}) => {
+    const err = requerirPermiso(['cel:listado:ver', 'celulares'], 'cel:listado:ver');
+    if (err) return err;
+    try {
+        const filas = await celularesDB.listar({ busqueda: String(filtros?.busqueda || '') });
+        if (!filas.length) {
+            return { ok: false, mensaje: 'No hay celulares que coincidan con el filtro para exportar.' };
+        }
+
+        const columnas = [
+            { header: 'ID celular', key: 'IdCelular', width: 12 },
+            { header: 'ID activo fijo', key: 'IdActivoFijoEQ', width: 14 },
+            { header: 'Teléfono / modelo', key: 'NombreTelefono', width: 28 },
+            { header: 'Marca', key: 'Marca', width: 18 },
+            { header: 'Modelo', key: 'Modelo', width: 20 },
+            { header: 'Número de serie', key: 'NoSerie', width: 20 },
+            { header: 'IMEI 1', key: 'IMEI1', width: 20 },
+            { header: 'IMEI 2', key: 'IMEI2', width: 20 },
+            { header: 'Número telefónico', key: 'NoTelefono', width: 18 },
+            { header: 'Compañía', key: 'Compania', width: 18 },
+            { header: 'Usuario asignado', key: 'UsuarioAsignado', width: 26 },
+            { header: 'Puesto', key: 'Puesto', width: 22 },
+            { header: 'Correo asignado', key: 'CorreoAsignado', width: 30 },
+            { header: 'Cartera', key: 'Cartera', width: 22 },
+            { header: 'Coordinador', key: 'Coordinador', width: 24 },
+            { header: 'Gerente', key: 'Gerente', width: 24 },
+            { header: 'Número anterior', key: 'NoTelefonoAnterior', width: 18 },
+            { header: 'Asignado por', key: 'Asigno', width: 24 },
+            { header: 'Fecha de asignación', key: 'FechaAsignacion', width: 20 },
+            { header: 'Respaldo WhatsApp', key: 'RespaldoWA', width: 19 },
+            { header: 'Línea nueva', key: 'LineaNueva', width: 14 },
+            { header: 'Observaciones', key: 'Observaciones', width: 40 },
+            { header: 'Estatus del activo', key: 'EstatusActivo', width: 20 },
+            { header: 'Estado en celulares', key: 'EstadoModulo', width: 20 },
+            { header: 'Fecha de alta', key: 'FechaAlta', width: 20 },
+            { header: 'Última modificación', key: 'FechaModificacion', width: 22 },
+            { header: 'Fecha de baja', key: 'FechaBaja', width: 20 },
+            { header: 'Motivo de baja', key: 'MotivoBaja', width: 36 }
+        ];
+        const libro = new ExcelJS.Workbook();
+        libro.creator = 'Inventario Equipos';
+        libro.created = new Date();
+        const hoja = libro.addWorksheet('Celulares', {
+            views: [{ state: 'frozen', ySplit: 4, xSplit: 2 }]
+        });
+        hoja.columns = columnas.map(columna => ({
+            key: columna.key,
+            width: columna.width
+        }));
+
+        const fechaReporte = new Date().toLocaleString('es-MX');
+        hoja.mergeCells(1, 1, 1, columnas.length);
+        hoja.getCell(1, 1).value = 'REPORTE DE CELULARES';
+        hoja.getCell(1, 1).font = { name: 'Aptos Display', size: 18, bold: true, color: { argb: 'FFFFFFFF' } };
+        hoja.getCell(1, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2E3228' } };
+        hoja.getCell(1, 1).alignment = { vertical: 'middle' };
+        hoja.getRow(1).height = 34;
+
+        hoja.mergeCells(2, 1, 2, columnas.length);
+        hoja.getCell(2, 1).value = `Inventario activo · ${filas.length} registros · Generado ${fechaReporte}`;
+        hoja.getCell(2, 1).font = { name: 'Aptos', size: 10, color: { argb: 'FF5E6654' }, italic: true };
+        hoja.getCell(2, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F3EF' } };
+        hoja.getCell(2, 1).alignment = { vertical: 'middle' };
+        hoja.getRow(2).height = 22;
+        hoja.addRow([]);
+
+        const filaEncabezados = hoja.addRow(columnas.map(columna => columna.header));
+        filaEncabezados.height = 30;
+        filaEncabezados.eachCell(celda => {
+            celda.font = { name: 'Aptos', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+            celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF6E7B5B' } };
+            celda.alignment = { vertical: 'middle', wrapText: true };
+            celda.border = { bottom: { style: 'medium', color: { argb: 'FFBDA66A' } } };
+        });
+
+        filas.forEach(fila => {
+            const valores = columnas.map(columna => {
+                if (columna.key === 'RespaldoWA' || columna.key === 'LineaNueva') {
+                    return fila[columna.key] ? 'Sí' : 'No';
+                }
+                if (columna.key === 'EstadoModulo') return fila.Activo ? 'Activo' : 'Eliminado';
+                return fila[columna.key] ?? '';
+            });
+            const row = hoja.addRow(valores);
+            row.height = 22;
+            row.eachCell({ includeEmpty: true }, celda => {
+                celda.font = { name: 'Aptos', size: 10, color: { argb: 'FF34382F' } };
+                celda.alignment = { vertical: 'top', wrapText: true };
+                celda.border = {
+                    bottom: { style: 'hair', color: { argb: 'FFE0E3DC' } }
+                };
+                if (row.number % 2 === 1) {
+                    celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF5F6F2' } };
+                }
+            });
+        });
+        hoja.autoFilter = {
+            from: { row: 4, column: 1 },
+            to: { row: 4, column: columnas.length }
+        };
+        hoja.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+
+        const fechaArchivo = new Date().toISOString().slice(0, 10);
+        const carpetaDescargas = path.join(os.homedir(), 'Downloads');
+        const { canceled, filePath } = await dialog.showSaveDialog({
+            title: 'Exportar reporte de celulares',
+            defaultPath: path.join(
+                fs.existsSync(carpetaDescargas) ? carpetaDescargas : os.homedir(),
+                `Reporte_Celulares_${fechaArchivo}.xlsx`
+            ),
+            filters: [{ name: 'Libro de Excel', extensions: ['xlsx'] }]
+        });
+        if (canceled || !filePath) return { ok: false, cancelado: true };
+
+        await libro.xlsx.writeFile(filePath);
+        return { ok: true, ruta: filePath };
+    } catch (error) {
+        console.error('[Celulares] Error exportando Excel:', error);
+        return { ok: false, mensaje: `No se pudo exportar a Excel: ${error.message}` };
+    }
+});
+
+ipcMain.handle('cel-inventario', async (_e, filtros) => {
+    const err = requerirPermiso(['cel:inventario:ver', 'celulares'], 'cel:inventario:ver');
+    if (err) return err;
+    try {
+        return await celularesDB.inventarioNumeros(filtros || {});
+    } catch (error) {
+        return { ok: false, mensaje: error.message };
+    }
+});
+
+ipcMain.handle('cel-obtener',    async (_e, id) => {
+    const err = requerirPermiso(['cel:listado:ver', 'celulares'], 'cel:listado:ver');
+    if (err) return err;
+    return await celularesDB.obtener(id);
+});
+
+ipcMain.handle('cel-crear',      async (_e, datos) => {
+    const err = requerirSesion('cel:crear');
+    if (err) return err;
+    return await celularesDB.crear(datos, usuarioActual?.IdUsuario);
+});
+
+ipcMain.handle('cel-actualizar', async (_e, id, datos) => {
+    const err = requerirSesion('cel:editar');
+    if (err) return err;
+    return await celularesDB.actualizar(id, datos, usuarioActual?.IdUsuario);
+});
+
+ipcMain.handle('cel-eliminar',   async (_e, id, motivo) => {
+    const err = requerirSesion('cel:eliminar');
+    if (err) return err;
+    return await celularesDB.eliminar(id, usuarioActual?.IdUsuario, motivo || null);
+});
+
+ipcMain.handle('cel-restaurar',  async (_e, id) => {
+    const err = requerirSesion('cel:restaurar');
+    if (err) return err;
+    return await celularesDB.restaurar(id, usuarioActual?.IdUsuario);
+});
+
+ipcMain.handle('cel-eliminar-definitivo', async (_e, id) => {
+    const err = requerirSesion('cel:eliminar');
+    if (err) return err;
+    return await celularesDB.eliminarDefinitivo(id, usuarioActual?.IdUsuario);
+});
+
+ipcMain.handle('cel-historial',  async (_e, id) => {
+    const err = requerirSesion('cel:historial');
+    if (err) return err;
+    return await celularesDB.historial(id);
+});
+
+/* ---------- stock de números (chips) y trazabilidad ---------- */
+ipcMain.handle('cel-stock-listar', async (_e, filtros) => {
+    const err = requerirPermiso(['cel:stock:ver', 'cel:inventario:ver', 'celulares'], 'cel:stock:ver');
+    if (err) return err;
+    try {
+        return await celularesDB.listarStock(filtros || {});
+    } catch (error) {
+        return { ok: false, mensaje: error.message };
+    }
+});
+
+ipcMain.handle('cel-stock-alta', async (_e, datos) => {
+    const err = requerirSesion('cel:stock:crear');
+    if (err) return err;
+    return await celularesDB.altaNumeros(datos || {}, usuarioActual?.IdUsuario);
+});
+
+ipcMain.handle('cel-stock-baja', async (_e, datos) => {
+    const err = requerirSesion('cel:stock:baja');
+    if (err) return err;
+    return await celularesDB.bajaNumero(datos || {}, usuarioActual?.IdUsuario);
+});
+
+ipcMain.handle('cel-numero-cambiar', async (_e, datos) => {
+    const err = requerirSesion('cel:stock:cambiar');
+    if (err) return err;
+    return await celularesDB.cambiarNumero(datos || {}, usuarioActual?.IdUsuario);
+});
+
+ipcMain.handle('cel-numero-movimientos', async (_e, filtros) => {
+    const err = requerirPermiso(['cel:stock:ver', 'cel:inventario:ver', 'celulares'], 'cel:stock:ver');
+    if (err) return err;
+    try {
+        return await celularesDB.movimientosNumero(filtros || {});
+    } catch (error) {
+        return { ok: false, mensaje: error.message };
+    }
+});
+
+/* ---------- catálogos propios + los externos que sólo se leen ---------- */
+ipcMain.handle('cel-catalogos',  async () => {
+    const err = requerirPermiso(['cel:cat:ver', 'cel:crear', 'cel:editar', 'celulares'],
+        'cel:cat:ver');
+    if (err) return err;
+    try {
+        return await celularesDB.catalogos();
+    } catch (error) {
+        return { ok: false, mensaje: error.message };
+    }
+});
+
+ipcMain.handle('cel-catalogo-listar', async (_e, clave, filtros) => {
+    const err = requerirPermiso(['cel:cat:ver', 'celulares'], 'cel:cat:ver');
+    if (err) return err;
+    return await celularesDB.listarCatalogo(clave, filtros || {});
+});
+
+ipcMain.handle('cel-catalogo-crear',  async (_e, clave, datos) => {
+    const err = requerirSesion('cel:cat:crear');
+    if (err) return err;
+    return await celularesDB.crearCatalogo(clave, datos);
+});
+
+ipcMain.handle('cel-catalogo-actualizar', async (_e, clave, id, datos) => {
+    const err = requerirSesion('cel:cat:editar');
+    if (err) return err;
+    return await celularesDB.actualizarCatalogo(clave, id, datos);
+});
+
+ipcMain.handle('cel-catalogo-eliminar', async (_e, clave, id) => {
+    const err = requerirSesion('cel:cat:eliminar');
+    if (err) return err;
+    return await celularesDB.eliminarCatalogo(clave, id);
+});
+
+/* ---------- PDF de la responsiva de celular ---------- */
+async function construirPDFCelular(idCelular) {
+    /* Nombre completo del usuario del sistema (antes se imprimía la
+       clave de acceso: "G.HERNANDEZ"). */
+    const generadoPor = usuarioActual
+        ? ([usuarioActual.Nombres, usuarioActual.Apellidos].filter(Boolean).join(' ').trim()
+           || usuarioActual.NombreUsuario
+           || null)
+        : null;
+    const datos = await celularesDB.obtenerParaPDF(idCelular, generadoPor);
+    if (!datos) return { ok: false, mensaje: 'Teléfono no encontrado.' };
+    /* Sin logo el PDF se genera igual: conserva el recuadro "LOGOTIPO". */
+    const logo = leerLogoPDF();
+    const pdf = await celularPDF.generarPDFResponsivaCelular({ ...datos, logo: logo ? logo.bytes : null });
+    return { ok: true, bytes: pdf.bytes, nombreArchivo: pdf.nombreArchivo };
+}
+
+ipcMain.handle('cel-ver-pdf', async (_e, idCelular) => {
+    const err = requerirSesion('cel:pdf');
+    if (err) return err;
+    try {
+        const res = await construirPDFCelular(idCelular);
+        if (!res.ok) return res;
+
+        const tmpPath = path.join(os.tmpdir(), `cel-preview-${Date.now()}-${res.nombreArchivo}`);
+        fs.writeFileSync(tmpPath, res.bytes);
+        try {
+            app.once('will-quit', () => { try { fs.unlinkSync(tmpPath); } catch (_) {} });
+        } catch (_) {}
+
+        const openErr = await shell.openPath(tmpPath);
+        if (openErr) return { ok: false, mensaje: 'No se pudo abrir el PDF: ' + openErr };
+
+        return { ok: true, mensaje: 'PDF abierto en el visor del sistema.', ruta: tmpPath, temporal: true };
+    } catch (error) {
+        console.error('Error generando PDF de celular:', error);
+        return { ok: false, mensaje: 'Error al generar el PDF: ' + error.message };
+    }
+});
+
+ipcMain.handle('cel-guardar-pdf', async (_e, idCelular) => {
+    const err = requerirSesion('cel:pdf');
+    if (err) return err;
+    try {
+        const res = await construirPDFCelular(idCelular);
+        if (!res.ok) return res;
+
+        const { canceled, filePath } = await dialog.showSaveDialog({
+            title: 'Guardar responsiva de celular',
+            defaultPath: res.nombreArchivo,
+            filters: [{ name: 'PDF', extensions: ['pdf'] }]
+        });
+        if (canceled || !filePath) return { ok: false, mensaje: 'Cancelado' };
+
+        fs.writeFileSync(filePath, res.bytes);
+        return { ok: true, mensaje: 'PDF guardado correctamente.', ruta: filePath };
+    } catch (error) {
+        console.error('Error guardando PDF de celular:', error);
+        return { ok: false, mensaje: 'Error al guardar el PDF: ' + error.message };
+    }
+});
 
 /* =========================================================
    HELPER: CONSTRUIR PDF DE RESPONSIVA EN MEMORIA

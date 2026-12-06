@@ -1,0 +1,1004 @@
+/* ============================================================
+   MÓDULO CELULARES — capa de estilo propia
+   Todo el tema (header, tabs, tablas, modales, formulario y
+   gestor de catálogos) se hereda de responsivas.css. Aquí sólo
+   viven los detalles exclusivos de este módulo.
+   ============================================================ */
+
+/* ---------- Resumen del inventario ---------- */
+.cel-resumen {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.cel-resumen-card {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    padding: 15px 17px;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius-lg);
+    background: #fff;
+    box-shadow: var(--shadow-sm);
+}
+
+.cel-resumen-card--total {
+    border-color: rgba(110, 123, 91, 0.35);
+    background: linear-gradient(135deg, #fff 0%, var(--tierra-crema) 100%);
+}
+
+.cel-resumen-etiqueta {
+    color: var(--gray-500);
+    font: 700 0.68rem var(--font-display);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.cel-resumen-card strong {
+    color: var(--gray-800);
+    font: 800 1.65rem var(--font-display);
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+.cel-resumen-detalle {
+    color: var(--gray-500);
+    font-size: 0.74rem;
+}
+
+.cel-btn-exportar {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+}
+
+.cel-btn-exportar svg {
+    width: 17px;
+    height: 17px;
+}
+
+.cel-btn-exportar:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+
+/* ---------- Encabezados de vistas secundarias ---------- */
+.cel-vista-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 16px;
+    padding: 18px 20px;
+    border: 1px solid rgba(110, 123, 91, 0.24);
+    border-radius: var(--radius-lg);
+    background: linear-gradient(120deg, #fff 0%, var(--tierra-crema) 100%);
+    box-shadow: var(--shadow-sm);
+}
+
+.cel-vista-banner h3,
+.cel-subvista-titulo h3 {
+    margin: 3px 0 4px;
+    color: var(--gray-800);
+    font: 800 1rem var(--font-display);
+}
+
+.cel-vista-banner p,
+.cel-subvista-titulo p {
+    margin: 0;
+    color: var(--gray-500);
+    font-size: 0.8rem;
+    line-height: 1.45;
+}
+
+.cel-vista-kicker {
+    color: var(--tierra-oliva);
+    font: 800 0.62rem var(--font-display);
+    letter-spacing: 0.1em;
+}
+
+.cel-vista-metricas {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.cel-vista-metricas > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border: 1px solid var(--gray-200);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--gray-500);
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+
+.cel-vista-metricas b {
+    color: var(--gray-800);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cel-vista-banner--eliminados {
+    border-color: rgba(178, 93, 72, 0.22);
+    background: linear-gradient(120deg, #fff 0%, #fbf1ed 100%);
+}
+
+.cel-vista-banner--eliminados .cel-vista-kicker {
+    color: #9c5847;
+}
+
+.cel-subvista-titulo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 18px 2px 10px;
+}
+
+.cel-subvista-etiqueta,
+.cel-registro-eliminado {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 9px;
+    border: 1px solid rgba(110, 123, 91, 0.28);
+    border-radius: 999px;
+    background: rgba(110, 123, 91, 0.1);
+    color: #4c5738;
+    font: 700 0.67rem var(--font-display);
+    white-space: nowrap;
+}
+
+.cel-registro-eliminado {
+    border-color: rgba(178, 93, 72, 0.25);
+    background: #fbf1ed;
+    color: #9c5847;
+}
+
+/* ---------- Tablas anchas (responsiva de cambios) ----------
+   El historial tiene 4 columnas con textos largos: si no cabe, el
+   contenedor scrollea en horizontal. Para que ese scroll no rompa el
+   layout de la página, el ajuste va aquí y el resto de la tarjeta
+   (borde + sombra) se conserva con el padding negativo. */
+.cel-tabla-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 2px;
+    margin: -2px;
+    border-radius: var(--radius-lg);
+}
+
+/* La tarjeta (borde + sombra) tiene que cubrir TODO el ancho de la tabla:
+   dentro de un contenedor con scroll, un <div> normal se queda en el ancho
+   visible y la tabla se saldría por fuera del borde. */
+.cel-tabla-scroll > .card-tabla {
+    width: max-content;
+    min-width: 100%;
+}
+
+/* ============================================================
+   INVENTARIO DE NÚMEROS — tarjetas agrupadas por cartera
+   Cada cartera es una tarjeta; dentro, una fila por teléfono con
+   sólo nombre + línea. El detalle completo vive en el modal.
+   ============================================================ */
+.cel-carteras {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    align-items: start;
+    gap: 14px;
+}
+
+.cel-cartera-card {
+    background: #fff;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+}
+
+/* Encabezado de la tarjeta: nombre de la cartera + número de líneas */
+.cel-cartera-titulo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0;
+    padding: 13px 16px;
+    background: var(--tierra-crema);
+    border-bottom: 1px solid var(--gray-200);
+    color: var(--gray-700);
+    font: 700 0.78rem var(--font-display);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.cel-cartera-titulo > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cel-cartera-cuenta {
+    flex: 0 0 auto;
+    min-width: 22px;
+    padding: 2px 8px;
+    border: 1px solid var(--gray-200);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--gray-500);
+    font-size: 0.7rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.cel-cartera-lista {
+    display: flex;
+    flex-direction: column;
+    max-height: 340px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* Reset de <button>: la fila entera es clicable para abrir el detalle. */
+.cel-tarjeta-fila {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 11px 16px;
+    border: 0;
+    border-top: 1px solid var(--gray-100);
+    background: transparent;
+    color: var(--gray-700);
+    font: 500 0.84rem var(--font-sans);
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.cel-cartera-lista > .cel-tarjeta-fila:first-child { border-top: 0; }
+
+.cel-tarjeta-fila:hover { background: var(--tierra-crema); }
+.cel-tarjeta-fila:focus-visible {
+    outline: 2px solid var(--tierra-oro);
+    outline-offset: -2px;
+}
+
+.cel-tarjeta-nombre {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    color: var(--gray-800);
+}
+
+.cel-telefono-chip {
+    flex: 0 0 auto;
+    padding: 2px 9px;
+    border: 1px solid var(--gray-200);
+    border-radius: 999px;
+    background: var(--gray-50);
+    color: var(--gray-600);
+    font: 600 0.76rem var(--font-display);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+}
+
+/* ---------- Ficha de detalle del inventario (modal) ---------- */
+.cel-ficha {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 24px;
+}
+
+.cel-ficha-dato {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.cel-ficha-label {
+    color: var(--gray-500);
+    font: 600 0.68rem var(--font-display);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.cel-ficha-valor {
+    color: var(--gray-800);
+    font-size: 0.86rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.cel-tarjeta-linea {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+/* ============================================================
+   STOCK DE NÚMEROS — líneas disponibles, asignadas y dadas de baja.
+   Cada número tiene una tarjeta con estado, compañía y equipo relacionado.
+   ============================================================ */
+.cel-stock {
+    margin-bottom: 18px;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius-lg);
+    background: #fff;
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+}
+
+.cel-stock-cabecera {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 11px 16px;
+    background: var(--tierra-crema);
+    border-bottom: 1px solid var(--gray-200);
+}
+
+/* El título reutiliza el estilo de .cel-cartera-titulo, pero aquí ya no
+   necesita su propio fondo ni su borde. */
+.cel-stock-cabecera > .cel-cartera-titulo {
+    flex: 1 1 220px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.cel-stock-filtros {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px 12px;
+}
+
+.cel-stock-filtros .filtro-group select {
+    min-width: 130px;
+}
+
+.cel-stock-lista {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 10px;
+    padding: 12px;
+}
+
+.cel-stock-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--gray-200);
+    border-radius: 12px;
+    background: #fff;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.cel-stock-item:hover {
+    transform: translateY(-1px);
+    border-color: rgba(110, 123, 91, 0.4);
+    box-shadow: var(--shadow-sm);
+}
+
+.cel-stock-datos {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    min-width: 0;
+}
+
+.cel-stock-datos > .cel-telefono-chip {
+    align-self: flex-start;
+}
+
+.cel-stock-estado {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font: 700 0.65rem var(--font-display);
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+.cel-stock-estado--disponible {
+    border-color: rgba(61, 123, 115, 0.25);
+    background: rgba(61, 123, 115, 0.1);
+    color: #28645c;
+}
+
+.cel-stock-estado--asignado {
+    border-color: rgba(110, 123, 91, 0.28);
+    background: rgba(110, 123, 91, 0.12);
+    color: #4c5738;
+}
+
+.cel-stock-estado--baja {
+    border-color: rgba(178, 93, 72, 0.24);
+    background: #fbf1ed;
+    color: #9c5847;
+}
+
+.cel-stock-estado--desconocido {
+    border-color: var(--gray-200);
+    background: var(--gray-50);
+    color: var(--gray-500);
+}
+
+.cel-stock-acciones {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+}
+
+.cel-stock-vacio {
+    margin: 0;
+    padding: 16px;
+    color: var(--gray-500);
+    font-size: 0.84rem;
+    text-align: center;
+}
+
+/* ---------- Acciones del modal de detalle ---------- */
+.cel-detalle-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid var(--gray-200);
+}
+
+/* ---------- Avisos y campos dentro de SweetAlert ---------- */
+.cel-swal-nota {
+    margin: 0 0 12px;
+    color: var(--gray-600);
+    font-size: 0.84rem;
+    line-height: 1.5;
+    text-align: left;
+}
+
+.cel-swal-textarea {
+    min-height: 84px;
+    resize: vertical;
+    font-family: var(--font-sans);
+}
+
+.swal2-popup.cel-stock-modal {
+    width: min(560px, calc(100vw - 28px)) !important;
+}
+
+.swal2-popup.cel-stock-modal .swal2-html-container {
+    max-height: min(68vh, 620px);
+    overflow-y: auto;
+    padding: 0 32px 18px !important;
+    text-align: left !important;
+}
+
+.cel-stock-form {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    text-align: left;
+}
+
+.cel-stock-form .cel-swal-nota {
+    margin-bottom: 16px;
+    padding: 12px 14px;
+    border: 1px solid rgba(110, 123, 91, 0.2);
+    border-radius: 10px;
+    background: var(--tierra-crema);
+}
+
+.cel-stock-form .swal-cat-label {
+    display: block;
+    margin: 0 0 6px;
+}
+
+.cel-stock-form .swal-cat-input {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    margin: 0 0 14px;
+    padding: 9px 12px;
+    border: 1.5px solid var(--gray-200);
+    border-radius: 10px;
+    background: #fff;
+    color: var(--gray-800);
+    font: 400 0.86rem var(--font-sans);
+    text-align: left;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cel-stock-form .swal-cat-input:hover:not(:focus) {
+    border-color: var(--gray-300);
+}
+
+.cel-stock-form .swal-cat-input:focus {
+    border-color: var(--tierra-oliva);
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(110, 123, 91, 0.14);
+}
+
+.cel-stock-form textarea.swal-cat-input {
+    height: auto;
+    min-height: 118px;
+    padding: 11px 12px;
+    line-height: 1.5;
+    resize: vertical;
+}
+
+.cel-stock-form select.swal-cat-input {
+    cursor: pointer;
+}
+
+.cel-stock-form .swal-cat-error {
+    margin-top: 0;
+}
+
+/* Elección de destino del número anterior al cambiar de línea. */
+.cel-cambio-destino {
+    margin: 12px 0 0;
+    padding: 10px 14px;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius-lg);
+    text-align: left;
+}
+
+.cel-cambio-destino legend {
+    padding: 0 6px;
+    color: var(--gray-500);
+    font: 600 0.68rem var(--font-display);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.cel-cambio-destino label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+    color: var(--gray-700);
+    font-size: 0.84rem;
+    cursor: pointer;
+}
+
+.cel-cambio-destino input[type="radio"] {
+    accent-color: var(--tierra-oro);
+}
+
+/* ---------- Trazabilidad de números (movimientos) ---------- */
+.cel-mov-contenedor {
+    text-align: left;
+}
+
+.cel-mov-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 52vh;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    text-align: left;
+}
+
+.cel-mov-item {
+    padding: 10px 12px;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius-lg);
+    background: var(--gray-50);
+}
+
+.cel-mov-cabecera {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.cel-mov-fecha {
+    margin-left: auto;
+    color: var(--gray-500);
+    font-size: 0.74rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cel-mov-motivo {
+    margin: 4px 0;
+    color: var(--gray-700);
+    font-size: 0.82rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+/* ---------- Tablas de la vista principal ---------- */
+.cel-tabla-historial {
+    min-width: 640px;
+}
+
+.cel-tabla-historial td {
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+
+/* Nombre del teléfono + su IMEI debajo */
+.cel-ident {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.cel-ident strong {
+    color: var(--gray-800, #2E3228);
+    font-weight: 600;
+}
+
+.cel-sub {
+    color: var(--gray-500, #8A8F84);
+    font-size: 0.74rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cel-estado {
+    display: inline-flex;
+    align-items: center;
+    max-width: none;
+    padding: 3px 9px;
+    border: 1px solid rgba(110, 123, 91, 0.28);
+    border-radius: 999px;
+    background: rgba(110, 123, 91, 0.11);
+    color: #4C5738;
+    font: 700 0.68rem var(--font-display);
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: normal;
+}
+
+#card-tabla {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+#card-tabla .data-table {
+    min-width: 1180px;
+}
+
+#card-tabla .data-table th:nth-child(2),
+#card-tabla .data-table td[data-label="Estado"] {
+    min-width: 125px;
+}
+
+#card-tabla .data-table td[data-label="Estado"] {
+    white-space: nowrap;
+}
+
+.cel-tenue {
+    color: var(--gray-400, #A8ADA2);
+}
+
+/* ---------- Chips Sí / No (Respaldo WA · Línea nueva) ---------- */
+.cel-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 9px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font: 600 0.71rem var(--font-display, 'Manrope', sans-serif);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+.cel-chip--si {
+    background: rgba(110, 123, 91, 0.14);
+    border-color: rgba(110, 123, 91, 0.3);
+    color: #4C5738;
+}
+
+.cel-chip--no {
+    background: var(--gray-100, #F1F2EE);
+    border-color: var(--gray-200, #E3E5DF);
+    color: var(--gray-500, #8A8F84);
+}
+
+/* ---------- Acciones de fila ---------- */
+.cel-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 5px;
+}
+
+/* ---------- Detalles del formulario ---------- */
+.cel-opcional {
+    color: var(--gray-400, #A8ADA2);
+    font-weight: 400;
+    font-size: 0.72rem;
+}
+
+.cel-switches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    padding-top: 6px;
+}
+
+.cel-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--gray-700, #4A4F44);
+    font: 500 0.82rem var(--font-sans, 'Inter', sans-serif);
+    cursor: pointer;
+    user-select: none;
+}
+
+.cel-switch input {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--tierra-oliva, #6E7B5B);
+    cursor: pointer;
+}
+
+/* ---------- Historial ---------- */
+.cel-historial-nota {
+    margin: 0 0 12px;
+    color: var(--gray-500, #8A8F84);
+    font-size: 0.79rem;
+    line-height: 1.5;
+}
+
+/* ---------- Gestor de catálogos ---------- */
+#vista-catalogos {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+#cat-paneles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 14px;
+}
+
+#cat-tabs {
+    padding: 0 2px 12px;
+}
+
+#cat-tabs .crud-tab {
+    min-height: 38px;
+    padding: 7px 12px;
+}
+
+#cat-paneles .crud-catalogo {
+    padding: 18px;
+    border-color: rgba(110, 123, 91, 0.22);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+#cat-paneles .crud-catalogo-titulo {
+    margin: 0 0 12px;
+    color: var(--gray-800);
+    font: 800 1rem var(--font-display);
+}
+
+.crud-catalogo-resumen {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: var(--gray-50);
+    color: var(--gray-500);
+    font-size: 0.72rem;
+}
+
+.crud-catalogo-resumen b {
+    color: var(--tierra-oliva);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+}
+
+#cat-paneles .crud-catalogo-lista {
+    max-height: 340px;
+    padding: 2px 4px 2px 0;
+}
+
+#cat-paneles .crud-catalogo-fila {
+    min-height: 44px;
+    padding: 6px 2px;
+}
+
+#cat-paneles .crud-catalogo-fila:hover {
+    background: var(--tierra-crema);
+}
+
+#cat-paneles .crud-catalogo-vacio {
+    padding: 18px 12px;
+    border: 1px dashed var(--gray-300);
+    border-radius: 10px;
+    text-align: center;
+}
+
+/* El botón guardar muestra el spinner sin perder el texto */
+#btn-guardar .btn-text {
+    display: inline;
+}
+
+@media (max-width: 900px) {
+    #cat-paneles {
+        grid-template-columns: 1fr;
+    }
+
+    .cel-resumen {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* En móvil responsivas.css convierte .data-table en tarjetas apiladas y
+   etiqueta cada celda con su data-label; el scroll horizontal del
+   historial estorbaría, así que se anula. */
+@media (max-width: 768px) {
+    .cel-btn-exportar span {
+        display: none;
+    }
+
+    .cel-btn-exportar {
+        min-width: 38px;
+        justify-content: center;
+        padding: 8px;
+    }
+
+    .cel-tabla-scroll {
+        overflow-x: visible;
+        padding: 0;
+        margin: 0;
+        border-radius: 0;
+    }
+
+    /* Sin scroll horizontal la tarjeta vuelve a ser un bloque normal
+       (responsivas.css ya la deja transparente en móvil). */
+    .cel-tabla-scroll > .card-tabla {
+        width: auto;
+        min-width: 0;
+    }
+
+    #card-tabla {
+        overflow: visible;
+    }
+
+    #card-tabla .data-table {
+        min-width: 0;
+    }
+
+    #card-tabla .data-table th:nth-child(2),
+    #card-tabla .data-table td[data-label="Estado"] {
+        min-width: 0;
+    }
+
+    /* Una sola columna de tarjetas y sin scroll interno: en móvil el
+       scroll de la página ya es suficiente. */
+    .cel-carteras {
+        grid-template-columns: 1fr;
+    }
+
+    .cel-cartera-lista {
+        max-height: none;
+    }
+
+    /* El stock pasa a una sola columna: con 240px mínimos los chips y las
+       acciones se encimaban en tabletas verticales. */
+    .cel-vista-banner {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .cel-vista-metricas {
+        justify-content: flex-start;
+    }
+
+    .cel-stock-lista {
+        grid-template-columns: 1fr;
+    }
+
+    /* Cabecera y filtros se apilan: si no, el botón «Agregar números»
+       se pega al título y los select se encogen. */
+    .cel-stock-cabecera {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .cel-stock-filtros .filtro-group select {
+        min-width: 0;
+        width: 100%;
+    }
+}
+
+/* La ficha del detalle (2 columnas) se apila en pantallas angostas:
+   los IMEI y los correos son largos y se cortarían. */
+@media (max-width: 560px) {
+    .cel-vista-banner {
+        padding: 15px;
+    }
+
+    .cel-vista-metricas > span {
+        flex: 1 1 auto;
+    }
+
+    .cel-subvista-titulo {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .cel-resumen {
+        gap: 8px;
+    }
+
+    .cel-resumen-card {
+        padding: 12px;
+    }
+
+    .cel-resumen-card strong {
+        font-size: 1.4rem;
+    }
+
+    .cel-ficha {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+
+    /* Acciones del modal a lo ancho: en columna los dos botones largos
+       («Cambiar número» / «Ver movimientos») se ven como un bloque. */
+    .cel-detalle-acciones {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .cel-detalle-acciones > button {
+        width: 100%;
+    }
+
+    .cel-stock-acciones {
+        flex-wrap: wrap;
+    }
+
+    .swal2-popup.cel-stock-modal .swal2-html-container {
+        padding: 0 18px 14px !important;
+    }
+}

@@ -31,7 +31,7 @@
     border-radius: 11px;
     color: #20271f;
     background: #d3c27b;
-    font: 800 1.15rem Manrope, sans-serif;
+    font: 800 1.15rem Poppins, sans-serif;
 }
 
 .app-sidebar-brand-text {
@@ -41,7 +41,7 @@
     min-width: 0;
     line-height: 1.2;
 }
-.app-sidebar-brand-text strong { font: 700 .95rem Manrope, sans-serif; }
+.app-sidebar-brand-text strong { font: 700 .95rem Poppins, sans-serif; }
 .app-sidebar-brand-text small { margin-top: 3px; color: #b6b9ad; font-size: .7rem; }
 
 .app-sidebar-toggle,
@@ -74,7 +74,7 @@
 .app-sidebar-section-title {
     margin: 3px 10px 4px;
     color: #aeb5a8;
-    font: 700 .63rem Inter, sans-serif;
+    font: 700 .63rem Poppins, sans-serif;
     letter-spacing: .12em;
     text-transform: uppercase;
 }
@@ -91,7 +91,7 @@
     color: #dfe1d9;
     background: transparent;
     text-align: left;
-    font: 500 .82rem Inter, sans-serif;
+    font: 500 .82rem Poppins, sans-serif;
     cursor: pointer;
 }
 .app-sidebar-link:hover,
@@ -120,7 +120,7 @@
 .app-sidebar-user { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .app-sidebar-user strong { overflow: hidden; color: #fff; font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
 .app-sidebar-user small { color: #b6b9ad; font-size: .68rem; }
-.app-sidebar-logout { min-height: 36px; gap: 8px; padding: 0 10px; font: 600 .78rem Inter, sans-serif; }
+.app-sidebar-logout { min-height: 36px; gap: 8px; padding: 0 10px; font: 600 .78rem Poppins, sans-serif; }
 .app-sidebar-logout svg { width: 16px; height: 16px; flex: 0 0 16px; }
 .app-sidebar-logout:hover { background: rgba(255,255,255,.12); }
 
@@ -160,7 +160,7 @@ body.app-shell .menu-main { display: none !important; }
     color: #812d25;
     background: #fff2f0;
     box-shadow: 0 8px 24px rgba(0,0,0,.15);
-    font: 500 .85rem Inter, sans-serif;
+    font: 500 .85rem Poppins, sans-serif;
 }
 
 .global-toast-container,
@@ -178,12 +178,12 @@ body.app-shell .menu-main { display: none !important; }
     color: #2e3228 !important;
     background: #fff !important;
     box-shadow: 0 8px 24px -6px rgba(46,50,40,.25) !important;
-    font-family: Inter, system-ui, sans-serif !important;
+    font-family: Poppins, system-ui, sans-serif !important;
 }
 .swal2-popup.swal2-toast.cl-toast .swal2-title {
     padding: 0 !important;
     color: #2e3228 !important;
-    font: 600 .92rem/1.35 Inter, system-ui, sans-serif !important;
+    font: 600 .92rem/1.35 Poppins, system-ui, sans-serif !important;
     text-align: left !important;
     letter-spacing: -.01em !important;
 }

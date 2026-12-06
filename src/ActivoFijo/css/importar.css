@@ -41,8 +41,8 @@
     --radius-lg: 18px;
     --radius-xl: 22px;
 
-    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-    --font-display: 'Manrope', 'Inter', system-ui, sans-serif;
+    --font-sans: 'Poppins', 'Segoe UI', sans-serif;
+    --font-display: 'Poppins', 'Segoe UI', sans-serif;
 
     --container: 1440px;
 }

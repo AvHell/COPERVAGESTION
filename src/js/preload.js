@@ -65,7 +65,6 @@ contextBridge.exposeInMainWorld('api', {
        ========================================================= */
     celulares: {
         listar:        filtros      => ipcRenderer.invoke('cel-listar', filtros),
-        activosDisponibles: filtros => ipcRenderer.invoke('cel-activos-disponibles', filtros),
         inventario:    filtros      => ipcRenderer.invoke('cel-inventario', filtros),
         exportarExcel: filtros      => ipcRenderer.invoke('cel-exportar-excel', filtros),
         obtener:       id           => ipcRenderer.invoke('cel-obtener', id),
@@ -77,6 +76,10 @@ contextBridge.exposeInMainWorld('api', {
         historial:     id           => ipcRenderer.invoke('cel-historial', id),
         verPDF:        id           => ipcRenderer.invoke('cel-ver-pdf', id),
         guardarPDF:    id           => ipcRenderer.invoke('cel-guardar-pdf', id),
+        listarResponsivas: id       => ipcRenderer.invoke('cel-responsivas-listar', id),
+        subirResponsiva: id         => ipcRenderer.invoke('cel-responsiva-subir', id),
+        abrirResponsiva: (id, version) => ipcRenderer.invoke('cel-responsiva-abrir', id, version),
+        guardarResponsiva: (id, version) => ipcRenderer.invoke('cel-responsiva-guardar', id, version),
         /* Catálogos propios + carteras/usuarios del sistema (sólo lectura) */
         catalogos:     ()           => ipcRenderer.invoke('cel-catalogos'),
         listarCatalogo: (clave, filtros) => ipcRenderer.invoke('cel-catalogo-listar', clave, filtros),

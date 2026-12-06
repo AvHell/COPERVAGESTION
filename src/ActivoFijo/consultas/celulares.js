@@ -1,34 +1,23 @@
 /* =========================================================
    MÓDULO CELULARES — CAPA DE DATOS
    ---------------------------------------------------------
-   El equipo NO se captura aquí: un teléfono es un activo del
-   inventario general (dbo.ActivoFijoEquipos con un tipo de celular).
-   Este módulo lo administra y le agrega su ficha 1:1.
+   Los teléfonos se capturan y administran exclusivamente en este módulo.
 
    Tablas propias (prefijo Celulares):
-     CelularesEquipos      → ficha del módulo (IdActivoFijoEQ único):
-                             compañía del chip, puesto, coordinador,
-                             gerente, respaldo WA, línea nueva y la
-                             bitácora de soft delete
+     CelularesEquipos      → ficha independiente del teléfono, su
+                             asignación y bitácora de soft delete
      CelularesHistorial    → bitácora de cambios
      CelularesStockNumeros → un renglón por número/SIM (stock)
      CelularesNumerosMovimientos → traza de cada número
      CelularesCompanias / Coordinadores / Gerentes → catálogos propios
 
-   Fuente de verdad del EQUIPO y su asignación:
-     dbo.ActivoFijoEquipos           → marca, modelo, NoSerie, IMEI1/2,
-                                       NoTelefono, cartera, usuario
-                                       asignado, estatus (BAJA)
-     dbo.ActivoFijoTipos             → distingue los tipos de celular
-     dbo.ActivoFijoMarcas/Modelos    → catálogos del inventario general
-     dbo.ActivoFijoUsuariosAsignados → usuario asignado
-     dbo.ActivoFijoPuestos           → puesto del responsable (obligatorio)
-     dbo.ActivoFijoCarteras          → cartera
-     dbo.Usuarios                    → quién hace el movimiento
+   Los catálogos organizacionales (usuarios asignados, puestos y carteras)
+   son referencias compartidas; el inventario de equipos de Activo Fijo
+   no participa en las operaciones de este módulo.
 
    Fuente de verdad del NÚMERO: dbo.CelularesStockNumeros. El número
-   vigente del activo (ActivoFijoEquipos.NoTelefono) se escribe en la
-   misma transacción que el stock, para que ambos siempre coincidan.
+   vigente del teléfono (CelularesEquipos.NoTelefono) se sincroniza con
+   el stock de números.
 
    Fechas: TODO lo que escribe este módulo se sella en hora de México
    (UTC-6) calculada desde SYSUTCDATETIME(), no con GETDATE(), porque
@@ -45,28 +34,20 @@ const catalogosDB = require('./catalogos');
 
 const TABLA       = 'CelularesEquipos';
 const TABLA_HIST  = 'CelularesHistorial';
-const TABLA_ACTIVO = 'ActivoFijoEquipos';
+const TABLA_ACCESORIOS = 'CelularesEquiposAccesorios';
+const TABLA_RESPONSIVAS = 'CelularesResponsivaVersiones';
 
 /* Marca de tiempo en hora de México (UTC-6, sin horario de verano desde
    2022). Se calcula desde el UTC del servidor para no depender de la
    zona horaria configurada en SQL Server. */
 const AHORA_MEXICO = 'DATEADD(HOUR, -6, SYSUTCDATETIME())';
 
-/* Catálogos simples: pk + Nombre + Activo + FechaAlta.
-   `tablaUso`/`campoUso` dicen dónde se mide el uso antes de desactivar.
-
-   IMPORTANTE: `marcas` ya NO es un catálogo del módulo. La marca del
-   equipo vive en el inventario general (dbo.ActivoFijoMarcas), así que
-   aquí se administra ESE catálogo: una sola lista de marcas para Activo
-   Fijo y Celulares. */
+/* Cada catálogo de equipo pertenece a Celulares y sus IDs corresponden a
+   las claves foráneas de las tablas propias del módulo. */
 const CATALOGOS = {
     marcas: {
-        /* `delegado`: el catálogo se administra con la MISMA capa que usa
-           Activo Fijo (catalogosDB), no con SQL propio. Hay una sola lista
-           de marcas para ambos módulos y la marca se guarda en el activo
-           (ActivoFijoEquipos.IdMarca), nunca en la ficha. */
-        tabla: 'ActivoFijoMarcas', pk: 'IdMarca', etiqueta: 'Marca',
-        delegado: 'marcas'
+        tabla: 'CelularesMarcas', pk: 'IdMarcaCelular', etiqueta: 'Marca',
+        campoEquipo: 'IdMarcaCelular'
     },
     companias: {
         tabla: 'CelularesCompanias', pk: 'IdCompaniaCelular', etiqueta: 'Compañía',
@@ -79,6 +60,19 @@ const CATALOGOS = {
     gerentes: {
         tabla: 'CelularesGerentes', pk: 'IdGerenteCelular', etiqueta: 'Gerente',
         campoEquipo: 'IdGerenteCelular'
+    },
+    modelos: {
+        tabla: 'CelularesModelos', pk: 'IdModeloCelular', etiqueta: 'Modelo',
+        campoEquipo: 'IdModeloCelular'
+    },
+    sistemasOperativos: {
+        tabla: 'CelularesSistemasOperativos', pk: 'IdSistemaOperativoCelular',
+        etiqueta: 'Sistema Operativo', campoEquipo: 'IdSistemaOperativoCelular'
+    },
+    accesorios: {
+        tabla: 'CelularesAccesorios', pk: 'IdAccesorioCelular',
+        etiqueta: 'Accesorio', tablaUso: TABLA_ACCESORIOS,
+        campoUso: 'IdAccesorioCelular'
     }
 };
 
@@ -86,6 +80,9 @@ const CATALOGOS = {
    nombre que trae el modelo de lectura (ya con nombres, no Ids). */
 const CAMPOS_CONTROL = [
     { col: 'NombreTelefono',       alias: 'NombreTelefono',   etiqueta: 'Nombre Teléfono' },
+    { col: 'IdModeloCelular',      alias: 'Modelo',           etiqueta: 'Modelo' },
+    { col: 'IdSistemaOperativoCelular', alias: 'SistemaOperativo', etiqueta: 'Sistema Operativo' },
+    { col: 'Accesorios',           alias: 'Accesorios',       etiqueta: 'Accesorios' },
     { col: 'IdMarcaCelular',       alias: 'Marca',            etiqueta: 'Marca' },
     { col: 'IMEI1',                alias: 'IMEI1',            etiqueta: 'IMEI 1' },
     { col: 'IMEI2',                alias: 'IMEI2',            etiqueta: 'IMEI 2' },
@@ -100,8 +97,8 @@ const CAMPOS_CONTROL = [
     { col: 'NoTelefonoAnterior',   alias: 'NoTelefonoAnterior', etiqueta: 'No. Teléfono Anterior' },
     { col: 'IdUsuarioAsigno',      alias: 'Asigno',           etiqueta: 'Quién Asignó' },
     { col: 'FechaAsignacion',      alias: 'FechaAsignacion',  etiqueta: 'Fecha Asignación' },
-    { col: 'RespaldoWA',           alias: 'RespaldoWA',       etiqueta: 'Respaldo WhatsApp' },
     { col: 'LineaNueva',           alias: 'LineaNueva',       etiqueta: 'Línea Nueva' },
+    { col: 'IdGestorCelular',      alias: 'GestorResponsiva', etiqueta: 'Gestor de responsiva' },
     { col: 'Observaciones',        alias: 'Observaciones',    etiqueta: 'Observaciones' }
 ];
 
@@ -111,38 +108,30 @@ function nombreUsuarioSql(alias) {
 }
 
 /* Columnas del modelo de lectura (una sola definición para todas las
-   consultas del módulo).
-
-   El equipo y su asignación se leen del ACTIVO (`af`), no de la ficha:
-   así el inventario general y el módulo nunca se desfasan. De la ficha
-   (`e`) sólo salen los datos propios del módulo.
-
-   `numero` permite que el inventario de números muestre el número del
-   STOCK (fuente de verdad) en lugar del que arrastra el activo. */
-function columnasEquipo(numero = 'af.NoTelefono') {
+   consultas del módulo). Los datos del teléfono salen de su propia ficha. */
+function columnasEquipo() {
     return `
         e.IdCelular,
-        e.IdActivoFijoEQ,
-        /* Nombre para mostrar: "MARCA MODELO" y, si no hay modelo, el
-           NoSerie del activo. */
-        COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(ma.Nombre + N' ', N'') + ISNULL(mo.Nombre, N''))), N''),
-                 NULLIF(LTRIM(RTRIM(af.NoSerie)), N''),
-                 N'SIN NOMBRE') AS NombreTelefono,
-        af.NoSerie,
-        af.IMEI1,
-        af.IMEI2,
-        ${numero} AS NoTelefono,
-        af.IdMarca AS IdMarcaCelular,
+        e.NombreTelefono,
+        e.IdModeloCelular,
+        mo.Nombre AS Modelo,
+        e.IdSistemaOperativoCelular,
+        so.Nombre AS SistemaOperativo,
+        ac.Accesorios,
+        ac.IdAccesorios,
+        e.IMEI1,
+        e.IMEI2,
+        e.NoTelefono,
+        e.IdMarcaCelular,
         ma.Nombre  AS Marca,
-        mo.Nombre  AS Modelo,
         e.IdCompaniaCelular,
         co.Nombre  AS Compania,
-        af.IdUsuarioAsignado,
+        e.IdUsuarioAsignado,
         ua.Nombre AS UsuarioAsignado,
         e.IdPuesto,
         pue.Nombre AS Puesto,
         e.CorreoAsignado,
-        af.IdCartera,
+        e.IdCartera,
         car.Nombre AS Cartera,
         e.IdCoordinadorCelular,
         crd.Nombre AS Coordinador,
@@ -151,12 +140,14 @@ function columnasEquipo(numero = 'af.NoTelefono') {
         e.NoTelefonoAnterior,
         e.IdUsuarioAsigno,
         ${nombreUsuarioSql('uq')} AS Asigno,
+        e.IdGestorCelular,
+        ${nombreUsuarioSql('gestor')} AS GestorResponsiva,
+        e.RevisionResponsiva,
         /* DATE/DATETIME → texto: las fechas ya vienen en hora de México y
            no llevan zona. Si se devolvieran como Date, el renderer las
            interpretaría como hora local del equipo y las volvería a
            desplazar (6 h). Con texto se formatean por regex, sin desfase. */
         CONVERT(varchar(10), e.FechaAsignacion, 23) AS FechaAsignacion,
-        e.RespaldoWA,
         e.LineaNueva,
         e.Observaciones,
         e.Activo,
@@ -164,26 +155,62 @@ function columnasEquipo(numero = 'af.NoTelefono') {
         CONVERT(varchar(19), e.FechaModificacion, 120) AS FechaModificacion,
         CONVERT(varchar(19), e.FechaBaja,         120) AS FechaBaja,
         e.MotivoBaja,
-        /* El estatus es del ACTIVO (BAJA en Activo Fijo = ya no se
-           administra aquí), no de la ficha. */
-        af.IdEstatus AS IdEstatusActivo,
-        est.Nombre AS EstatusActivo`;
+        CASE WHEN e.IdUsuarioAsignado IS NULL THEN N'Disponible' ELSE N'Asignado' END AS EstadoAsignacion,
+        CASE WHEN e.IdUsuarioAsignado IS NULL THEN N'No requerida'
+             WHEN e.IdGestorCelular IS NULL THEN N'Pendiente de gestor'
+             WHEN rv.IdVersionResponsiva IS NULL THEN N'Pendiente de firma'
+             ELSE N'Firmada' END AS EstadoResponsiva,
+        rv.IdVersionResponsiva,
+        rv.NumeroVersion AS VersionResponsiva,
+        CONVERT(varchar(19), rv.FechaCarga, 120) AS FechaResponsiva,
+        totalResp.Total AS TotalResponsivas`;
 }
 
-/* INNER JOIN al activo: una ficha sin activo no se muestra (no hay
-   teléfono que administrar). */
 const JOINS = `
-        INNER JOIN dbo.${TABLA_ACTIVO}       af  ON af.IdActivoFijoEQ        = e.IdActivoFijoEQ
-        LEFT JOIN dbo.ActivoFijoMarcas       ma  ON ma.IdMarca               = af.IdMarca
-        LEFT JOIN dbo.ActivoFijoModelos      mo  ON mo.IdModelo              = af.IdModelo
-        LEFT JOIN dbo.ActivoFijoEstatus      est ON est.IdEstatus            = af.IdEstatus
+        LEFT JOIN dbo.CelularesModelos mo ON mo.IdModeloCelular = e.IdModeloCelular
+        LEFT JOIN dbo.CelularesSistemasOperativos so
+            ON so.IdSistemaOperativoCelular = e.IdSistemaOperativoCelular
+        LEFT JOIN dbo.CelularesMarcas       ma  ON ma.IdMarcaCelular       = e.IdMarcaCelular
         LEFT JOIN dbo.CelularesCompanias     co  ON co.IdCompaniaCelular    = e.IdCompaniaCelular
         LEFT JOIN dbo.CelularesCoordinadores crd ON crd.IdCoordinadorCelular = e.IdCoordinadorCelular
         LEFT JOIN dbo.CelularesGerentes      ger ON ger.IdGerenteCelular    = e.IdGerenteCelular
-        LEFT JOIN dbo.ActivoFijoUsuariosAsignados ua ON ua.IdUsuarioAsignado = af.IdUsuarioAsignado
+        LEFT JOIN dbo.ActivoFijoUsuariosAsignados ua ON ua.IdUsuarioAsignado = e.IdUsuarioAsignado
         LEFT JOIN dbo.ActivoFijoPuestos      pue ON pue.IdPuesto         = e.IdPuesto
         LEFT JOIN dbo.Usuarios               uq  ON uq.IdUsuario            = e.IdUsuarioAsigno
-        LEFT JOIN dbo.ActivoFijoCarteras     car ON car.IdCartera           = af.IdCartera`;
+        LEFT JOIN dbo.Usuarios               gestor ON gestor.IdUsuario      = e.IdGestorCelular
+        LEFT JOIN dbo.ActivoFijoCarteras     car ON car.IdCartera           = e.IdCartera
+        OUTER APPLY (
+            SELECT
+                STUFF((
+                    SELECT N', ' + a.Nombre
+                    FROM dbo.${TABLA_ACCESORIOS} ea
+                    INNER JOIN dbo.CelularesAccesorios a
+                        ON a.IdAccesorioCelular = ea.IdAccesorioCelular
+                    WHERE ea.IdCelular = e.IdCelular
+                    ORDER BY a.Nombre
+                    FOR XML PATH(''), TYPE
+                ).value('.', 'nvarchar(max)'), 1, 2, N'') AS Accesorios,
+                STUFF((
+                    SELECT N',' + CONVERT(nvarchar(12), ea.IdAccesorioCelular)
+                    FROM dbo.${TABLA_ACCESORIOS} ea
+                    WHERE ea.IdCelular = e.IdCelular
+                    ORDER BY ea.IdAccesorioCelular
+                    FOR XML PATH(''), TYPE
+                ).value('.', 'nvarchar(max)'), 1, 1, N'') AS IdAccesorios
+        ) ac
+        OUTER APPLY (
+            SELECT TOP (1) r.IdVersionResponsiva, r.NumeroVersion, r.FechaCarga
+            FROM dbo.${TABLA_RESPONSIVAS} r
+            WHERE r.IdCelular = e.IdCelular
+              AND r.IdUsuarioAsignado = e.IdUsuarioAsignado
+              AND r.RevisionResponsiva = e.RevisionResponsiva
+            ORDER BY r.NumeroVersion DESC
+        ) rv
+        OUTER APPLY (
+            SELECT COUNT(*) AS Total
+            FROM dbo.${TABLA_RESPONSIVAS} r
+            WHERE r.IdCelular = e.IdCelular
+        ) totalResp`;
 
 /* =========================================================
    GUARDA DE ESQUEMA
@@ -196,38 +223,27 @@ async function requerirEsquema() {
             'Ejecuta scripts/celulares-modulo.sql.'
         );
     }
-    /* El vínculo con Activo Fijo llegó después: si la columna falta, el
-       módulo entero fallaría con un error de SQL poco claro. */
-    if (!(await vinculoInstalado())) {
+
+    const pool = await getPool();
+    const esquema = await pool.request().query(`
+        SELECT
+            CASE WHEN OBJECT_ID(N'dbo.CelularesModelos', N'U') IS NOT NULL THEN 1 ELSE 0 END AS Modelos,
+            CASE WHEN OBJECT_ID(N'dbo.CelularesSistemasOperativos', N'U') IS NOT NULL THEN 1 ELSE 0 END AS Sistemas,
+            CASE WHEN OBJECT_ID(N'dbo.CelularesAccesorios', N'U') IS NOT NULL THEN 1 ELSE 0 END AS Accesorios,
+            CASE WHEN OBJECT_ID(N'dbo.${TABLA_ACCESORIOS}', N'U') IS NOT NULL THEN 1 ELSE 0 END AS RelacionAccesorios,
+            CASE WHEN OBJECT_ID(N'dbo.${TABLA_RESPONSIVAS}', N'U') IS NOT NULL THEN 1 ELSE 0 END AS Responsivas,
+            CASE WHEN COL_LENGTH(N'dbo.${TABLA}', N'IdModeloCelular') IS NOT NULL
+                   AND COL_LENGTH(N'dbo.${TABLA}', N'IdSistemaOperativoCelular') IS NOT NULL
+                   AND COL_LENGTH(N'dbo.${TABLA}', N'IdGestorCelular') IS NOT NULL
+                   AND COL_LENGTH(N'dbo.${TABLA}', N'RevisionResponsiva') IS NOT NULL
+                 THEN 1 ELSE 0 END AS Columnas
+    `);
+    const actualizado = Object.values(esquema.recordset[0]).every(Boolean);
+    if (!actualizado) {
         throw new Error(
-            'El módulo de Celulares todavía no está vinculado al inventario de ' +
-            'Activo Fijo. Ejecuta scripts/celulares-modulo.sql.'
+            'La base de datos de Celulares requiere la migración scripts/celulares-flujo-responsiva.sql.'
         );
     }
-}
-
-/* ¿Ya existe CelularesEquipos.IdActivoFijoEQ? Se resuelve una sola vez. */
-let _vinculo = null;
-async function vinculoInstalado() {
-    if (_vinculo !== null) return _vinculo;
-    try {
-        const pool = await getPool();
-        const r = await pool.request().query(`
-            SELECT 1 AS Existe FROM sys.columns
-            WHERE object_id = OBJECT_ID(N'dbo.${TABLA}') AND name = N'IdActivoFijoEQ'
-        `);
-        _vinculo = r.recordset.length > 0;
-    } catch (_) {
-        _vinculo = false;
-    }
-    return _vinculo;
-}
-
-/* Estatus BAJA del inventario general: esos activos ya no se administran. */
-async function idEstatusBaja(pool) {
-    const r = await pool.request()
-        .query(`SELECT TOP 1 IdEstatus FROM dbo.ActivoFijoEstatus WHERE Nombre = N'BAJA'`);
-    return r.recordset[0]?.IdEstatus ?? null;
 }
 
 /* =========================================================
@@ -241,23 +257,15 @@ async function listar(filtros = {}) {
 
     const where = [filtros.soloEliminados ? 'e.Activo = 0' : 'e.Activo = 1'];
 
-    /* Los activos dados de baja en el inventario general ya no existen:
-       no se administran desde el módulo. */
-    const idBaja = await idEstatusBaja(pool);
-    if (idBaja && !filtros.soloEliminados) {
-        where.push('(af.IdEstatus IS NULL OR af.IdEstatus <> @IdBaja)');
-        request.input('IdBaja', sql.Int, idBaja);
-    }
-
     const busqueda = String(filtros.busqueda || '').trim();
     if (busqueda) {
         where.push(`(
-            af.NoTelefono LIKE @Q OR af.IMEI1 LIKE @Q OR af.IMEI2 LIKE @Q
-            OR af.NoSerie LIKE @Q OR e.CorreoAsignado LIKE @Q
+            e.NombreTelefono LIKE @Q OR e.NoTelefono LIKE @Q
+            OR e.IMEI1 LIKE @Q OR e.IMEI2 LIKE @Q
+            OR e.CorreoAsignado LIKE @Q
             OR ua.Nombre LIKE @Q OR pue.Nombre LIKE @Q
             OR car.Nombre LIKE @Q OR ma.Nombre LIKE @Q OR co.Nombre LIKE @Q
-            OR mo.Nombre LIKE @Q OR crd.Nombre LIKE @Q OR ger.Nombre LIKE @Q
-            OR (ISNULL(ma.Nombre + N' ', N'') + ISNULL(mo.Nombre, N'')) LIKE @Q
+            OR crd.Nombre LIKE @Q OR ger.Nombre LIKE @Q
         )`);
         request.input('Q', sql.NVarChar(160), `%${busqueda}%`);
     }
@@ -267,7 +275,7 @@ async function listar(filtros = {}) {
         FROM dbo.${TABLA} e
         ${JOINS}
         WHERE ${where.join(' AND ')}
-        ORDER BY car.Nombre, ma.Nombre, mo.Nombre, af.NoTelefono
+        ORDER BY car.Nombre, ma.Nombre, e.NombreTelefono, e.NoTelefono
     `);
     return r.recordset;
 }
@@ -286,7 +294,13 @@ async function obtener(id) {
             ${JOINS}
             WHERE e.IdCelular = @Id
         `);
-    return r.recordset[0] ?? null;
+    const equipo = r.recordset[0] ?? null;
+    if (!equipo) return null;
+
+    equipo.IdAccesorios = equipo.IdAccesorios
+        ? equipo.IdAccesorios.split(',').map(Number).filter(Number.isInteger)
+        : [];
+    return equipo;
 }
 
 /* =========================================================
@@ -306,54 +320,82 @@ function numeroTelefono(valor) {
     return digitos === '' ? null : digitos;
 }
 
+function bitNullable(valor) {
+    if (valor === true || valor === 1 || valor === '1') return true;
+    if (valor === false || valor === 0 || valor === '0') return false;
+    return null;
+}
+
+function normalizarIds(ids) {
+    if (!Array.isArray(ids)) return [];
+    return [...new Set(ids.map(Number).filter(id => Number.isInteger(id) && id > 0))].sort((a, b) => a - b);
+}
+
 /* Copia de los datos con los números ya normalizados: así la validación,
    la búsqueda de duplicados y el INSERT trabajan con el mismo valor. */
 function normalizarDatos(datos = {}) {
     return {
         ...datos,
         NoTelefono:         numeroTelefono(datos.NoTelefono),
-        NoTelefonoAnterior: numeroTelefono(datos.NoTelefonoAnterior)
+        NoTelefonoAnterior: numeroTelefono(datos.NoTelefonoAnterior),
+        IdModeloCelular: Number(datos.IdModeloCelular) || null,
+        IdSistemaOperativoCelular: Number(datos.IdSistemaOperativoCelular) || null,
+        IdGestorCelular: Number(datos.IdGestorCelular) || null,
+        IdAccesorios: normalizarIds(datos.IdAccesorios),
+        LineaNueva: bitNullable(datos.LineaNueva)
     };
 }
 
-/* Los IMEI se validan contra el INVENTARIO GENERAL, que es donde viven:
-   dos activos no pueden compartir IMEI. `idExcluir` es el IdActivoFijoEQ
-   del propio teléfono (al editarlo no debe chocar consigo mismo). */
+/* Valida IMEI y número entre los teléfonos del módulo, incluidos los
+   registros eliminados para no reasignar una línea o equipo histórico. */
 async function validarDuplicados(pool, datos, idExcluir = null) {
-    const excluir = idExcluir ? ' AND IdActivoFijoEQ <> @IdExcluir' : '';
-
-    /* IMEI 1 e IMEI 2 pueden venir repetidos entre sí: se deduplican
-       para no reutilizar el mismo parámetro de SQL Server. */
     const imeis = [...new Set([texto(datos.IMEI1), texto(datos.IMEI2)].filter(Boolean))];
 
     for (const imei of imeis) {
-        const req = pool.request().input('IMEI', sql.NVarChar(100), imei);
-        if (idExcluir) req.input('IdExcluir', sql.Int, idExcluir);
-        const dup = await req.query(`
-            SELECT TOP 1 IdActivoFijoEQ, NoSerie
-            FROM dbo.${TABLA_ACTIVO}
-            WHERE (IMEI1 = @IMEI OR IMEI2 = @IMEI)
-            ${excluir}
-        `);
+        const dup = await pool.request()
+            .input('IMEI', sql.NVarChar(100), imei)
+            .input('IdExcluir', sql.Int, idExcluir)
+            .query(`
+                SELECT TOP 1 IdCelular, NombreTelefono
+                FROM dbo.${TABLA}
+                WHERE (IMEI1 = @IMEI OR IMEI2 = @IMEI)
+                  AND (@IdExcluir IS NULL OR IdCelular <> @IdExcluir)
+            `);
         if (dup.recordset.length > 0) {
-            const otro = dup.recordset[0];
-            return `El IMEI "${imei}" ya está registrado en otro activo del inventario` +
-                   (otro.NoSerie ? ` (No. de serie ${otro.NoSerie}).` : '.');
+            return `El IMEI "${imei}" ya está registrado en otro teléfono.` +
+                (dup.recordset[0].NombreTelefono
+                    ? ` (${dup.recordset[0].NombreTelefono}).`
+                    : '');
+        }
+    }
+
+    const telefono = numeroTelefono(datos.NoTelefono);
+    if (telefono) {
+        const dup = await pool.request()
+            .input('Numero', sql.NVarChar(30), telefono)
+            .input('IdExcluir', sql.Int, idExcluir)
+            .query(`
+                SELECT TOP 1 NombreTelefono
+                FROM dbo.${TABLA}
+                WHERE NoTelefono = @Numero
+                  AND (@IdExcluir IS NULL OR IdCelular <> @IdExcluir)
+            `);
+        if (dup.recordset.length > 0) {
+            return `El número ${telefono} ya está asignado al teléfono "${dup.recordset[0].NombreTelefono}".`;
         }
     }
 
     return null;
 }
 
-/* Espera los datos YA normalizados (ver normalizarDatos). El equipo y su
-   número vienen de Activo Fijo / del stock, así que aquí sólo se valida
-   lo que captura el módulo. */
 function validarRequeridos(datos) {
-    /* El puesto sale del catálogo dbo.ActivoFijoPuestos (Activo Fijo). */
+    if (!texto(datos.NombreTelefono)) return 'El nombre del teléfono es obligatorio.';
     if (!datos.IdPuesto) return 'El puesto del responsable es obligatorio.';
+    if (datos.LineaNueva === null) return 'Indica si la línea telefónica es nueva.';
+    if (datos.IdUsuarioAsignado && !datos.IdGestorCelular) {
+        return 'Selecciona al gestor responsable de la responsiva.';
+    }
 
-    /* El número es opcional (un teléfono puede quedar sin chip), pero si
-       lo hay son 10 dígitos. */
     const tel = texto(datos.NoTelefono);
     if (tel && !RE_TELEFONO.test(tel)) {
         return 'El número de teléfono debe tener exactamente 10 dígitos (sólo números).';
@@ -367,140 +409,20 @@ function validarRequeridos(datos) {
     return null;
 }
 
-/* =========================================================
-   ACTIVO DE ORIGEN (dbo.ActivoFijoEquipos)
-   ========================================================= */
-/* Lee el activo del inventario general junto con su tipo y estatus. */
-async function obtenerActivoCelular(pool, idActivo) {
-    const r = await pool.request()
-        .input('Id', sql.Int, idActivo)
-        .query(`
-            SELECT af.IdActivoFijoEQ, af.IdTipo, af.IdMarca, af.IdModelo,
-                   af.NoSerie, af.IMEI1, af.IMEI2, af.NoTelefono,
-                   af.IdCartera, af.IdUsuarioAsignado, af.IdEstatus,
-                   af.Observaciones,
-                   t.Nombre AS Tipo,
-                   st.Nombre AS Estatus,
-                   ma.Nombre AS Marca,
-                   mo.Nombre AS Modelo,
-                   CASE WHEN ${catalogosDB.tiposCelularSql('t')} THEN 1 ELSE 0 END AS EsCelular,
-                   CASE WHEN st.Nombre = N'BAJA' THEN 1 ELSE 0 END AS EsBaja
-            FROM dbo.${TABLA_ACTIVO} af
-            INNER JOIN dbo.ActivoFijoTipos  t  ON t.IdTipo    = af.IdTipo
-            LEFT  JOIN dbo.ActivoFijoEstatus st ON st.IdEstatus = af.IdEstatus
-            LEFT  JOIN dbo.ActivoFijoMarcas  ma ON ma.IdMarca   = af.IdMarca
-            LEFT  JOIN dbo.ActivoFijoModelos mo ON mo.IdModelo  = af.IdModelo
-            WHERE af.IdActivoFijoEQ = @Id
-        `);
-    return r.recordset[0] ?? null;
-}
+async function guardarAccesorios(tx, idCelular, ids) {
+    await new sql.Request(tx)
+        .input('IdCelular', sql.Int, idCelular)
+        .query(`DELETE FROM dbo.${TABLA_ACCESORIOS} WHERE IdCelular = @IdCelular`);
 
-/* Nombre "MARCA MODELO" con respaldo en el NoSerie: es el texto que se
-   muestra en la tabla y el que se guarda en la columna heredada
-   NombreTelefono (NOT NULL) de la ficha. */
-function nombreDesdeActivo(activo) {
-    const nombre = [texto(activo?.Marca), texto(activo?.Modelo)].filter(Boolean).join(' ').trim();
-    return nombre || texto(activo?.NoSerie) || 'SIN NOMBRE';
-}
-
-/* La asignación y el número viven en el ACTIVO: el módulo los escribe ahí
-   para que Activo Fijo y Celulares nunca se desfasen. Sólo se toca lo que
-   cambió de verdad; los triggers del inventario general guardan su histórico. */
-async function actualizarActivoFijo(pool, activo, datos, idUsuario) {
-    if (!activo?.IdActivoFijoEQ) return;
-
-    const sets = [];
-    const request = pool.request().input('Id', sql.Int, activo.IdActivoFijoEQ);
-
-    if (datos.IdUsuarioAsignado !== undefined) {
-        const nuevo = datos.IdUsuarioAsignado || null;
-        if (Number(nuevo || 0) !== Number(activo.IdUsuarioAsignado || 0)) {
-            sets.push('IdUsuarioAsignado = @IdUsuarioAsignado');
-            request.input('IdUsuarioAsignado', sql.Int, nuevo);
-        }
+    for (const idAccesorio of normalizarIds(ids)) {
+        await new sql.Request(tx)
+            .input('IdCelular', sql.Int, idCelular)
+            .input('IdAccesorio', sql.Int, idAccesorio)
+            .query(`
+                INSERT INTO dbo.${TABLA_ACCESORIOS} (IdCelular, IdAccesorioCelular)
+                VALUES (@IdCelular, @IdAccesorio)
+            `);
     }
-    if (datos.IdCartera !== undefined) {
-        const nuevo = datos.IdCartera || null;
-        if (Number(nuevo || 0) !== Number(activo.IdCartera || 0)) {
-            sets.push('IdCartera = @IdCartera');
-            request.input('IdCartera', sql.Int, nuevo);
-        }
-    }
-    if (datos.NoTelefono !== undefined) {
-        const nuevo = numeroTelefono(datos.NoTelefono);
-        if (nuevo !== numeroTelefono(activo.NoTelefono)) {
-            sets.push('NoTelefono = @NoTelefono');
-            request.input('NoTelefono', sql.NVarChar(30), nuevo);
-        }
-    }
-    if (sets.length === 0) return;
-
-    await request
-        .input('IdUsuario', sql.Int, idUsuario ?? null)
-        .query(`
-            UPDATE dbo.${TABLA_ACTIVO} SET
-                ${sets.join(',\n                ')},
-                IdUsuarioModificacion = @IdUsuario,
-                FechaModificacion     = ${AHORA_MEXICO}
-            WHERE IdActivoFijoEQ = @Id
-        `);
-}
-
-/* Activos de Activo Fijo que se pueden administrar aquí: tipo celular,
-   vigentes y sin ficha activa en el módulo. */
-async function listarActivosDisponibles(filtros = {}) {
-    await requerirEsquema();
-    const pool = await getPool();
-    const request = pool.request();
-
-    const where = [
-        catalogosDB.tiposCelularSql('t'),
-        `(st.Nombre IS NULL OR st.Nombre <> N'BAJA')`,
-        `NOT EXISTS (SELECT 1 FROM dbo.${TABLA} e
-                     WHERE e.IdActivoFijoEQ = af.IdActivoFijoEQ AND e.Activo = 1)`
-    ];
-
-    const busqueda = String(filtros.busqueda || '').trim();
-    if (busqueda) {
-        where.push(`(
-            af.NoSerie LIKE @Q OR af.IMEI1 LIKE @Q OR af.IMEI2 LIKE @Q
-            OR af.NoTelefono LIKE @Q OR ma.Nombre LIKE @Q OR mo.Nombre LIKE @Q
-            OR car.Nombre LIKE @Q OR ua.Nombre LIKE @Q
-        )`);
-        request.input('Q', sql.NVarChar(160), `%${busqueda}%`);
-    }
-
-    const r = await request.query(`
-        SELECT af.IdActivoFijoEQ,
-               CASE WHEN EXISTS (
-                    SELECT 1 FROM dbo.${TABLA} baja
-                    WHERE baja.IdActivoFijoEQ = af.IdActivoFijoEQ AND baja.Activo = 0
-               ) THEN 1 ELSE 0 END AS EnEliminados,
-               t.Nombre  AS Tipo,
-               af.IdMarca,
-               ma.Nombre AS Marca,
-               af.IdModelo,
-               mo.Nombre AS Modelo,
-               af.NoSerie,
-               af.IMEI1,
-               af.IMEI2,
-               af.NoTelefono,
-               af.IdCartera,
-               car.Nombre AS Cartera,
-               af.IdUsuarioAsignado,
-               ua.Nombre AS UsuarioAsignado,
-               st.Nombre AS Estatus
-        FROM dbo.${TABLA_ACTIVO} af
-        INNER JOIN dbo.ActivoFijoTipos   t   ON t.IdTipo      = af.IdTipo
-        LEFT  JOIN dbo.ActivoFijoEstatus st  ON st.IdEstatus  = af.IdEstatus
-        LEFT  JOIN dbo.ActivoFijoMarcas  ma  ON ma.IdMarca    = af.IdMarca
-        LEFT  JOIN dbo.ActivoFijoModelos mo  ON mo.IdModelo   = af.IdModelo
-        LEFT  JOIN dbo.ActivoFijoCarteras car ON car.IdCartera = af.IdCartera
-        LEFT  JOIN dbo.ActivoFijoUsuariosAsignados ua ON ua.IdUsuarioAsignado = af.IdUsuarioAsignado
-        WHERE ${where.join(' AND ')}
-        ORDER BY ma.Nombre, mo.Nombre, af.NoSerie
-    `);
-    return r.recordset;
 }
 
 /* =========================================================
@@ -584,145 +506,71 @@ async function historial(idCelular, limite = 300) {
 /* =========================================================
    CREAR
    ========================================================= */
-/* Alta: YA NO se captura el equipo. Se elige un activo del inventario
-   general (tipo celular) que todavía no se administre aquí, y el módulo
-   le crea su ficha con los datos propios (compañía, puesto, coordinador,
-   gerente, respaldo WA, línea nueva). */
 async function crear(datos = {}, idUsuario) {
     try {
         await requerirEsquema();
-
-        const idActivo = Number(datos.idActivoFijoEQ ?? datos.IdActivoFijoEQ) || null;
-        if (!idActivo) {
-            return {
-                ok: false,
-                mensaje: 'Selecciona el activo de Activo Fijo que vas a administrar en el módulo.'
-            };
-        }
 
         const limpios = normalizarDatos(datos);
         const falta = validarRequeridos(limpios);
         if (falta) return { ok: false, mensaje: falta };
 
         const pool = await getPool();
-        const activo = await obtenerActivoCelular(pool, idActivo);
-        if (!activo) {
-            return { ok: false, mensaje: 'El activo seleccionado ya no existe en Activo Fijo.' };
-        }
-        if (!activo.EsCelular) {
-            return {
-                ok: false,
-                mensaje: `El activo es de tipo "${activo.Tipo}", que no es un teléfono. ` +
-                         'Cambia el tipo en Activo Fijo o elige otro activo.'
-            };
-        }
-        if (activo.EsBaja) {
-            return { ok: false, mensaje: 'El activo está dado de baja en Activo Fijo; restáuralo allá primero.' };
-        }
+        const duplicado = await validarDuplicados(pool, limpios);
+        if (duplicado) return { ok: false, mensaje: duplicado };
 
-        /* Un activo sólo puede tener una ficha: si ya existía y estaba
-           fuera del módulo, se reactiva con los datos nuevos. */
-        const existente = await pool.request()
-            .input('IdActivo', sql.Int, idActivo)
-            .query(`SELECT TOP 1 IdCelular, Activo FROM dbo.${TABLA} WHERE IdActivoFijoEQ = @IdActivo`);
-        if (existente.recordset.length > 0 && existente.recordset[0].Activo) {
-            return { ok: false, mensaje: 'Ese activo ya se administra en el módulo de Celulares.' };
-        }
-
-        const numeroOcupado = await activoQueTieneNumero(pool, limpios.NoTelefono, idActivo);
-        if (numeroOcupado) {
-            return {
-                ok: false,
-                mensaje: `El número ${limpios.NoTelefono} ya está asignado al teléfono "${numeroOcupado.NombreTelefono}".`
-            };
-        }
-
-        await actualizarActivoFijo(pool, activo, limpios, idUsuario);
-        const nombreActivo = nombreDesdeActivo(activo);
-
-        if (existente.recordset.length > 0) {
-            const idCelular = existente.recordset[0].IdCelular;
-            await pool.request()
-                .input('Id',                   sql.Int,           idCelular)
-                .input('NombreTelefono',       sql.NVarChar(150), nombreActivo)
-                .input('IMEI1',                sql.NVarChar(50),  texto(activo.IMEI1))
-                .input('IMEI2',                sql.NVarChar(50),  texto(activo.IMEI2))
-                .input('NoTelefono',           sql.NVarChar(30),  numeroTelefono(activo.NoTelefono))
-                .input('IdCompaniaCelular',    sql.Int,           limpios.IdCompaniaCelular || null)
-                .input('IdPuesto',             sql.Int,           limpios.IdPuesto || null)
-                .input('CorreoAsignado',       sql.NVarChar(200), texto(limpios.CorreoAsignado))
-                .input('IdCoordinadorCelular', sql.Int,           limpios.IdCoordinadorCelular || null)
-                .input('IdGerenteCelular',     sql.Int,           limpios.IdGerenteCelular || null)
-                .input('RespaldoWA',           sql.Bit,           limpios.RespaldoWA ? 1 : 0)
-                .input('LineaNueva',           sql.Bit,           limpios.LineaNueva ? 1 : 0)
-                .input('Observaciones',        sql.NVarChar(1000), texto(limpios.Observaciones))
-                .input('FechaAsignacion',      sql.Date,          limpios.FechaAsignacion || null)
-                .input('IdUsuario',            sql.Int,           idUsuario ?? null)
+        const tx = new sql.Transaction(pool);
+        await tx.begin();
+        let idCelular;
+        try {
+            const r = await new sql.Request(tx)
+                .input('NombreTelefono',     sql.NVarChar(150),  texto(limpios.NombreTelefono))
+                .input('IdMarcaCelular',     sql.Int,            limpios.IdMarcaCelular || null)
+                .input('IdModeloCelular',    sql.Int,            limpios.IdModeloCelular)
+                .input('IdSistemaOperativoCelular', sql.Int,     limpios.IdSistemaOperativoCelular)
+                .input('IMEI1',              sql.NVarChar(50),   texto(limpios.IMEI1))
+                .input('IMEI2',              sql.NVarChar(50),   texto(limpios.IMEI2))
+                .input('NoTelefono',         sql.NVarChar(30),   limpios.NoTelefono)
+                .input('IdCompaniaCelular',  sql.Int,            limpios.IdCompaniaCelular || null)
+                .input('IdUsuarioAsignado',  sql.Int,            limpios.IdUsuarioAsignado || null)
+                .input('IdPuesto',           sql.Int,            limpios.IdPuesto || null)
+                .input('CorreoAsignado',     sql.NVarChar(200),  texto(limpios.CorreoAsignado))
+                .input('IdCartera',          sql.Int,            limpios.IdCartera || null)
+                .input('IdCoordinadorCelular', sql.Int,          limpios.IdCoordinadorCelular || null)
+                .input('IdGerenteCelular',   sql.Int,            limpios.IdGerenteCelular || null)
+                .input('IdGestorCelular',    sql.Int,            limpios.IdGestorCelular)
+                .input('NoTelefonoAnterior', sql.NVarChar(30),   limpios.NoTelefonoAnterior)
+                .input('IdUsuarioAsigno',    sql.Int,            idUsuario ?? null)
+                .input('FechaAsignacion',    sql.Date,           limpios.FechaAsignacion || null)
+                .input('LineaNueva',         sql.Bit,            limpios.LineaNueva ? 1 : 0)
+                .input('Observaciones',      sql.NVarChar(1000), texto(limpios.Observaciones))
+                .input('IdUsuarioAlta',      sql.Int,            idUsuario ?? null)
                 .query(`
-                    UPDATE dbo.${TABLA} SET
-                        Activo = 1,
-                        NombreTelefono = @NombreTelefono,
-                        IMEI1 = @IMEI1, IMEI2 = @IMEI2, NoTelefono = @NoTelefono,
-                        IdCompaniaCelular = @IdCompaniaCelular, IdPuesto = @IdPuesto,
-                        CorreoAsignado = @CorreoAsignado,
-                        IdCoordinadorCelular = @IdCoordinadorCelular,
-                        IdGerenteCelular = @IdGerenteCelular,
-                        RespaldoWA = @RespaldoWA, LineaNueva = @LineaNueva,
-                        Observaciones = @Observaciones,
-                        FechaAsignacion = @FechaAsignacion,
-                        IdUsuarioAsigno = @IdUsuario,
-                        IdUsuarioBaja = NULL, FechaBaja = NULL, MotivoBaja = NULL,
-                        IdUsuarioModificacion = @IdUsuario,
-                        FechaModificacion = ${AHORA_MEXICO}
-                    WHERE IdCelular = @Id
+                    INSERT INTO dbo.${TABLA} (
+                        NombreTelefono, IdMarcaCelular, IdModeloCelular, IdSistemaOperativoCelular,
+                        IMEI1, IMEI2, NoTelefono,
+                        IdCompaniaCelular, IdUsuarioAsignado, IdPuesto, CorreoAsignado, IdCartera,
+                        IdCoordinadorCelular, IdGerenteCelular, IdGestorCelular, NoTelefonoAnterior,
+                        IdUsuarioAsigno, FechaAsignacion, LineaNueva, RevisionResponsiva,
+                        Observaciones, Activo, IdUsuarioAlta, FechaAlta
+                    ) VALUES (
+                        @NombreTelefono, @IdMarcaCelular, @IdModeloCelular, @IdSistemaOperativoCelular,
+                        @IMEI1, @IMEI2, @NoTelefono,
+                        @IdCompaniaCelular, @IdUsuarioAsignado, @IdPuesto, @CorreoAsignado, @IdCartera,
+                        @IdCoordinadorCelular, @IdGerenteCelular, @IdGestorCelular, @NoTelefonoAnterior,
+                        @IdUsuarioAsigno, @FechaAsignacion, @LineaNueva, 1,
+                        @Observaciones, 1, @IdUsuarioAlta, ${AHORA_MEXICO}
+                    );
+                    SELECT CAST(SCOPE_IDENTITY() AS INT) AS IdCelular;
                 `);
-            await asegurarStockAsignado(pool, {
-                numero:       activo.NoTelefono,
-                idCompania:   limpios.IdCompaniaCelular,
-                idCelular,
-                idUsuario,
-                nombreUsuario: await nombreUsuarioSistema(pool, idUsuario)
-            });
-            return { ok: true, mensaje: 'El teléfono volvió al módulo.', id: idCelular };
+
+            idCelular = r.recordset[0].IdCelular;
+            await guardarAccesorios(tx, idCelular, limpios.IdAccesorios);
+            await tx.commit();
+        } catch (error) {
+            await tx.rollback();
+            throw error;
         }
 
-        const r = await pool.request()
-            .input('IdActivoFijoEQ',     sql.Int,            idActivo)
-            .input('NombreTelefono',     sql.NVarChar(150),  nombreActivo)
-            .input('IMEI1',              sql.NVarChar(50),   texto(activo.IMEI1))
-            .input('IMEI2',              sql.NVarChar(50),   texto(activo.IMEI2))
-            .input('NoTelefono',         sql.NVarChar(30),   numeroTelefono(activo.NoTelefono))
-            .input('IdCompaniaCelular',  sql.Int,            limpios.IdCompaniaCelular || null)
-            .input('IdPuesto',           sql.Int,            limpios.IdPuesto || null)
-            .input('CorreoAsignado',     sql.NVarChar(200),  texto(limpios.CorreoAsignado))
-            .input('IdCoordinadorCelular', sql.Int,          limpios.IdCoordinadorCelular || null)
-            .input('IdGerenteCelular',   sql.Int,            limpios.IdGerenteCelular || null)
-            .input('NoTelefonoAnterior', sql.NVarChar(30),   limpios.NoTelefonoAnterior)
-            /* Quién asignó = usuario del sistema que registra el movimiento. */
-            .input('IdUsuarioAsigno',    sql.Int,            idUsuario ?? null)
-            .input('FechaAsignacion',    sql.Date,           limpios.FechaAsignacion || null)
-            .input('RespaldoWA',         sql.Bit,            limpios.RespaldoWA ? 1 : 0)
-            .input('LineaNueva',         sql.Bit,            limpios.LineaNueva ? 1 : 0)
-            .input('Observaciones',      sql.NVarChar(1000), texto(limpios.Observaciones))
-            .input('IdUsuarioAlta',      sql.Int,            idUsuario ?? null)
-            .query(`
-                INSERT INTO dbo.${TABLA} (
-                    IdActivoFijoEQ, NombreTelefono, IMEI1, IMEI2, NoTelefono,
-                    IdCompaniaCelular, IdPuesto, CorreoAsignado,
-                    IdCoordinadorCelular, IdGerenteCelular, NoTelefonoAnterior,
-                    IdUsuarioAsigno, FechaAsignacion, RespaldoWA, LineaNueva,
-                    Observaciones, Activo, IdUsuarioAlta, FechaAlta
-                ) VALUES (
-                    @IdActivoFijoEQ, @NombreTelefono, @IMEI1, @IMEI2, @NoTelefono,
-                    @IdCompaniaCelular, @IdPuesto, @CorreoAsignado,
-                    @IdCoordinadorCelular, @IdGerenteCelular, @NoTelefonoAnterior,
-                    @IdUsuarioAsigno, @FechaAsignacion, @RespaldoWA, @LineaNueva,
-                    @Observaciones, 1, @IdUsuarioAlta, ${AHORA_MEXICO}
-                );
-                SELECT CAST(SCOPE_IDENTITY() AS INT) AS IdCelular;
-            `);
-
-        const idCelular = r.recordset[0].IdCelular;
         const nuevo = await obtener(idCelular);
         if (nuevo) {
             /* El alta también se registra con el nombre del usuario del
@@ -740,11 +588,8 @@ async function crear(datos = {}, idUsuario) {
                     VALUES (@IdCelular, ${AHORA_MEXICO}, @IdUsuario, @Usuario, @Campo, @Despues)
                 `);
 
-            /* Si el activo ya traía número desde Activo Fijo, se registra en
-               el stock como asignado: inventario de números y equipo
-               siempre cuadran. */
             await asegurarStockAsignado(pool, {
-                numero:       activo.NoTelefono,
+                numero:       limpios.NoTelefono,
                 idCompania:   limpios.IdCompaniaCelular,
                 idCelular,
                 idUsuario,
@@ -754,12 +599,12 @@ async function crear(datos = {}, idUsuario) {
 
         return {
             ok: true,
-            mensaje: 'Activo agregado al módulo de Celulares correctamente.',
+            mensaje: 'Teléfono agregado correctamente.',
             id: idCelular
         };
     } catch (err) {
         if (err.number === 2601 || err.number === 2627) {
-            return { ok: false, mensaje: 'Ese activo ya tiene ficha en el módulo de Celulares.' };
+            return { ok: false, mensaje: 'El IMEI o el número ya está registrado en otro teléfono.' };
         }
         return { ok: false, mensaje: 'Error al agregar el teléfono: ' + err.message };
     }
@@ -782,16 +627,8 @@ async function actualizar(id, datos, idUsuario) {
         if (!antes) return { ok: false, mensaje: 'El teléfono ya no existe.' };
 
         const pool = await getPool();
-        const dup = await validarDuplicados(pool, limpios, antes.IdActivoFijoEQ);
+        const dup = await validarDuplicados(pool, limpios, id);
         if (dup) return { ok: false, mensaje: dup };
-
-        const numeroOcupado = await activoQueTieneNumero(pool, limpios.NoTelefono, antes.IdActivoFijoEQ);
-        if (numeroOcupado) {
-            return {
-                ok: false,
-                mensaje: `El número ${limpios.NoTelefono} ya está asignado al teléfono "${numeroOcupado.NombreTelefono}".`
-            };
-        }
 
         /* ¿Cambió el responsable? Sólo en la reasignación se reescribe
            quién asignó; el resto de las ediciones conserva al autor
@@ -799,10 +636,41 @@ async function actualizar(id, datos, idUsuario) {
         const asignoCambia =
             Number(limpios.IdUsuarioAsignado ?? 0) !== Number(antes.IdUsuarioAsignado ?? 0);
 
-        const r = await pool.request()
+        const accesoriosAntes = normalizarIds(antes.IdAccesorios);
+        const accesoriosDespues = normalizarIds(limpios.IdAccesorios);
+        const camposResponsiva = [
+            ['NombreTelefono', limpios.NombreTelefono],
+            ['IdMarcaCelular', limpios.IdMarcaCelular],
+            ['IdModeloCelular', limpios.IdModeloCelular],
+            ['IdSistemaOperativoCelular', limpios.IdSistemaOperativoCelular],
+            ['IMEI1', limpios.IMEI1],
+            ['IMEI2', limpios.IMEI2],
+            ['NoTelefono', limpios.NoTelefono],
+            ['IdCompaniaCelular', limpios.IdCompaniaCelular],
+            ['IdUsuarioAsignado', limpios.IdUsuarioAsignado],
+            ['IdPuesto', limpios.IdPuesto],
+            ['CorreoAsignado', limpios.CorreoAsignado],
+            ['IdCartera', limpios.IdCartera],
+            ['IdCoordinadorCelular', limpios.IdCoordinadorCelular],
+            ['IdGerenteCelular', limpios.IdGerenteCelular],
+            ['LineaNueva', limpios.LineaNueva],
+            ['FechaAsignacion', limpios.FechaAsignacion],
+            ['Observaciones', limpios.Observaciones]
+        ];
+        const invalidarResponsiva = camposResponsiva.some(([campo, valor]) =>
+            valorTexto(antes[campo]) !== valorTexto(valor)
+        ) || accesoriosAntes.join(',') !== accesoriosDespues.join(',');
+
+        const tx = new sql.Transaction(pool);
+        await tx.begin();
+        let r;
+        try {
+        r = await new sql.Request(tx)
             .input('Id',                 sql.Int,            id)
             .input('NombreTelefono',     sql.NVarChar(150),  texto(limpios.NombreTelefono))
             .input('IdMarcaCelular',     sql.Int,            limpios.IdMarcaCelular || null)
+            .input('IdModeloCelular',    sql.Int,            limpios.IdModeloCelular)
+            .input('IdSistemaOperativoCelular', sql.Int,     limpios.IdSistemaOperativoCelular)
             .input('IMEI1',              sql.NVarChar(50),   texto(limpios.IMEI1))
             .input('IMEI2',              sql.NVarChar(50),   texto(limpios.IMEI2))
             .input('NoTelefono',         sql.NVarChar(30),   limpios.NoTelefono)
@@ -813,6 +681,7 @@ async function actualizar(id, datos, idUsuario) {
             .input('IdCartera',          sql.Int,            limpios.IdCartera || null)
             .input('IdCoordinadorCelular', sql.Int,          limpios.IdCoordinadorCelular || null)
             .input('IdGerenteCelular',   sql.Int,            limpios.IdGerenteCelular || null)
+            .input('IdGestorCelular',    sql.Int,            limpios.IdGestorCelular)
             .input('NoTelefonoAnterior', sql.NVarChar(30),   limpios.NoTelefonoAnterior)
             /* Quién asignó siempre es el usuario del sistema: sólo cambia
                cuando el teléfono cambia de usuario asignado (reasignación). */
@@ -820,14 +689,16 @@ async function actualizar(id, datos, idUsuario) {
                 ? (idUsuario ?? null)
                 : (antes.IdUsuarioAsigno ?? null))
             .input('FechaAsignacion',    sql.Date,           limpios.FechaAsignacion || null)
-            .input('RespaldoWA',         sql.Bit,            limpios.RespaldoWA ? 1 : 0)
             .input('LineaNueva',         sql.Bit,            limpios.LineaNueva ? 1 : 0)
+            .input('InvalidarResponsiva', sql.Bit,           invalidarResponsiva ? 1 : 0)
             .input('Observaciones',      sql.NVarChar(1000), texto(limpios.Observaciones))
             .input('IdUsuarioMod',       sql.Int,            idUsuario ?? null)
             .query(`
                 UPDATE dbo.${TABLA} SET
                     NombreTelefono        = @NombreTelefono,
                     IdMarcaCelular        = @IdMarcaCelular,
+                    IdModeloCelular       = @IdModeloCelular,
+                    IdSistemaOperativoCelular = @IdSistemaOperativoCelular,
                     IMEI1                 = @IMEI1,
                     IMEI2                 = @IMEI2,
                     NoTelefono            = @NoTelefono,
@@ -838,23 +709,30 @@ async function actualizar(id, datos, idUsuario) {
                     IdCartera             = @IdCartera,
                     IdCoordinadorCelular  = @IdCoordinadorCelular,
                     IdGerenteCelular      = @IdGerenteCelular,
+                    IdGestorCelular       = @IdGestorCelular,
                     NoTelefonoAnterior    = @NoTelefonoAnterior,
                     IdUsuarioAsigno       = @IdUsuarioAsigno,
                     FechaAsignacion       = @FechaAsignacion,
-                    RespaldoWA            = @RespaldoWA,
                     LineaNueva            = @LineaNueva,
+                    RevisionResponsiva    = RevisionResponsiva +
+                        CASE WHEN @InvalidarResponsiva = 1 THEN 1 ELSE 0 END,
                     Observaciones         = @Observaciones,
                     IdUsuarioModificacion = @IdUsuarioMod,
                     FechaModificacion     = ${AHORA_MEXICO}
                 WHERE IdCelular = @Id
             `);
+            if (r.rowsAffected[0] > 0) {
+                await guardarAccesorios(tx, id, accesoriosDespues);
+            }
+            await tx.commit();
+        } catch (error) {
+            await tx.rollback();
+            throw error;
+        }
 
         if (r.rowsAffected[0] === 0) {
             return { ok: false, mensaje: 'El teléfono ya no existe.' };
         }
-
-        const activo = await obtenerActivoCelular(pool, antes.IdActivoFijoEQ);
-        await actualizarActivoFijo(pool, activo, limpios, idUsuario);
 
         const despues = await obtener(id);
         await registrarHistorial(id, antes, despues, idUsuario);
@@ -931,13 +809,8 @@ async function restaurar(id, idUsuario) {
         if (actual.Activo) return { ok: false, mensaje: 'El teléfono no está en Eliminados.' };
 
         const pool = await getPool();
-        const numeroOcupado = await activoQueTieneNumero(pool, actual.NoTelefono, actual.IdActivoFijoEQ);
-        if (numeroOcupado) {
-            return {
-                ok: false,
-                mensaje: `No se puede restaurar: el número ${actual.NoTelefono} ya está asignado al teléfono "${numeroOcupado.NombreTelefono}".`
-            };
-        }
+        const duplicado = await validarDuplicados(pool, actual, id);
+        if (duplicado) return { ok: false, mensaje: `No se puede restaurar: ${duplicado}` };
 
         const r = await pool.request()
             .input('Id',        sql.Int, id)
@@ -1091,54 +964,6 @@ const TABLA_STOCK = 'CelularesStockNumeros';
 const TABLA_MOV   = 'CelularesNumerosMovimientos';
 const ESTADOS_STOCK = { DISPONIBLE: 'Disponible', ASIGNADO: 'Asignado', BAJA: 'Baja' };
 
-function numeroAsignadoEnActivoSql(numeroSql) {
-    return `EXISTS (
-        SELECT 1
-        FROM dbo.${TABLA_ACTIVO} activoNumero
-        INNER JOIN dbo.ActivoFijoTipos tipoNumero
-            ON tipoNumero.IdTipo = activoNumero.IdTipo
-        LEFT JOIN dbo.ActivoFijoEstatus estatusNumero
-            ON estatusNumero.IdEstatus = activoNumero.IdEstatus
-        WHERE activoNumero.NoTelefono = ${numeroSql}
-          AND ${catalogosDB.tiposCelularSql('tipoNumero')}
-          AND (estatusNumero.Nombre IS NULL OR estatusNumero.Nombre <> N'BAJA')
-    )`;
-}
-
-function estadoEfectivoStockSql(alias = 's') {
-    return `CASE WHEN ${numeroAsignadoEnActivoSql(`${alias}.NoTelefono`)}
-                THEN N'Asignado' ELSE ${alias}.Estado END`;
-}
-
-async function activoQueTieneNumero(pool, numero, idActivoExcluir = null) {
-    const valor = numeroTelefono(numero);
-    if (!valor) return null;
-    const r = await pool.request()
-        .input('Numero', sql.NVarChar(30), valor)
-        .input('IdActivoExcluir', sql.Int, idActivoExcluir)
-        .query(`
-            SELECT TOP 1 activoNumero.IdActivoFijoEQ,
-                   COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(marcaNumero.Nombre + N' ', N'') +
-                                                    ISNULL(modeloNumero.Nombre, N''))), N''),
-                            NULLIF(LTRIM(RTRIM(activoNumero.NoSerie)), N''), N'SIN NOMBRE') AS NombreTelefono
-            FROM dbo.${TABLA_ACTIVO} activoNumero
-            INNER JOIN dbo.ActivoFijoTipos tipoNumero
-                ON tipoNumero.IdTipo = activoNumero.IdTipo
-            LEFT JOIN dbo.ActivoFijoEstatus estatusNumero
-                ON estatusNumero.IdEstatus = activoNumero.IdEstatus
-            LEFT JOIN dbo.ActivoFijoMarcas marcaNumero
-                ON marcaNumero.IdMarca = activoNumero.IdMarca
-            LEFT JOIN dbo.ActivoFijoModelos modeloNumero
-                ON modeloNumero.IdModelo = activoNumero.IdModelo
-            WHERE activoNumero.NoTelefono = @Numero
-              AND (@IdActivoExcluir IS NULL OR activoNumero.IdActivoFijoEQ <> @IdActivoExcluir)
-              AND ${catalogosDB.tiposCelularSql('tipoNumero')}
-              AND (estatusNumero.Nombre IS NULL OR estatusNumero.Nombre <> N'BAJA')
-            ORDER BY activoNumero.IdActivoFijoEQ
-        `);
-    return r.recordset[0] ?? null;
-}
-
 /* El stock entra en una migración posterior al módulo: si todavía no
    está instalado, el resto del módulo debe seguir funcionando igual. */
 let _stockInstalado = null;
@@ -1165,17 +990,12 @@ async function datosAsignacion(pool, idCelular) {
     const r = await pool.request()
         .input('Id', sql.Int, idCelular)
         .query(`
-            SELECT e.IdCelular, e.IdActivoFijoEQ, af.NoTelefono,
-                   COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(ma.Nombre + N' ', N'') + ISNULL(mo.Nombre, N''))), N''),
-                            NULLIF(LTRIM(RTRIM(af.NoSerie)), N''), N'SIN NOMBRE') AS NombreTelefono,
-                   af.IdUsuarioAsignado, ua.Nombre AS UsuarioAsignado,
-                   af.IdCartera, car.Nombre AS Cartera
+            SELECT e.IdCelular, e.NoTelefono, e.NombreTelefono,
+                   e.IdUsuarioAsignado, ua.Nombre AS UsuarioAsignado,
+                   e.IdCartera, car.Nombre AS Cartera
             FROM dbo.${TABLA} e
-            INNER JOIN dbo.${TABLA_ACTIVO} af ON af.IdActivoFijoEQ = e.IdActivoFijoEQ
-            LEFT JOIN dbo.ActivoFijoMarcas ma ON ma.IdMarca = af.IdMarca
-            LEFT JOIN dbo.ActivoFijoModelos mo ON mo.IdModelo = af.IdModelo
-            LEFT JOIN dbo.ActivoFijoUsuariosAsignados ua ON ua.IdUsuarioAsignado = af.IdUsuarioAsignado
-            LEFT JOIN dbo.ActivoFijoCarteras car ON car.IdCartera = af.IdCartera
+            LEFT JOIN dbo.ActivoFijoUsuariosAsignados ua ON ua.IdUsuarioAsignado = e.IdUsuarioAsignado
+            LEFT JOIN dbo.ActivoFijoCarteras car ON car.IdCartera = e.IdCartera
             WHERE e.IdCelular = @Id
         `);
     return r.recordset[0] ?? null;
@@ -1379,8 +1199,7 @@ async function listarStock(filtros = {}) {
     const estado = texto(filtros.estado) || ESTADOS_STOCK.DISPONIBLE;
     const where = [];
     if (estado !== 'Todos') {
-        where.push(`CASE WHEN asignado.IdActivoFijoEQ IS NOT NULL
-                         THEN N'Asignado' ELSE s.Estado END = @Estado`);
+        where.push('s.Estado = @Estado');
         request.input('Estado', sql.NVarChar(20), estado);
     }
 
@@ -1389,13 +1208,11 @@ async function listarStock(filtros = {}) {
         request.input('IdCompania', sql.Int, filtros.idCompania);
     }
     if (filtros.idCartera) {
-        where.push(`CASE WHEN asignado.IdActivoFijoEQ IS NOT NULL
-                         THEN asignado.IdCartera ELSE e.IdCartera END = @IdCartera`);
+        where.push('e.IdCartera = @IdCartera');
         request.input('IdCartera', sql.Int, filtros.idCartera);
     }
     if (filtros.idUsuarioAsignado) {
-        where.push(`CASE WHEN asignado.IdActivoFijoEQ IS NOT NULL
-                         THEN asignado.IdUsuarioAsignado ELSE e.IdUsuarioAsignado END = @IdUsuarioAsignado`);
+        where.push('e.IdUsuarioAsignado = @IdUsuarioAsignado');
         request.input('IdUsuarioAsignado', sql.Int, filtros.idUsuarioAsignado);
     }
 
@@ -1403,9 +1220,8 @@ async function listarStock(filtros = {}) {
     if (busqueda) {
         where.push(`(
             s.NoTelefono LIKE @Q OR co.Nombre LIKE @Q
-            OR COALESCE(asignado.NombreTelefono, e.NombreTelefono) LIKE @Q
-            OR COALESCE(asignado.UsuarioAsignado, ua.Nombre) LIKE @Q
-            OR COALESCE(asignado.Cartera, car.Nombre) LIKE @Q
+            OR e.NombreTelefono LIKE @Q OR e.IMEI1 LIKE @Q OR e.IMEI2 LIKE @Q
+            OR ua.Nombre LIKE @Q OR car.Nombre LIKE @Q
             OR s.Observaciones LIKE @Q
         )`);
         request.input('Q', sql.NVarChar(160), `%${busqueda}%`);
@@ -1416,22 +1232,14 @@ async function listarStock(filtros = {}) {
                s.NoTelefono,
                s.IdCompaniaCelular,
                co.Nombre AS Compania,
-               CASE WHEN asignado.IdActivoFijoEQ IS NOT NULL
-                    THEN N'Asignado' ELSE s.Estado END AS Estado,
-               CASE WHEN asignado.IdActivoFijoEQ IS NOT NULL
-                    THEN asignado.IdCelular ELSE s.IdCelular END AS IdCelular,
-               CASE WHEN asignado.IdActivoFijoEQ IS NOT NULL
-                    THEN asignado.NombreTelefono ELSE e.NombreTelefono END AS NombreTelefono,
-               CASE WHEN asignado.IdActivoFijoEQ IS NOT NULL
-                    THEN asignado.IMEI1 ELSE e.IMEI1 END AS IMEI1,
-               CASE WHEN asignado.IdActivoFijoEQ IS NOT NULL
-                    THEN asignado.IdUsuarioAsignado ELSE e.IdUsuarioAsignado END AS IdUsuarioAsignado,
-               CASE WHEN asignado.IdActivoFijoEQ IS NOT NULL
-                    THEN asignado.UsuarioAsignado ELSE ua.Nombre END AS UsuarioAsignado,
-               CASE WHEN asignado.IdActivoFijoEQ IS NOT NULL
-                    THEN asignado.IdCartera ELSE e.IdCartera END AS IdCartera,
-               CASE WHEN asignado.IdActivoFijoEQ IS NOT NULL
-                    THEN asignado.Cartera ELSE car.Nombre END AS Cartera,
+               s.Estado,
+               s.IdCelular,
+               e.NombreTelefono,
+               e.IMEI1,
+               e.IdUsuarioAsignado,
+               ua.Nombre AS UsuarioAsignado,
+               e.IdCartera,
+               car.Nombre AS Cartera,
                s.Observaciones,
                /* Texto en hora de México, igual que el resto del módulo. */
                CONVERT(varchar(19), s.FechaAlta,   120) AS FechaAlta,
@@ -1442,39 +1250,6 @@ async function listarStock(filtros = {}) {
         LEFT JOIN dbo.${TABLA}                     e   ON e.IdCelular             = s.IdCelular
         LEFT JOIN dbo.ActivoFijoUsuariosAsignados  ua  ON ua.IdUsuarioAsignado     = e.IdUsuarioAsignado
         LEFT JOIN dbo.ActivoFijoCarteras           car ON car.IdCartera            = e.IdCartera
-        OUTER APPLY (
-            SELECT TOP 1
-                   activoNumero.IdActivoFijoEQ,
-                   moduloNumero.IdCelular,
-                   COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(marcaNumero.Nombre + N' ', N'') +
-                                                    ISNULL(modeloNumero.Nombre, N''))), N''),
-                            NULLIF(LTRIM(RTRIM(activoNumero.NoSerie)), N''), N'SIN NOMBRE') AS NombreTelefono,
-                   activoNumero.IMEI1,
-                   activoNumero.IdUsuarioAsignado,
-                   usuarioNumero.Nombre AS UsuarioAsignado,
-                   activoNumero.IdCartera,
-                   carteraNumero.Nombre AS Cartera
-            FROM dbo.${TABLA_ACTIVO} activoNumero
-            INNER JOIN dbo.ActivoFijoTipos tipoNumero
-                ON tipoNumero.IdTipo = activoNumero.IdTipo
-            LEFT JOIN dbo.ActivoFijoEstatus estatusNumero
-                ON estatusNumero.IdEstatus = activoNumero.IdEstatus
-            LEFT JOIN dbo.CelularesEquipos moduloNumero
-                ON moduloNumero.IdActivoFijoEQ = activoNumero.IdActivoFijoEQ
-               AND moduloNumero.Activo = 1
-            LEFT JOIN dbo.ActivoFijoMarcas marcaNumero
-                ON marcaNumero.IdMarca = activoNumero.IdMarca
-            LEFT JOIN dbo.ActivoFijoModelos modeloNumero
-                ON modeloNumero.IdModelo = activoNumero.IdModelo
-            LEFT JOIN dbo.ActivoFijoUsuariosAsignados usuarioNumero
-                ON usuarioNumero.IdUsuarioAsignado = activoNumero.IdUsuarioAsignado
-            LEFT JOIN dbo.ActivoFijoCarteras carteraNumero
-                ON carteraNumero.IdCartera = activoNumero.IdCartera
-            WHERE activoNumero.NoTelefono = s.NoTelefono
-              AND ${catalogosDB.tiposCelularSql('tipoNumero')}
-              AND (estatusNumero.Nombre IS NULL OR estatusNumero.Nombre <> N'BAJA')
-            ORDER BY activoNumero.IdActivoFijoEQ
-        ) asignado
         ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
         ORDER BY s.NoTelefono
     `);
@@ -1533,15 +1308,6 @@ async function altaNumeros(datos = {}, idUsuario) {
         const agregados = [];
 
         for (const numero of validos) {
-            const activoAsignado = await activoQueTieneNumero(pool, numero);
-            if (activoAsignado) {
-                omitidos.push({
-                    numero,
-                    motivo: `ya está asignado al teléfono "${activoAsignado.NombreTelefono}"`
-                });
-                continue;
-            }
-
             /* ¿Ya vive en un teléfono? (activo o eliminado, da igual: el
                número es físico y no puede estar en dos lados). */
             const enEquipo = await pool.request()
@@ -1737,7 +1503,7 @@ async function cambiarNumero(datos = {}, idUsuario) {
         const nuevoRes = await pool.request()
             .input('Id', sql.Int, idStockNumero)
             .query(`SELECT TOP 1 IdStockNumero, NoTelefono,
-                           ${estadoEfectivoStockSql('s')} AS Estado,
+                           s.Estado,
                            IdCompaniaCelular
                     FROM dbo.${TABLA_STOCK} s WHERE IdStockNumero = @Id`);
         const nuevo = nuevoRes.recordset[0];
@@ -1763,14 +1529,6 @@ async function cambiarNumero(datos = {}, idUsuario) {
             };
         }
 
-        const activoAsignado = await activoQueTieneNumero(pool, nuevo.NoTelefono, antes.IdActivoFijoEQ);
-        if (activoAsignado) {
-            return {
-                ok: false,
-                mensaje: `El número ${nuevo.NoTelefono} ya está asignado al teléfono "${activoAsignado.NombreTelefono}".`
-            };
-        }
-
         const nombreUsuario = await nombreUsuarioSistema(pool, idUsuario);
 
         const tx = new sql.Transaction(pool);
@@ -1790,7 +1548,6 @@ async function cambiarNumero(datos = {}, idUsuario) {
                     FROM dbo.${TABLA_STOCK} stockNuevo
                     WHERE stockNuevo.IdStockNumero = @Id
                       AND stockNuevo.Estado = N'Disponible'
-                      AND NOT ${numeroAsignadoEnActivoSql('stockNuevo.NoTelefono')}
                 `);
             if (asignacionNueva.rowsAffected[0] !== 1) {
                 throw new Error(`El número ${nuevo.NoTelefono} dejó de estar disponible o ya fue asignado a otro teléfono.`);
@@ -1845,20 +1602,11 @@ async function cambiarNumero(datos = {}, idUsuario) {
             /* 3) El teléfono estrena número y conserva el anterior. */
             await new sql.Request(tx)
                 .input('Id',         sql.Int,          idCelular)
-                .input('IdActivo',   sql.Int,          antes.IdActivoFijoEQ)
                 .input('Numero',     sql.NVarChar(30), nuevo.NoTelefono)
                 .input('Anterior',   sql.NVarChar(30), antes.NoTelefono)
                 .input('IdCompania', sql.Int,          nuevo.IdCompaniaCelular ?? antes.IdCompaniaCelular ?? null)
                 .input('IdUsuario',  sql.Int,          idUsuario ?? null)
                 .query(`
-                    UPDATE dbo.${TABLA_ACTIVO}
-                    SET NoTelefono = @Numero,
-                        IdUsuarioModificacion = @IdUsuario,
-                        FechaModificacion = ${AHORA_MEXICO}
-                    WHERE IdActivoFijoEQ = @IdActivo;
-                    IF @@ROWCOUNT = 0
-                        THROW 50000, N'El equipo de Activo Fijo ya no existe.', 1;
-
                     UPDATE dbo.${TABLA}
                     SET NoTelefono = @Numero,
                         NoTelefonoAnterior = @Anterior,
@@ -1984,8 +1732,150 @@ async function movimientosNumero(filtros = {}) {
 async function obtenerParaPDF(id, generadoPor = null) {
     const equipo = await obtener(id);
     if (!equipo) return null;
-    const cambios = await historial(id);
-    return { equipo, cambios, generadoPor };
+    return { equipo, generadoPor };
+}
+
+/* =========================================================
+   RESPONSIVAS FIRMADAS (versiones inmutables)
+   ========================================================= */
+async function listarResponsivas(idCelular) {
+    await requerirEsquema();
+    const pool = await getPool();
+    const r = await pool.request()
+        .input('IdCelular', sql.Int, idCelular)
+        .query(`
+            SELECT IdVersionResponsiva, NumeroVersion, RevisionResponsiva,
+                   IdUsuarioAsignado, IdGestorCelular,
+                   NombreOriginal, TamanoBytes,
+                   CONVERT(varchar(19), FechaCarga, 120) AS FechaCarga,
+                   NombreUsuarioAsignado, NombreGestor, NombreUsuarioCarga,
+                   HashContenido
+            FROM dbo.${TABLA_RESPONSIVAS}
+            WHERE IdCelular = @IdCelular
+            ORDER BY NumeroVersion DESC
+        `);
+    return r.recordset;
+}
+
+async function obtenerResponsivaVersion(idCelular, idVersion) {
+    await requerirEsquema();
+    const pool = await getPool();
+    const r = await pool.request()
+        .input('IdCelular', sql.Int, idCelular)
+        .input('IdVersion', sql.Int, idVersion)
+        .query(`
+            SELECT IdVersionResponsiva, NombreOriginal, Contenido, MimeType
+            FROM dbo.${TABLA_RESPONSIVAS}
+            WHERE IdCelular = @IdCelular AND IdVersionResponsiva = @IdVersion
+        `);
+    return r.recordset[0] ?? null;
+}
+
+async function guardarResponsiva(idCelular, archivo, idUsuario) {
+    await requerirEsquema();
+    const contenido = Buffer.isBuffer(archivo?.contenido)
+        ? archivo.contenido
+        : Buffer.from(archivo?.contenido || []);
+    if (!contenido.length || contenido.length > 15 * 1024 * 1024) {
+        return { ok: false, mensaje: 'La responsiva debe pesar como máximo 15 MB.' };
+    }
+    if (contenido.subarray(0, 5).toString('ascii') !== '%PDF-') {
+        return { ok: false, mensaje: 'El archivo seleccionado no tiene una firma PDF válida.' };
+    }
+    const nombreOriginal = texto(archivo?.nombre)?.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 260);
+    if (!nombreOriginal || !/\.pdf$/i.test(nombreOriginal)) {
+        return { ok: false, mensaje: 'Selecciona un archivo PDF válido.' };
+    }
+
+    const pool = await getPool();
+    const hashContenido = require('crypto').createHash('sha256').update(contenido).digest('hex');
+    const nombreCarga = await nombreUsuarioSistema(pool, idUsuario);
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+        const equipoResult = await new sql.Request(tx)
+            .input('IdCelular', sql.Int, idCelular)
+            .query(`
+                SELECT e.IdUsuarioAsignado, e.IdGestorCelular, e.RevisionResponsiva,
+                       ua.Nombre AS NombreUsuarioAsignado,
+                       ${nombreUsuarioSql('g')} AS NombreGestor
+                FROM dbo.${TABLA} e WITH (UPDLOCK, HOLDLOCK)
+                LEFT JOIN dbo.ActivoFijoUsuariosAsignados ua
+                    ON ua.IdUsuarioAsignado = e.IdUsuarioAsignado
+                LEFT JOIN dbo.Usuarios g ON g.IdUsuario = e.IdGestorCelular
+                WHERE e.IdCelular = @IdCelular AND e.Activo = 1
+            `);
+        const equipo = equipoResult.recordset[0];
+        if (!equipo) {
+            await tx.rollback();
+            return { ok: false, mensaje: 'El teléfono no existe o está dado de baja.' };
+        }
+        if (!equipo.IdUsuarioAsignado) {
+            await tx.rollback();
+            return { ok: false, mensaje: 'No se puede cargar una responsiva para un teléfono Disponible.' };
+        }
+        if (!equipo.IdGestorCelular) {
+            await tx.rollback();
+            return { ok: false, mensaje: 'Asigna primero un gestor de responsiva al teléfono.' };
+        }
+
+        const numeroResult = await new sql.Request(tx)
+            .input('IdCelular', sql.Int, idCelular)
+            .query(`
+                SELECT ISNULL(MAX(NumeroVersion), 0) + 1 AS NumeroVersion
+                FROM dbo.${TABLA_RESPONSIVAS} WITH (UPDLOCK, HOLDLOCK)
+                WHERE IdCelular = @IdCelular
+            `);
+        const numeroVersion = numeroResult.recordset[0].NumeroVersion;
+        await new sql.Request(tx)
+            .input('IdCelular', sql.Int, idCelular)
+            .input('NumeroVersion', sql.Int, numeroVersion)
+            .input('RevisionResponsiva', sql.Int, equipo.RevisionResponsiva)
+            .input('IdUsuarioAsignado', sql.Int, equipo.IdUsuarioAsignado)
+            .input('NombreUsuarioAsignado', sql.NVarChar(150), equipo.NombreUsuarioAsignado)
+            .input('IdGestorCelular', sql.Int, equipo.IdGestorCelular)
+            .input('NombreGestor', sql.NVarChar(150), equipo.NombreGestor)
+            .input('IdUsuarioCarga', sql.Int, idUsuario ?? null)
+            .input('NombreUsuarioCarga', sql.NVarChar(150), nombreCarga)
+            .input('NombreOriginal', sql.NVarChar(260), nombreOriginal)
+            .input('MimeType', sql.NVarChar(100), 'application/pdf')
+            .input('TamanoBytes', sql.BigInt, contenido.length)
+            .input('HashContenido', sql.Char(64), hashContenido)
+            .input('Contenido', sql.VarBinary(sql.MAX), contenido)
+            .query(`
+                INSERT INTO dbo.${TABLA_RESPONSIVAS} (
+                    IdCelular, NumeroVersion, RevisionResponsiva,
+                    IdUsuarioAsignado, NombreUsuarioAsignado,
+                    IdGestorCelular, NombreGestor,
+                    IdUsuarioCarga, NombreUsuarioCarga, NombreOriginal,
+                    MimeType, TamanoBytes, HashContenido, Contenido, FechaCarga
+                ) VALUES (
+                    @IdCelular, @NumeroVersion, @RevisionResponsiva,
+                    @IdUsuarioAsignado, @NombreUsuarioAsignado,
+                    @IdGestorCelular, @NombreGestor,
+                    @IdUsuarioCarga, @NombreUsuarioCarga, @NombreOriginal,
+                    @MimeType, @TamanoBytes, @HashContenido, @Contenido, ${AHORA_MEXICO}
+                )
+            `);
+        await new sql.Request(tx)
+            .input('IdCelular', sql.Int, idCelular)
+            .input('IdUsuario', sql.Int, idUsuario ?? null)
+            .input('Usuario', sql.NVarChar(150), nombreCarga)
+            .input('Valor', sql.NVarChar(400), `Versión ${numeroVersion}: ${nombreOriginal}`)
+            .query(`
+                INSERT INTO dbo.${TABLA_HIST}
+                    (IdCelular, Fecha, IdUsuario, Usuario, Campo, ValorDespues)
+                VALUES (
+                    @IdCelular, ${AHORA_MEXICO}, @IdUsuario, @Usuario,
+                    N'Responsiva firmada', @Valor
+                )
+            `);
+        await tx.commit();
+        return { ok: true, mensaje: `Responsiva firmada guardada como versión ${numeroVersion}.` };
+    } catch (error) {
+        await tx.rollback();
+        throw error;
+    }
 }
 
 /* =========================================================
@@ -1997,17 +1887,8 @@ function configCatalogo(clave) {
     return cfg;
 }
 
-async function listarCatalogo(clave, filtros = {}) {
-    await requerirEsquema();
+async function consultarCatalogo(pool, clave, filtros = {}) {
     const cfg = configCatalogo(clave);
-
-    /* Catálogo compartido con Activo Fijo (marcas): se lee con su capa. */
-    if (cfg.delegado) {
-        const filas = await catalogosDB.listar(cfg.delegado, filtros);
-        return filas.map(f => ({ Id: f[cfg.pk], Nombre: f.Nombre, Activo: f.Activo }));
-    }
-
-    const pool = await getPool();
     const where = filtros.incluirInactivos ? '1=1' : 'Activo = 1';
     const r = await pool.request().query(`
         SELECT ${cfg.pk} AS Id, Nombre, Activo
@@ -2016,6 +1897,11 @@ async function listarCatalogo(clave, filtros = {}) {
         ORDER BY Nombre
     `);
     return r.recordset;
+}
+
+async function listarCatalogo(clave, filtros = {}) {
+    await requerirEsquema();
+    return consultarCatalogo(await getPool(), clave, filtros);
 }
 
 /* Catálogos que NO son del módulo: `usuariosAsignados` y `puestos` son los
@@ -2104,18 +1990,45 @@ async function actualizarCatalogo(clave, id, datos) {
             return { ok: false, mensaje: `Ya existe otro registro con "${nombre}".` };
         }
 
-        const activo = datos?.Activo === undefined ? 1 : (datos.Activo ? 1 : 0);
-        const r = await pool.request()
-            .input('Id',     sql.Int, id)
-            .input('Nombre', sql.NVarChar(150), nombre)
-            .input('Activo', sql.Bit, activo)
-            .query(`
-                UPDATE dbo.${cfg.tabla}
-                SET Nombre = @Nombre, Activo = @Activo
-                WHERE ${cfg.pk} = @Id
-            `);
-        if (r.rowsAffected[0] === 0) {
+        const existente = await pool.request()
+            .input('Id', sql.Int, id)
+            .query(`SELECT Nombre FROM dbo.${cfg.tabla} WHERE ${cfg.pk} = @Id`);
+        if (!existente.recordset.length) {
             return { ok: false, mensaje: 'El registro del catálogo ya no existe.' };
+        }
+        const cambioNombre = existente.recordset[0].Nombre !== nombre;
+        const activo = datos?.Activo === undefined ? 1 : (datos.Activo ? 1 : 0);
+        const tx = new sql.Transaction(pool);
+        await tx.begin();
+        try {
+            await new sql.Request(tx)
+                .input('Id',     sql.Int, id)
+                .input('Nombre', sql.NVarChar(150), nombre)
+                .input('Activo', sql.Bit, activo)
+                .query(`
+                    UPDATE dbo.${cfg.tabla}
+                    SET Nombre = @Nombre, Activo = @Activo
+                    WHERE ${cfg.pk} = @Id
+                `);
+            if (cambioNombre) {
+                const actualizarRevision = cfg.tablaUso
+                    ? `UPDATE e SET RevisionResponsiva = RevisionResponsiva + 1
+                       FROM dbo.${TABLA} e
+                       WHERE EXISTS (
+                           SELECT 1 FROM dbo.${cfg.tablaUso} rel
+                           WHERE rel.IdCelular = e.IdCelular AND rel.${cfg.campoUso} = @Id
+                       )`
+                    : `UPDATE dbo.${TABLA}
+                       SET RevisionResponsiva = RevisionResponsiva + 1
+                       WHERE ${cfg.campoEquipo} = @Id`;
+                await new sql.Request(tx)
+                    .input('Id', sql.Int, id)
+                    .query(actualizarRevision);
+            }
+            await tx.commit();
+        } catch (error) {
+            await tx.rollback();
+            throw error;
         }
         return { ok: true, mensaje: `${cfg.etiqueta} actualizada correctamente.` };
     } catch (err) {
@@ -2128,9 +2041,12 @@ async function eliminarCatalogo(clave, id) {
     const cfg = configCatalogo(clave);
     try {
         const pool = await getPool();
+        const sqlUsos = cfg.tablaUso
+            ? `SELECT COUNT(*) AS Total FROM dbo.${cfg.tablaUso} WHERE ${cfg.campoUso} = @Id`
+            : `SELECT COUNT(*) AS Total FROM dbo.${TABLA} WHERE ${cfg.campoEquipo} = @Id`;
         const usos = await pool.request()
             .input('Id', sql.Int, id)
-            .query(`SELECT COUNT(*) AS Total FROM dbo.${TABLA} WHERE ${cfg.campoEquipo} = @Id`);
+            .query(sqlUsos);
         const r = await pool.request()
             .input('Id', sql.Int, id)
             .query(`UPDATE dbo.${cfg.tabla} SET Activo = 0 WHERE ${cfg.pk} = @Id`);
@@ -2202,24 +2118,37 @@ async function listarUsuarios() {
 
 /* Todo lo que necesita la pantalla en una sola llamada. */
 async function catalogos() {
-    const [marcas, companias, coordinadores, gerentes, carteras, usuariosAsignados, puestos, usuarios] =
+    await requerirEsquema();
+    const pool = await getPool();
+    const consultar = (clave, filtros) => consultarCatalogo(pool, clave, filtros);
+    const [
+        marcas, companias, coordinadores, gerentes, modelos, sistemasOperativos,
+        accesorios, carteras, usuariosAsignados, puestos, usuarios
+    ] =
         await Promise.all([
-            listarCatalogo('marcas'),
-            listarCatalogo('companias'),
-            listarCatalogo('coordinadores'),
-            listarCatalogo('gerentes'),
+            consultar('marcas'),
+            consultar('companias'),
+            consultar('coordinadores'),
+            consultar('gerentes'),
+            consultar('modelos'),
+            consultar('sistemasOperativos'),
+            consultar('accesorios', { incluirInactivos: true }),
             listarCarteras(),
             listarUsuariosAsignados(),
             listarPuestos(),
             listarUsuarios()
         ]);
-    return { marcas, companias, coordinadores, gerentes, carteras, usuariosAsignados, puestos, usuarios };
+    return {
+        marcas, companias, coordinadores, gerentes, modelos, sistemasOperativos,
+        accesorios, carteras, usuariosAsignados, puestos, usuarios
+    };
 }
 
 module.exports = {
-    listar, listarActivosDisponibles, obtener, crear, actualizar,
+    listar, obtener, crear, actualizar,
     eliminar, restaurar, eliminarDefinitivo,
     historial, inventarioNumeros, obtenerParaPDF,
+    listarResponsivas, obtenerResponsivaVersion, guardarResponsiva,
     /* Stock de números (chips) y trazabilidad */
     listarStock, altaNumeros, bajaNumero, cambiarNumero, movimientosNumero,
     ESTADOS_STOCK,

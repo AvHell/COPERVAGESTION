@@ -18,6 +18,9 @@
                                con teléfono/usuario/cartera de origen
                                y destino congelados
      CelularesMarcas         ┐
+     CelularesModelos        │
+     CelularesSistemasOperativos
+     CelularesAccesorios     │ catálogos del módulo
      CelularesCompanias      │ catálogos del módulo
      CelularesCoordinadores  │ (con alta/edición/baja desde
      CelularesGerentes       ┘ la pestaña Catálogos)
@@ -30,6 +33,9 @@
 
    Ejecutar:
      npx electron scripts/_run-sql.js scripts/celulares-modulo.sql
+
+   En instalaciones previas, retirar el vínculo antiguo ejecutando:
+     npx electron scripts/_run-sql.js scripts/celulares-independiente.sql
    ========================================================= */
 SET NOCOUNT ON;
 GO
@@ -89,6 +95,46 @@ BEGIN
 END
 GO
 
+IF OBJECT_ID(N'dbo.CelularesModelos', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.CelularesModelos (
+        IdModeloCelular INT IDENTITY(1,1) NOT NULL
+            CONSTRAINT PK_CelularesModelos PRIMARY KEY,
+        Nombre NVARCHAR(150) NOT NULL,
+        Activo BIT NOT NULL CONSTRAINT DF_CelularesModelos_Activo DEFAULT (1),
+        FechaAlta DATETIME NOT NULL CONSTRAINT DF_CelularesModelos_FechaAlta DEFAULT (GETDATE())
+    );
+    CREATE UNIQUE INDEX UX_CelularesModelos_Nombre ON dbo.CelularesModelos (Nombre);
+END
+GO
+
+IF OBJECT_ID(N'dbo.CelularesSistemasOperativos', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.CelularesSistemasOperativos (
+        IdSistemaOperativoCelular INT IDENTITY(1,1) NOT NULL
+            CONSTRAINT PK_CelularesSistemasOperativos PRIMARY KEY,
+        Nombre NVARCHAR(150) NOT NULL,
+        Activo BIT NOT NULL CONSTRAINT DF_CelularesSistemasOperativos_Activo DEFAULT (1),
+        FechaAlta DATETIME NOT NULL CONSTRAINT DF_CelularesSistemasOperativos_FechaAlta DEFAULT (GETDATE())
+    );
+    CREATE UNIQUE INDEX UX_CelularesSistemasOperativos_Nombre
+        ON dbo.CelularesSistemasOperativos (Nombre);
+END
+GO
+
+IF OBJECT_ID(N'dbo.CelularesAccesorios', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.CelularesAccesorios (
+        IdAccesorioCelular INT IDENTITY(1,1) NOT NULL
+            CONSTRAINT PK_CelularesAccesorios PRIMARY KEY,
+        Nombre NVARCHAR(150) NOT NULL,
+        Activo BIT NOT NULL CONSTRAINT DF_CelularesAccesorios_Activo DEFAULT (1),
+        FechaAlta DATETIME NOT NULL CONSTRAINT DF_CelularesAccesorios_FechaAlta DEFAULT (GETDATE())
+    );
+    CREATE UNIQUE INDEX UX_CelularesAccesorios_Nombre ON dbo.CelularesAccesorios (Nombre);
+END
+GO
+
 /* =========================================================
    2. EQUIPOS (TELÉFONOS)
    ---------------------------------------------------------
@@ -103,6 +149,8 @@ BEGIN
         /* ---------- datos del equipo ---------- */
         NombreTelefono          NVARCHAR(150) NOT NULL,
         IdMarcaCelular          INT NULL,
+        IdModeloCelular         INT NULL,
+        IdSistemaOperativoCelular INT NULL,
         IMEI1                   NVARCHAR(50) NULL,
         IMEI2                   NVARCHAR(50) NULL,
         NoTelefono              NVARCHAR(30) NULL,
@@ -115,12 +163,13 @@ BEGIN
         IdCartera               INT NULL,   -- dbo.ActivoFijoCarteras.IdCartera
         IdCoordinadorCelular    INT NULL,
         IdGerenteCelular        INT NULL,
+        IdGestorCelular         INT NULL,
+        RevisionResponsiva      INT NOT NULL CONSTRAINT DF_CelularesEquipos_RevisionResponsiva DEFAULT (1),
 
         /* ---------- inventario de números ---------- */
         NoTelefonoAnterior      NVARCHAR(30) NULL,
         IdUsuarioAsigno         INT NULL,   -- dbo.Usuarios.IdUsuario
         FechaAsignacion         DATE NULL,
-        RespaldoWA              BIT NOT NULL CONSTRAINT DF_CelularesEquipos_RespaldoWA DEFAULT (0),
         LineaNueva              BIT NOT NULL CONSTRAINT DF_CelularesEquipos_LineaNueva DEFAULT (0),
         Observaciones           NVARCHAR(1000) NULL,
 
@@ -136,12 +185,19 @@ BEGIN
 
         CONSTRAINT FK_CelularesEquipos_Marcas
             FOREIGN KEY (IdMarcaCelular) REFERENCES dbo.CelularesMarcas (IdMarcaCelular),
+        CONSTRAINT FK_CelularesEquipos_Modelos
+            FOREIGN KEY (IdModeloCelular) REFERENCES dbo.CelularesModelos (IdModeloCelular),
+        CONSTRAINT FK_CelularesEquipos_SistemasOperativos
+            FOREIGN KEY (IdSistemaOperativoCelular)
+            REFERENCES dbo.CelularesSistemasOperativos (IdSistemaOperativoCelular),
         CONSTRAINT FK_CelularesEquipos_Companias
             FOREIGN KEY (IdCompaniaCelular) REFERENCES dbo.CelularesCompanias (IdCompaniaCelular),
         CONSTRAINT FK_CelularesEquipos_Coordinadores
             FOREIGN KEY (IdCoordinadorCelular) REFERENCES dbo.CelularesCoordinadores (IdCoordinadorCelular),
         CONSTRAINT FK_CelularesEquipos_Gerentes
-            FOREIGN KEY (IdGerenteCelular) REFERENCES dbo.CelularesGerentes (IdGerenteCelular)
+            FOREIGN KEY (IdGerenteCelular) REFERENCES dbo.CelularesGerentes (IdGerenteCelular),
+        CONSTRAINT FK_CelularesEquipos_Gestor
+            FOREIGN KEY (IdGestorCelular) REFERENCES dbo.Usuarios (IdUsuario)
     );
 
     /* El IMEI es físico: no puede repetirse en dos teléfonos. */
@@ -198,6 +254,96 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes
                  AND object_id = OBJECT_ID(N'dbo.CelularesEquipos'))
 BEGIN
     CREATE INDEX IX_CelularesEquipos_Puesto ON dbo.CelularesEquipos (IdPuesto);
+END
+GO
+
+/* =========================================================
+   2c. ESPECIFICACIONES Y CONTROL DE VIGENCIA
+   ========================================================= */
+IF COL_LENGTH(N'dbo.CelularesEquipos', N'IdModeloCelular') IS NULL
+    ALTER TABLE dbo.CelularesEquipos ADD IdModeloCelular INT NULL;
+GO
+IF COL_LENGTH(N'dbo.CelularesEquipos', N'IdSistemaOperativoCelular') IS NULL
+    ALTER TABLE dbo.CelularesEquipos ADD IdSistemaOperativoCelular INT NULL;
+GO
+IF COL_LENGTH(N'dbo.CelularesEquipos', N'IdGestorCelular') IS NULL
+    ALTER TABLE dbo.CelularesEquipos ADD IdGestorCelular INT NULL;
+GO
+IF COL_LENGTH(N'dbo.CelularesEquipos', N'RevisionResponsiva') IS NULL
+    ALTER TABLE dbo.CelularesEquipos
+        ADD RevisionResponsiva INT NOT NULL
+            CONSTRAINT DF_CelularesEquipos_RevisionResponsiva DEFAULT (1);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys
+               WHERE name = N'FK_CelularesEquipos_Modelos')
+    ALTER TABLE dbo.CelularesEquipos WITH CHECK
+        ADD CONSTRAINT FK_CelularesEquipos_Modelos
+        FOREIGN KEY (IdModeloCelular) REFERENCES dbo.CelularesModelos (IdModeloCelular);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys
+               WHERE name = N'FK_CelularesEquipos_SistemasOperativos')
+    ALTER TABLE dbo.CelularesEquipos WITH CHECK
+        ADD CONSTRAINT FK_CelularesEquipos_SistemasOperativos
+        FOREIGN KEY (IdSistemaOperativoCelular)
+        REFERENCES dbo.CelularesSistemasOperativos (IdSistemaOperativoCelular);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys
+               WHERE name = N'FK_CelularesEquipos_Gestor')
+    ALTER TABLE dbo.CelularesEquipos WITH CHECK
+        ADD CONSTRAINT FK_CelularesEquipos_Gestor
+        FOREIGN KEY (IdGestorCelular) REFERENCES dbo.Usuarios (IdUsuario);
+GO
+
+IF OBJECT_ID(N'dbo.CelularesEquiposAccesorios', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.CelularesEquiposAccesorios (
+        IdCelular INT NOT NULL,
+        IdAccesorioCelular INT NOT NULL,
+        CONSTRAINT PK_CelularesEquiposAccesorios
+            PRIMARY KEY (IdCelular, IdAccesorioCelular),
+        CONSTRAINT FK_CelularesEquiposAccesorios_Equipo
+            FOREIGN KEY (IdCelular) REFERENCES dbo.CelularesEquipos (IdCelular)
+            ON DELETE CASCADE,
+        CONSTRAINT FK_CelularesEquiposAccesorios_Accesorio
+            FOREIGN KEY (IdAccesorioCelular)
+            REFERENCES dbo.CelularesAccesorios (IdAccesorioCelular)
+    );
+    CREATE INDEX IX_CelularesEquiposAccesorios_Accesorio
+        ON dbo.CelularesEquiposAccesorios (IdAccesorioCelular);
+END
+GO
+
+IF OBJECT_ID(N'dbo.CelularesResponsivaVersiones', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.CelularesResponsivaVersiones (
+        IdVersionResponsiva INT IDENTITY(1,1) NOT NULL
+            CONSTRAINT PK_CelularesResponsivaVersiones PRIMARY KEY,
+        IdCelular INT NOT NULL,
+        NumeroVersion INT NOT NULL,
+        RevisionResponsiva INT NOT NULL,
+        IdUsuarioAsignado INT NOT NULL,
+        NombreUsuarioAsignado NVARCHAR(150) NULL,
+        IdGestorCelular INT NOT NULL,
+        NombreGestor NVARCHAR(150) NULL,
+        IdUsuarioCarga INT NULL,
+        NombreUsuarioCarga NVARCHAR(150) NULL,
+        NombreOriginal NVARCHAR(260) NOT NULL,
+        MimeType NVARCHAR(100) NOT NULL,
+        TamanoBytes BIGINT NOT NULL,
+        HashContenido CHAR(64) NOT NULL,
+        Contenido VARBINARY(MAX) NOT NULL,
+        FechaCarga DATETIME NOT NULL
+            CONSTRAINT DF_CelularesResponsivaVersiones_FechaCarga DEFAULT (GETDATE()),
+        CONSTRAINT FK_CelularesResponsivaVersiones_Equipo
+            FOREIGN KEY (IdCelular) REFERENCES dbo.CelularesEquipos (IdCelular)
+            ON DELETE CASCADE,
+        CONSTRAINT UQ_CelularesResponsivaVersiones_Numero
+            UNIQUE (IdCelular, NumeroVersion)
+    );
+    CREATE INDEX IX_CelularesResponsivaVersiones_Vigencia
+        ON dbo.CelularesResponsivaVersiones
+            (IdCelular, IdUsuarioAsignado, RevisionResponsiva, NumeroVersion DESC);
 END
 GO
 
@@ -372,129 +518,6 @@ END
 GO
 
 /* =========================================================
-   3d. VÍNCULO CON EL INVENTARIO DE ACTIVO FIJO
-   ---------------------------------------------------------
-   El equipo YA NO se captura en este módulo: los teléfonos son
-   activos del inventario general (dbo.ActivoFijoEquipos con un
-   tipo de celular), y CelularesEquipos pasa a ser la FICHA 1:1
-   del módulo con lo que Activo Fijo no guarda (compañía del
-   chip, puesto del responsable, coordinador, gerente, respaldo
-   de WhatsApp, línea nueva, fecha de asignación).
-
-   Fuente de verdad:
-     dbo.ActivoFijoEquipos → marca, modelo, NoSerie, IMEI1/2,
-                             NoTelefono, cartera, usuario
-                             asignado, estatus (BAJA)
-     dbo.CelularesStockNumeros → el número vigente y su estado
-     dbo.CelularesEquipos  → la ficha del módulo (IdActivoFijoEQ)
-
-   La ficha guarda una copia del número (NoTelefono) sólo como
-   respaldo histórico; todas las lecturas salen del activo y del
-   stock, que se escriben en la misma transacción.
-   ========================================================= */
-IF COL_LENGTH(N'dbo.CelularesEquipos', N'IdActivoFijoEQ') IS NULL
-BEGIN
-    ALTER TABLE dbo.CelularesEquipos ADD IdActivoFijoEQ INT NULL;
-END
-GO
-
-/* Empareja las fichas que ya existían con su activo, por número de
-   teléfono o IMEI. Sólo toma activos de tipo celular y sin otra ficha
-   (el índice único de abajo lo exige). */
-IF COL_LENGTH(N'dbo.CelularesEquipos', N'IdActivoFijoEQ') IS NOT NULL
-   AND OBJECT_ID(N'dbo.ActivoFijoTipos', N'U') IS NOT NULL
-BEGIN
-    ;WITH candidatos AS (
-        SELECT e.IdCelular,
-               af.IdActivoFijoEQ,
-               ROW_NUMBER() OVER (
-                   PARTITION BY e.IdCelular
-                   ORDER BY CASE WHEN ISNULL(af.NoTelefono, N'') = ISNULL(e.NoTelefono, N'') THEN 0 ELSE 1 END,
-                            af.IdActivoFijoEQ
-               ) AS rn
-        FROM dbo.CelularesEquipos e
-        INNER JOIN dbo.ActivoFijoEquipos af
-            ON (ISNULL(af.NoTelefono, N'') <> N'' AND af.NoTelefono = e.NoTelefono)
-            OR (ISNULL(af.IMEI1, N'')     <> N'' AND af.IMEI1     = e.IMEI1)
-            OR (ISNULL(af.IMEI2, N'')     <> N'' AND af.IMEI2     = e.IMEI1)
-        INNER JOIN dbo.ActivoFijoTipos t ON t.IdTipo = af.IdTipo
-        WHERE e.IdActivoFijoEQ IS NULL
-          AND (ISNULL(t.RequiereIMEI, 0) = 1 OR ISNULL(t.RequiereTelefono, 0) = 1
-               OR t.Nombre LIKE '%celular%' OR t.Nombre LIKE '%smartphone%'
-               OR t.Nombre LIKE '%telefono%' OR t.Nombre LIKE '%teléfono%')
-          AND NOT EXISTS (
-                SELECT 1 FROM dbo.CelularesEquipos x
-                WHERE x.IdActivoFijoEQ = af.IdActivoFijoEQ
-          )
-    )
-    UPDATE e
-    SET e.IdActivoFijoEQ = c.IdActivoFijoEQ
-    FROM dbo.CelularesEquipos e
-    INNER JOIN candidatos c ON c.IdCelular = e.IdCelular AND c.rn = 1;
-END
-GO
-
-/* Un activo de Activo Fijo sólo puede tener UNA ficha en el módulo. */
-IF NOT EXISTS (SELECT 1 FROM sys.indexes
-               WHERE name = N'UX_CelularesEquipos_ActivoFijo'
-                 AND object_id = OBJECT_ID(N'dbo.CelularesEquipos'))
-BEGIN
-    CREATE UNIQUE INDEX UX_CelularesEquipos_ActivoFijo
-        ON dbo.CelularesEquipos (IdActivoFijoEQ)
-        WHERE IdActivoFijoEQ IS NOT NULL;
-END
-GO
-
-/* Números que viven en Activo Fijo y todavía no están en el stock:
-   entran como "Asignado" si ya existe la ficha virtual del teléfono,
-   o como "Disponible" si el activo aún no se administra aquí. */
-IF OBJECT_ID(N'dbo.CelularesStockNumeros', N'U') IS NOT NULL
-BEGIN
-    ;WITH base AS (
-        SELECT af.IdActivoFijoEQ,
-               af.NoTelefono,
-               (SELECT TOP 1 e2.IdCelular
-                FROM dbo.CelularesEquipos e2
-                WHERE e2.IdActivoFijoEQ = af.IdActivoFijoEQ AND e2.Activo = 1) AS IdCelular,
-               ROW_NUMBER() OVER (PARTITION BY af.NoTelefono ORDER BY af.IdActivoFijoEQ) AS rn
-        FROM dbo.ActivoFijoEquipos af
-        INNER JOIN dbo.ActivoFijoTipos t ON t.IdTipo = af.IdTipo
-        LEFT JOIN dbo.ActivoFijoEstatus st ON st.IdEstatus = af.IdEstatus
-        WHERE ISNULL(af.NoTelefono, N'') <> N''
-          AND ISNULL(st.Nombre, N'') <> N'BAJA'
-          AND (ISNULL(t.RequiereIMEI, 0) = 1 OR ISNULL(t.RequiereTelefono, 0) = 1
-               OR t.Nombre LIKE '%celular%' OR t.Nombre LIKE '%smartphone%'
-               OR t.Nombre LIKE '%telefono%' OR t.Nombre LIKE '%teléfono%')
-    )
-    INSERT INTO dbo.CelularesStockNumeros
-        (NoTelefono, IdCompaniaCelular, Estado, IdCelular, Observaciones, FechaAlta)
-    SELECT b.NoTelefono, NULL,
-           CASE WHEN b.IdCelular IS NULL THEN N'Disponible' ELSE N'Asignado' END,
-           b.IdCelular,
-           N'Importado del inventario de Activo Fijo', GETDATE()
-    FROM base b
-    WHERE b.rn = 1
-      AND NOT EXISTS (
-            SELECT 1 FROM dbo.CelularesStockNumeros s WHERE s.NoTelefono = b.NoTelefono
-      );
-END
-GO
-
-/* Un número no puede quedar "Asignado" a una ficha que no está
-   vinculada a un activo: regresa al stock disponible (idempotente). */
-IF OBJECT_ID(N'dbo.CelularesStockNumeros', N'U') IS NOT NULL
-BEGIN
-    UPDATE s
-    SET s.Estado = N'Disponible', s.IdCelular = NULL,
-        s.FechaModificacion = GETDATE()
-    FROM dbo.CelularesStockNumeros s
-    LEFT JOIN dbo.CelularesEquipos e ON e.IdCelular = s.IdCelular
-    WHERE s.Estado = N'Asignado'
-      AND (s.IdCelular IS NULL OR e.IdActivoFijoEQ IS NULL);
-END
-GO
-
-/* =========================================================
    4. SEEDS DE CATÁLOGOS
    ========================================================= */
 INSERT INTO dbo.CelularesMarcas (Nombre)
@@ -533,6 +556,7 @@ BEGIN
         ('cel:restaurar'),
         ('cel:historial'),
         ('cel:pdf'),
+        ('cel:responsiva:gestionar'),
         ('cel:inventario:ver'),
         ('cel:inventario:exportar'),
         ('cel:stock:ver'),
@@ -556,13 +580,15 @@ GO
    6. REPORTE DE VERIFICACIÓN
    ========================================================= */
 SELECT 'CelularesEquipos'      AS Objeto, COUNT(*) AS Filas FROM dbo.CelularesEquipos
-UNION ALL SELECT 'CelularesEquipos vinculados a Activo Fijo',
-                COUNT(*) FROM dbo.CelularesEquipos WHERE IdActivoFijoEQ IS NOT NULL
 UNION ALL SELECT 'CelularesHistorial',    COUNT(*) FROM dbo.CelularesHistorial
 UNION ALL SELECT 'CelularesMarcas',       COUNT(*) FROM dbo.CelularesMarcas
 UNION ALL SELECT 'CelularesCompanias',    COUNT(*) FROM dbo.CelularesCompanias
 UNION ALL SELECT 'CelularesCoordinadores',COUNT(*) FROM dbo.CelularesCoordinadores
 UNION ALL SELECT 'CelularesGerentes',     COUNT(*) FROM dbo.CelularesGerentes
+UNION ALL SELECT 'CelularesModelos',       COUNT(*) FROM dbo.CelularesModelos
+UNION ALL SELECT 'CelularesSistemasOperativos', COUNT(*) FROM dbo.CelularesSistemasOperativos
+UNION ALL SELECT 'CelularesAccesorios',    COUNT(*) FROM dbo.CelularesAccesorios
+UNION ALL SELECT 'CelularesResponsivaVersiones', COUNT(*) FROM dbo.CelularesResponsivaVersiones
 UNION ALL SELECT 'CelularesStockNumeros', COUNT(*) FROM dbo.CelularesStockNumeros
 UNION ALL SELECT 'CelularesNumerosMovimientos', COUNT(*) FROM dbo.CelularesNumerosMovimientos;
 GO

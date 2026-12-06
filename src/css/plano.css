@@ -34,7 +34,7 @@
 body.plano-body {
     padding: 0;
     margin: 0;
-    font-family: 'Segoe UI', 'Inter', system-ui, sans-serif;
+    font-family: 'Poppins', 'Segoe UI', sans-serif;
     background: #f1f5f9;
     color: #1e293b;
     height: 100vh;
@@ -391,7 +391,7 @@ body.plano-body {
 }
 
 .celda-ip {
-    font-family: 'Consolas', 'Monaco', monospace;
+    font-family: 'Poppins', 'Segoe UI', sans-serif;
     font-weight: 600;
     font-size: clamp(0.42rem, 1.3cqi + 0.28rem, 0.72rem);
     color: #334155;
@@ -595,7 +595,7 @@ body.plano-body {
 }
 
 .tooltip-plano .tooltip-row .valor.mono {
-    font-family: 'Consolas', 'Monaco', monospace;
+    font-family: 'Poppins', 'Segoe UI', sans-serif;
     font-size: 0.76rem;
     letter-spacing: -0.01em;
     color: var(--plano-texto-secundario);

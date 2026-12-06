@@ -29,7 +29,7 @@ body {
     min-height: 100vh;
     background: var(--fondo);
     color: var(--texto);
-    font: 15px/1.5 "Segoe UI", Inter, system-ui, sans-serif;
+    font: 15px/1.5 Poppins, "Segoe UI", sans-serif;
 }
 
 button, input, select, textarea { font: inherit; }
@@ -297,7 +297,7 @@ td { max-width: 260px; overflow-wrap: anywhere; }
     border-radius: 7px;
     background: #2e3228;
     color: #fff7e8;
-    font-family: 'Manrope', 'Segoe UI', sans-serif;
+    font-family: 'Poppins', 'Segoe UI', sans-serif;
     font-size: .78rem;
     font-weight: 600;
     line-height: 1.2;

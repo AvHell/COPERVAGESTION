@@ -30,7 +30,7 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 body {
-    font-family: 'Segoe UI', 'Inter', system-ui, sans-serif;
+    font-family: 'Poppins', 'Segoe UI', sans-serif;
     background: #f1f5f9;
     color: #1e293b;
     font-size: 11px;
@@ -205,7 +205,7 @@ body {
 }
 
 .celda-ip {
-    font-family: 'Consolas', 'Monaco', monospace;
+    font-family: 'Poppins', 'Segoe UI', sans-serif;
     font-weight: 600;
     color: #334155;
     white-space: nowrap;
@@ -265,7 +265,7 @@ body {
 .tabla-equipos .bold     { font-weight: 700; color: #64748b; }
 .tabla-equipos .bold-host{ font-weight: 600; color: #1e293b; }
 .tabla-equipos .mono {
-    font-family: 'Consolas', 'Monaco', monospace;
+    font-family: 'Poppins', 'Segoe UI', sans-serif;
     font-size: 0.66rem;
     color: #475569;
 }
@@ -527,7 +527,7 @@ body {
     border-radius: 3px;
     background: #f4f0e6;
     color: #575347;
-    font-family: 'Segoe UI', 'Inter', system-ui, sans-serif;
+    font-family: 'Poppins', 'Segoe UI', sans-serif;
     font-size: 0.62rem;
     font-weight: 700;
     letter-spacing: 0.02em;

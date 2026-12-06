@@ -419,7 +419,7 @@ const RUTAS_MODULOS = {
     activofijo_importar: { basePath: HTML_AF, archivo: 'importar.html', permiso: 'activofijo_importar', titulo: 'Importar Masivo - Activo Fijo' },
     /* Los teléfonos celulares viven en su propio módulo: el inventario
        general ya no permite darlos de alta. */
-    activofijo_celulares: { basePath: HTML_AF, archivo: 'celulares.html', permiso: 'celulares', titulo: 'Celulares - Activo Fijo' }
+    activofijo_celulares: { basePath: HTML_AF, archivo: 'celulares.html', permiso: 'celulares', titulo: 'Celulares' }
 };
 
 async function navegarModuloEnVentana(win, modulo) {
@@ -1069,16 +1069,6 @@ ipcMain.handle('cel-listar',     async (_e, filtros) => {
     }
 });
 
-ipcMain.handle('cel-activos-disponibles', async (_e, filtros) => {
-    const err = requerirSesion('cel:crear');
-    if (err) return err;
-    try {
-        return await celularesDB.listarActivosDisponibles(filtros || {});
-    } catch (error) {
-        return { ok: false, mensaje: error.message };
-    }
-});
-
 ipcMain.handle('cel-exportar-excel', async (_e, filtros = {}) => {
     const err = requerirPermiso(['cel:listado:ver', 'celulares'], 'cel:listado:ver');
     if (err) return err;
@@ -1090,11 +1080,11 @@ ipcMain.handle('cel-exportar-excel', async (_e, filtros = {}) => {
 
         const columnas = [
             { header: 'ID celular', key: 'IdCelular', width: 12 },
-            { header: 'ID activo fijo', key: 'IdActivoFijoEQ', width: 14 },
-            { header: 'Teléfono / modelo', key: 'NombreTelefono', width: 28 },
+            { header: 'Teléfono', key: 'NombreTelefono', width: 28 },
             { header: 'Marca', key: 'Marca', width: 18 },
-            { header: 'Modelo', key: 'Modelo', width: 20 },
-            { header: 'Número de serie', key: 'NoSerie', width: 20 },
+            { header: 'Modelo', key: 'Modelo', width: 22 },
+            { header: 'Sistema operativo', key: 'SistemaOperativo', width: 22 },
+            { header: 'Accesorios', key: 'Accesorios', width: 30 },
             { header: 'IMEI 1', key: 'IMEI1', width: 20 },
             { header: 'IMEI 2', key: 'IMEI2', width: 20 },
             { header: 'Número telefónico', key: 'NoTelefono', width: 18 },
@@ -1108,10 +1098,13 @@ ipcMain.handle('cel-exportar-excel', async (_e, filtros = {}) => {
             { header: 'Número anterior', key: 'NoTelefonoAnterior', width: 18 },
             { header: 'Asignado por', key: 'Asigno', width: 24 },
             { header: 'Fecha de asignación', key: 'FechaAsignacion', width: 20 },
-            { header: 'Respaldo WhatsApp', key: 'RespaldoWA', width: 19 },
             { header: 'Línea nueva', key: 'LineaNueva', width: 14 },
+            { header: 'Estado de asignación', key: 'EstadoAsignacion', width: 20 },
+            { header: 'Gestor responsiva', key: 'GestorResponsiva', width: 24 },
+            { header: 'Estado de responsiva', key: 'EstadoResponsiva', width: 22 },
+            { header: 'Versión firmada', key: 'VersionResponsiva', width: 16 },
+            { header: 'Fecha de firma', key: 'FechaResponsiva', width: 20 },
             { header: 'Observaciones', key: 'Observaciones', width: 40 },
-            { header: 'Estatus del activo', key: 'EstatusActivo', width: 20 },
             { header: 'Estado en celulares', key: 'EstadoModulo', width: 20 },
             { header: 'Fecha de alta', key: 'FechaAlta', width: 20 },
             { header: 'Última modificación', key: 'FechaModificacion', width: 22 },
@@ -1156,7 +1149,7 @@ ipcMain.handle('cel-exportar-excel', async (_e, filtros = {}) => {
 
         filas.forEach(fila => {
             const valores = columnas.map(columna => {
-                if (columna.key === 'RespaldoWA' || columna.key === 'LineaNueva') {
+                if (columna.key === 'LineaNueva') {
                     return fila[columna.key] ? 'Sí' : 'No';
                 }
                 if (columna.key === 'EstadoModulo') return fila.Activo ? 'Activo' : 'Eliminado';
@@ -1387,6 +1380,111 @@ ipcMain.handle('cel-guardar-pdf', async (_e, idCelular) => {
     } catch (error) {
         console.error('Error guardando PDF de celular:', error);
         return { ok: false, mensaje: 'Error al guardar el PDF: ' + error.message };
+    }
+});
+
+/* ---------- Versiones de responsivas firmadas de celulares ---------- */
+ipcMain.handle('cel-responsivas-listar', async (_e, idCelular) => {
+    const err = requerirSesion('cel:pdf');
+    if (err) return err;
+    try {
+        return await celularesDB.listarResponsivas(idCelular);
+    } catch (error) {
+        console.error('Error consultando responsivas firmadas de celular:', error);
+        return { ok: false, mensaje: 'No se pudieron consultar las responsivas: ' + error.message };
+    }
+});
+
+ipcMain.handle('cel-responsiva-subir', async (event, idCelular) => {
+    const err = requerirSesion('cel:responsiva:gestionar');
+    if (err) return err;
+    try {
+        const ventana = BrowserWindow.fromWebContents(event.sender);
+        const seleccion = await dialog.showOpenDialog(ventana, {
+            title: 'Seleccionar responsiva firmada',
+            properties: ['openFile'],
+            filters: [{ name: 'Documento PDF', extensions: ['pdf'] }]
+        });
+        if (seleccion.canceled || !seleccion.filePaths[0]) {
+            return { ok: false, cancelado: true, mensaje: 'Selección cancelada.' };
+        }
+
+        const ruta = seleccion.filePaths[0];
+        const stat = fs.statSync(ruta);
+        const limite = 15 * 1024 * 1024;
+        if (!stat.isFile() || stat.size === 0 || stat.size > limite) {
+            return { ok: false, mensaje: 'El PDF debe existir y pesar como máximo 15 MB.' };
+        }
+        const contenido = fs.readFileSync(ruta);
+        if (contenido.subarray(0, 5).toString('ascii') !== '%PDF-') {
+            return { ok: false, mensaje: 'El archivo seleccionado no es un PDF válido.' };
+        }
+        const documento = await PDFDocument.load(contenido);
+        if (documento.getPageCount() !== 1) {
+            return { ok: false, mensaje: 'La responsiva firmada debe contener exactamente una página.' };
+        }
+
+        return await celularesDB.guardarResponsiva(idCelular, {
+            nombre: path.basename(ruta),
+            contenido
+        }, usuarioActual?.IdUsuario);
+    } catch (error) {
+        console.error('Error guardando responsiva firmada de celular:', error);
+        return { ok: false, mensaje: 'No se pudo guardar la responsiva: ' + error.message };
+    }
+});
+
+async function entregarVersionResponsivaFirmada(idCelular, idVersion, abrir) {
+    const documento = await celularesDB.obtenerResponsivaVersion(idCelular, idVersion);
+    if (!documento) return { ok: false, mensaje: 'No se encontró esa versión de la responsiva.' };
+    const contenido = Buffer.isBuffer(documento.Contenido)
+        ? documento.Contenido
+        : Buffer.from(documento.Contenido || []);
+    if (contenido.subarray(0, 5).toString('ascii') !== '%PDF-') {
+        return { ok: false, mensaje: 'La versión almacenada no contiene un PDF válido.' };
+    }
+
+    if (abrir) {
+        const rutaTemporal = path.join(os.tmpdir(),
+            `cel-responsiva-${Number(idCelular)}-${Number(idVersion)}-${Date.now()}.pdf`);
+        fs.writeFileSync(rutaTemporal, contenido);
+        app.once('will-quit', () => { try { fs.unlinkSync(rutaTemporal); } catch (_) {} });
+        const errorAbrir = await shell.openPath(rutaTemporal);
+        if (errorAbrir) return { ok: false, mensaje: 'No se pudo abrir el PDF: ' + errorAbrir };
+        return { ok: true, mensaje: 'Responsiva abierta en el visor del sistema.' };
+    }
+
+    const nombre = limpiarNombreArchivo(documento.NombreOriginal);
+    const rutaSugerida = /\.pdf$/i.test(nombre) ? nombre : `${nombre}.pdf`;
+    const { canceled, filePath } = await dialog.showSaveDialog({
+        title: 'Guardar responsiva firmada',
+        defaultPath: rutaSugerida,
+        filters: [{ name: 'Documento PDF', extensions: ['pdf'] }]
+    });
+    if (canceled || !filePath) return { ok: false, cancelado: true, mensaje: 'Guardado cancelado.' };
+    fs.writeFileSync(filePath, contenido);
+    return { ok: true, mensaje: 'Responsiva descargada correctamente.', ruta: filePath };
+}
+
+ipcMain.handle('cel-responsiva-abrir', async (_e, idCelular, idVersion) => {
+    const err = requerirSesion('cel:pdf');
+    if (err) return err;
+    try {
+        return await entregarVersionResponsivaFirmada(idCelular, idVersion, true);
+    } catch (error) {
+        console.error('Error abriendo responsiva firmada de celular:', error);
+        return { ok: false, mensaje: 'No se pudo abrir la responsiva: ' + error.message };
+    }
+});
+
+ipcMain.handle('cel-responsiva-guardar', async (_e, idCelular, idVersion) => {
+    const err = requerirSesion('cel:pdf');
+    if (err) return err;
+    try {
+        return await entregarVersionResponsivaFirmada(idCelular, idVersion, false);
+    } catch (error) {
+        console.error('Error descargando responsiva firmada de celular:', error);
+        return { ok: false, mensaje: 'No se pudo descargar la responsiva: ' + error.message };
     }
 });
 

@@ -44,8 +44,8 @@
     --radius-lg: 18px;
     --radius-xl: 22px;
 
-    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-    --font-display: 'Manrope', 'Inter', system-ui, sans-serif;
+    --font-sans: 'Poppins', 'Segoe UI', sans-serif;
+    --font-display: 'Poppins', 'Segoe UI', sans-serif;
 
     --container: 1440px;
 }
@@ -310,7 +310,7 @@ body {
     border-radius: 8px;
     font-weight: 600;
     font-size: 0.82rem;
-    font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
+    font-family: 'Poppins', sans-serif;
     white-space: nowrap;
 }
 .badge-usuario svg { width: 14px; height: 14px; flex-shrink: 0; }
@@ -862,7 +862,7 @@ body {
     font-weight: 500;
 }
 .permisos-label code {
-    font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
+    font-family: 'Poppins', sans-serif;
     font-size: 0.7rem;
     color: var(--gray-500);
     background: transparent;

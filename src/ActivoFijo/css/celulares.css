@@ -186,106 +186,34 @@
 }
 
 /* ============================================================
-   INVENTARIO DE NÚMEROS — tarjetas agrupadas por cartera
-   Cada cartera es una tarjeta; dentro, una fila por teléfono con
-   sólo nombre + línea. El detalle completo vive en el modal.
+   TABLAS DE ANCHO COMPLETO
    ============================================================ */
-.cel-carteras {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    align-items: start;
-    gap: 14px;
-}
-
-.cel-cartera-card {
-    background: #fff;
-    border: 1px solid var(--gray-200);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-sm);
-    overflow: hidden;
-}
-
-/* Encabezado de la tarjeta: nombre de la cartera + número de líneas */
-.cel-cartera-titulo {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin: 0;
-    padding: 13px 16px;
-    background: var(--tierra-crema);
-    border-bottom: 1px solid var(--gray-200);
-    color: var(--gray-700);
-    font: 700 0.78rem var(--font-display);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-}
-
-.cel-cartera-titulo > span:first-child {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.cel-cartera-cuenta {
-    flex: 0 0 auto;
-    min-width: 22px;
-    padding: 2px 8px;
-    border: 1px solid var(--gray-200);
-    border-radius: 999px;
-    background: #fff;
-    color: var(--gray-500);
-    font-size: 0.7rem;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-}
-
-.cel-cartera-lista {
-    display: flex;
-    flex-direction: column;
-    max-height: 340px;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-}
-
-/* Reset de <button>: la fila entera es clicable para abrir el detalle. */
-.cel-tarjeta-fila {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+.tabs-main {
     width: 100%;
-    padding: 11px 16px;
-    border: 0;
-    border-top: 1px solid var(--gray-100);
-    background: transparent;
-    color: var(--gray-700);
-    font: 500 0.84rem var(--font-sans);
-    text-align: left;
-    cursor: pointer;
-    transition: background 0.15s ease;
+    max-width: none;
 }
 
-.cel-cartera-lista > .cel-tarjeta-fila:first-child { border-top: 0; }
-
-.cel-tarjeta-fila:hover { background: var(--tierra-crema); }
-.cel-tarjeta-fila:focus-visible {
-    outline: 2px solid var(--tierra-oro);
-    outline-offset: -2px;
+.cel-tabla-scroll {
+    width: 100%;
 }
 
-.cel-tarjeta-nombre {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 600;
+.cel-tabla-stock {
+    min-width: 1180px;
+}
+
+.cel-tabla-inventario {
+    min-width: 1040px;
+}
+
+.cel-numero-tabla {
     color: var(--gray-800);
+    font: 700 0.82rem var(--font-display);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 .cel-telefono-chip {
-    flex: 0 0 auto;
+    display: inline-flex;
     padding: 2px 9px;
     border: 1px solid var(--gray-200);
     border-radius: 999px;
@@ -324,17 +252,8 @@
     overflow-wrap: anywhere;
 }
 
-.cel-tarjeta-linea {
-    display: flex;
-    flex: 0 0 auto;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 4px;
-}
-
 /* ============================================================
    STOCK DE NÚMEROS — líneas disponibles, asignadas y dadas de baja.
-   Cada número tiene una tarjeta con estado, compañía y equipo relacionado.
    ============================================================ */
 .cel-stock {
     margin-bottom: 18px;
@@ -343,6 +262,29 @@
     background: #fff;
     box-shadow: var(--shadow-sm);
     overflow: hidden;
+}
+
+.cel-cartera-titulo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0;
+    color: var(--gray-700);
+    font: 700 0.78rem var(--font-display);
+}
+
+.cel-cartera-cuenta {
+    flex: 0 0 auto;
+    min-width: 22px;
+    padding: 2px 8px;
+    border: 1px solid var(--gray-200);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--gray-500);
+    font-size: 0.7rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
 }
 
 .cel-stock-cabecera {
@@ -375,44 +317,6 @@
 
 .cel-stock-filtros .filtro-group select {
     min-width: 130px;
-}
-
-.cel-stock-lista {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 10px;
-    padding: 12px;
-}
-
-.cel-stock-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    min-width: 0;
-    padding: 12px;
-    border: 1px solid var(--gray-200);
-    border-radius: 12px;
-    background: #fff;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
-}
-
-.cel-stock-item:hover {
-    transform: translateY(-1px);
-    border-color: rgba(110, 123, 91, 0.4);
-    box-shadow: var(--shadow-sm);
-}
-
-.cel-stock-datos {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 5px;
-    min-width: 0;
-}
-
-.cel-stock-datos > .cel-telefono-chip {
-    align-self: flex-start;
 }
 
 .cel-stock-estado {
@@ -709,7 +613,7 @@
     color: var(--gray-400, #A8ADA2);
 }
 
-/* ---------- Chips Sí / No (Respaldo WA · Línea nueva) ---------- */
+/* ---------- Chips Sí / No (línea nueva) ---------- */
 .cel-chip {
     display: inline-flex;
     align-items: center;
@@ -717,7 +621,7 @@
     padding: 2px 9px;
     border: 1px solid transparent;
     border-radius: 999px;
-    font: 600 0.71rem var(--font-display, 'Manrope', sans-serif);
+    font: 600 0.71rem var(--font-display, 'Poppins', sans-serif);
     letter-spacing: 0.02em;
     white-space: nowrap;
 }
@@ -761,7 +665,7 @@
     align-items: center;
     gap: 7px;
     color: var(--gray-700, #4A4F44);
-    font: 500 0.82rem var(--font-sans, 'Inter', sans-serif);
+    font: 500 0.82rem var(--font-sans, 'Poppins', sans-serif);
     cursor: pointer;
     user-select: none;
 }
@@ -789,9 +693,8 @@
 }
 
 #cat-paneles {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 14px;
+    display: block;
+    width: 100%;
 }
 
 #cat-tabs {
@@ -804,6 +707,7 @@
 }
 
 #cat-paneles .crud-catalogo {
+    width: 100%;
     padding: 18px;
     border-color: rgba(110, 123, 91, 0.22);
     border-radius: var(--radius-lg);
@@ -836,17 +740,31 @@
 }
 
 #cat-paneles .crud-catalogo-lista {
-    max-height: 340px;
+    max-height: min(58vh, 620px);
     padding: 2px 4px 2px 0;
+    overflow: auto;
 }
 
-#cat-paneles .crud-catalogo-fila {
-    min-height: 44px;
-    padding: 6px 2px;
+#cat-paneles .cel-tabla-catalogos {
+    width: 100%;
+    min-width: 520px;
 }
 
-#cat-paneles .crud-catalogo-fila:hover {
-    background: var(--tierra-crema);
+#cel-accesorios {
+    min-height: 92px;
+}
+
+#cat-paneles .crud-catalogo-acciones {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 170px;
+}
+
+#cat-paneles .crud-catalogo-acciones .btn-ghost {
+    min-height: 34px;
+    padding: 6px 12px;
+    font-size: 0.76rem;
 }
 
 #cat-paneles .crud-catalogo-vacio {
@@ -862,10 +780,6 @@
 }
 
 @media (max-width: 900px) {
-    #cat-paneles {
-        grid-template-columns: 1fr;
-    }
-
     .cel-resumen {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -912,18 +826,12 @@
         min-width: 0;
     }
 
-    /* Una sola columna de tarjetas y sin scroll interno: en móvil el
-       scroll de la página ya es suficiente. */
-    .cel-carteras {
-        grid-template-columns: 1fr;
+    .cel-tabla-stock,
+    .cel-tabla-inventario,
+    #cat-paneles .cel-tabla-catalogos {
+        min-width: 0;
     }
 
-    .cel-cartera-lista {
-        max-height: none;
-    }
-
-    /* El stock pasa a una sola columna: con 240px mínimos los chips y las
-       acciones se encimaban en tabletas verticales. */
     .cel-vista-banner {
         align-items: flex-start;
         flex-direction: column;
@@ -931,10 +839,6 @@
 
     .cel-vista-metricas {
         justify-content: flex-start;
-    }
-
-    .cel-stock-lista {
-        grid-template-columns: 1fr;
     }
 
     /* Cabecera y filtros se apilan: si no, el botón «Agregar números»
@@ -1000,5 +904,90 @@
 
     .swal2-popup.cel-stock-modal .swal2-html-container {
         padding: 0 18px 14px !important;
+    }
+}
+
+/* Estados derivados de asignación y firma */
+.cel-badge,
+.cel-catalogo-estado {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: fit-content;
+    max-width: 100%;
+    padding: 4px 9px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font: 700 0.68rem var(--font-display);
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.cel-badge--disponible,
+.cel-badge--firma-firmada,
+.cel-catalogo-estado {
+    border-color: rgba(82, 116, 73, 0.24);
+    background: #eef5eb;
+    color: #42633b;
+}
+
+.cel-badge--asignado {
+    border-color: rgba(110, 123, 91, 0.3);
+    background: rgba(110, 123, 91, 0.12);
+    color: #4c5738;
+}
+
+.cel-badge--firma-pendiente {
+    border-color: rgba(187, 133, 52, 0.3);
+    background: #fff5df;
+    color: #8a5c14;
+}
+
+.cel-badge--firma-no-requerida,
+.cel-catalogo-estado--inactivo {
+    border-color: var(--gray-200);
+    background: var(--gray-100);
+    color: var(--gray-600);
+}
+
+.cel-catalogo-ayuda {
+    margin: 0 0 12px;
+    color: var(--gray-500);
+    font-size: 0.76rem;
+    line-height: 1.5;
+}
+
+.cel-responsivas-versiones {
+    max-width: min(1100px, 78vw);
+    max-height: 60vh;
+    overflow: auto;
+    text-align: left;
+}
+
+.cel-responsivas-versiones .data-table {
+    min-width: 780px;
+}
+
+.cel-responsivas-versiones .btn-primary {
+    margin-top: 14px;
+}
+
+.cel-responsivas-vacio {
+    padding: 18px;
+    color: var(--gray-500);
+    text-align: center;
+}
+
+.cel-modal-versiones {
+    width: min(1160px, 94vw) !important;
+}
+
+@media (max-width: 720px) {
+    .cel-responsivas-versiones {
+        max-width: 84vw;
+    }
+
+    .cel-responsivas-versiones .data-table {
+        min-width: 760px;
     }
 }

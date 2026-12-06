@@ -1,0 +1,158 @@
+@font-face {
+    font-family: 'Poppins';
+    font-style: normal;
+    font-weight: 300;
+    font-display: swap;
+    src: url('../fonts/poppins-light.ttf') format('truetype');
+}
+
+@font-face {
+    font-family: 'Poppins';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('../fonts/poppins-regular.ttf') format('truetype');
+}
+
+@font-face {
+    font-family: 'Poppins';
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url('../fonts/poppins-medium.ttf') format('truetype');
+}
+
+@font-face {
+    font-family: 'Poppins';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('../fonts/poppins-semibold.ttf') format('truetype');
+}
+
+@font-face {
+    font-family: 'Poppins';
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('../fonts/poppins-bold.ttf') format('truetype');
+}
+
+@font-face {
+    font-family: 'Poppins';
+    font-style: normal;
+    font-weight: 800;
+    font-display: swap;
+    src: url('../fonts/poppins-extrabold.ttf') format('truetype');
+}
+
+:root {
+    --app-font-sans: 'Poppins', 'Segoe UI', sans-serif;
+    --app-font-display: 'Poppins', 'Segoe UI', sans-serif;
+    --font-sans: var(--app-font-sans);
+    --font-display: var(--app-font-display);
+    --font-mono: var(--app-font-sans);
+    font-family: var(--app-font-sans);
+    font-synthesis: none;
+}
+
+html,
+body,
+body * {
+    font-family: var(--app-font-sans) !important;
+}
+
+body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+}
+
+:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea,
+[role="button"] {
+    font-family: var(--app-font-sans) !important;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.swal2-popup,
+.swal2-popup *,
+.swal2-container,
+.app-toast-error {
+    font-family: var(--app-font-sans) !important;
+}
+
+.swal2-popup {
+    border-radius: 18px !important;
+}
+
+.swal2-popup.swal2-toast {
+    border-radius: 14px !important;
+}
+
+.app-loading-overlay {
+    position: fixed;
+    z-index: 3000;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(15, 23, 42, .42);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    cursor: progress;
+}
+
+.app-loading-card {
+    display: flex;
+    width: min(360px, 100%);
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 26px 30px;
+    border: 1px solid var(--gray-200, var(--ip-borde, var(--borde, #e2e8f0)));
+    border-radius: 18px;
+    background: var(--panel, var(--ip-superficie, #fff));
+    box-shadow: 0 20px 60px rgba(15, 23, 42, .2);
+    text-align: center;
+    cursor: default;
+}
+
+.app-loading-spinner {
+    width: 42px;
+    height: 42px;
+    border: 3px solid var(--gray-200, var(--ip-borde, var(--borde, #e2e8f0)));
+    border-top-color: var(--tierra-oliva, var(--ip-oliva, var(--oliva, #64748b)));
+    border-radius: 50%;
+    animation: app-loading-spin .75s linear infinite;
+}
+
+.app-loading-text {
+    margin: 0;
+    color: var(--gray-700, var(--ip-texto-secundario, var(--texto, #475569)));
+    font-size: .9rem;
+    font-weight: 500;
+    line-height: 1.55;
+}
+
+@keyframes app-loading-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}

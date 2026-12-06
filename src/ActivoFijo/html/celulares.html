@@ -4,11 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#2E3228">
-    <title>Activo Fijo · Celulares</title>
-
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <title>Celulares</title>
 
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
@@ -17,6 +13,7 @@
     <link rel="stylesheet" href="../css/celulares.css">
     <link rel="stylesheet" href="../../css/paginador.css">
     <link rel="stylesheet" href="../css/alertas.css">
+    <link rel="stylesheet" href="../../css/ui-foundation.css">
 </head>
 <body>
 
@@ -168,13 +165,13 @@
                     <thead>
                         <tr>
                             <th>Teléfono</th>
-                            <th>Estado</th>
+                            <th>Estado de asignación</th>
+                            <th>Especificaciones</th>
                             <th>IMEI</th>
                             <th>Línea</th>
                             <th>Usuario asignado</th>
-                            <th>Puesto</th>
-                            <th>Cartera</th>
-                            <th>Coordinador / Gerente</th>
+                            <th>Responsiva</th>
+                            <th>Gestor</th>
                             <th style="width:200px; text-align:right;">Acciones</th>
                         </tr>
                     </thead>
@@ -230,12 +227,28 @@
                         </button>
                     </div>
                 </div>
-                <div id="stock-lista" class="cel-stock-lista"></div>
+                <div class="cel-tabla-scroll">
+                    <table class="data-table cel-tabla-stock">
+                        <thead>
+                            <tr>
+                                <th>Número</th>
+                                <th>Compañía</th>
+                                <th>Estado</th>
+                                <th>Teléfono asignado</th>
+                                <th>IMEI</th>
+                                <th>Usuario</th>
+                                <th>Cartera</th>
+                                <th>Observaciones</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="stock-lista"></tbody>
+                    </table>
+                </div>
                 <p id="stock-vacio" class="cel-stock-vacio oculto">No hay números en el stock con ese filtro.</p>
             </div>
 
-            <!-- Tarjetas agrupadas por cartera: la tarjeta sólo muestra el
-                 nombre del teléfono y al dar clic abre el detalle completo. -->
+            <!-- Tabla completa de líneas asignadas, con detalle por fila. -->
             <div class="cel-subvista-titulo">
                 <div>
                     <h3>Líneas asignadas por cartera</h3>
@@ -243,7 +256,23 @@
                 </div>
                 <span class="cel-subvista-etiqueta">Asignado</span>
             </div>
-            <div id="inventario-carteras" class="cel-carteras"></div>
+            <div class="cel-tabla-scroll">
+                <table class="data-table cel-tabla-inventario">
+                    <thead>
+                        <tr>
+                            <th>Número</th>
+                            <th>Teléfono</th>
+                            <th>IMEI</th>
+                            <th>Compañía</th>
+                            <th>Usuario asignado</th>
+                            <th>Cartera</th>
+                            <th>Estado</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="inventario-carteras"></tbody>
+                </table>
+            </div>
             <div id="paginacion-inventario"></div>
         </section>
 
@@ -323,20 +352,12 @@
                             <line x1="12" y1="8" x2="12" y2="8.01"/>
                         </svg>
                         <span>¿Falta una opción? Usa <b>+ Nuevo</b> junto a marca, compañía,
-                        coordinador, gerente, usuario asignado o puesto y se agrega al instante
+                        modelo, sistema operativo, accesorios, coordinador, gerente, usuario asignado o puesto y se agrega al instante
                         <b>sin salir de esta captura</b>. La cartera se toma del sistema
                         general.</span>
                     </p>
 
                     <div class="seccion-titulo campo-full">Datos del equipo</div>
-
-                    <div class="campo-full" id="cel-activo-wrap">
-                        <label for="cel-activo">Equipo de Activo Fijo <span class="req">*</span></label>
-                        <select id="cel-activo" required>
-                            <option value="">— Cargando equipos disponibles —</option>
-                        </select>
-                        <small class="campo-ayuda">Elige un equipo celular vigente que todavía no esté administrado aquí. Los datos de identificación y asignación se toman del inventario de Activo Fijo.</small>
-                    </div>
 
                     <div class="campo-item">
                         <label for="cel-nombre">Nombre del teléfono <span class="req">*</span></label>
@@ -353,6 +374,43 @@
                             </button>
                         </div>
                         <select id="cel-marca"><option value="">— Seleccionar marca —</option></select>
+                    </div>
+
+                    <div class="campo-item">
+                        <div class="campo-etiqueta">
+                            <label for="cel-modelo">Modelo</label>
+                            <button type="button" class="btn-cat-inline" data-cat="modelos"
+                                    title="Agregar un modelo nuevo sin salir de esta captura">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                <span>Nuevo</span>
+                            </button>
+                        </div>
+                        <select id="cel-modelo"><option value="">— Seleccionar modelo —</option></select>
+                    </div>
+
+                    <div class="campo-item">
+                        <div class="campo-etiqueta">
+                            <label for="cel-sistema-operativo">Sistema operativo</label>
+                            <button type="button" class="btn-cat-inline" data-cat="sistemasOperativos"
+                                    title="Agregar un sistema operativo sin salir de esta captura">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                <span>Nuevo</span>
+                            </button>
+                        </div>
+                        <select id="cel-sistema-operativo"><option value="">— Seleccionar sistema —</option></select>
+                    </div>
+
+                    <div class="campo-full">
+                        <div class="campo-etiqueta">
+                            <label for="cel-accesorios">Accesorios incluidos</label>
+                            <button type="button" class="btn-cat-inline" data-cat="accesorios"
+                                    title="Agregar un accesorio sin salir de esta captura">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                <span>Nuevo</span>
+                            </button>
+                        </div>
+                        <select id="cel-accesorios" multiple size="3" aria-describedby="ayuda-accesorios"></select>
+                        <small class="campo-ayuda" id="ayuda-accesorios">Puedes elegir varios; usa Ctrl (Windows) o Cmd (Mac) para seleccionar más de uno.</small>
                     </div>
 
                     <div class="campo-item">
@@ -401,7 +459,7 @@
                         <input type="search" id="buscar-cel-usuario" class="buscador-select"
                                placeholder="Filtrar por nombre…" autocomplete="off">
                         <select id="cel-usuario"><option value="">— Seleccionar usuario —</option></select>
-                        <small class="campo-ayuda">Se alimenta del catálogo <b>Usuarios asignados</b> (el mismo que usa Activo Fijo).</small>
+                        <small class="campo-ayuda">Usa el catálogo organizacional compartido de usuarios asignados.</small>
                     </div>
 
                     <div class="campo-item">
@@ -416,7 +474,7 @@
                         <select id="cel-puesto" required>
                             <option value="">— Seleccionar puesto —</option>
                         </select>
-                        <small class="campo-ayuda">Del catálogo <b>Puestos</b> de Activo Fijo (agente, supervisor, etc.).</small>
+                        <small class="campo-ayuda">Usa el catálogo organizacional compartido de puestos (agente, supervisor, etc.).</small>
                     </div>
 
                     <div class="campo-item">
@@ -453,6 +511,14 @@
                         <select id="cel-gerente"><option value="">— Seleccionar gerente —</option></select>
                     </div>
 
+                    <div class="campo-full" id="cel-gestor-wrap">
+                        <label for="cel-gestor">Gestor de la responsiva <span class="req">*</span></label>
+                        <select id="cel-gestor">
+                            <option value="">— Seleccionar gestor del sistema —</option>
+                        </select>
+                        <small class="campo-ayuda">Persona del sistema que dará seguimiento a la asignación y a la firma.</small>
+                    </div>
+
                     <div class="seccion-titulo campo-full">Inventario de la línea</div>
 
                     <div class="campo-item">
@@ -475,16 +541,12 @@
                     </div>
 
                     <div class="campo-item">
-                        <div class="cel-switches">
-                            <label class="cel-switch">
-                                <input type="checkbox" id="cel-respaldo-wa">
-                                <span>Respaldo WA</span>
-                            </label>
-                            <label class="cel-switch">
-                                <input type="checkbox" id="cel-linea-nueva">
-                                <span>Línea nueva</span>
-                            </label>
-                        </div>
+                        <label for="cel-linea-nueva">¿La línea es nueva? <span class="req">*</span></label>
+                        <select id="cel-linea-nueva" required>
+                            <option value="">— Selecciona una opción —</option>
+                            <option value="1">Sí, es una línea nueva</option>
+                            <option value="0">No, ya estaba asignada</option>
+                        </select>
                     </div>
 
                     <div class="campo-full">

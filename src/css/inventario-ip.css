@@ -26,13 +26,10 @@
     --ip-carbon: #2e3228;
     --ip-crema: #fff7e8;
 
-    /* Tipografía compartida con la página Detalle del activo
-       (src/ActivoFijo/css/detalle.css): Inter para el texto, Manrope
-       para los títulos. Las dos se cargan desde Google Fonts en
-       src/html/inventario-ip.html. */
-    --ip-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-    --ip-font-display: 'Manrope', 'Inter', system-ui, sans-serif;
-    --ip-font-mono: 'SF Mono', 'Menlo', 'Consolas', 'Segoe UI Mono', monospace;
+    /* La familia y sus pesos se sirven localmente desde ui-foundation.css. */
+    --ip-font-sans: 'Poppins', 'Segoe UI', sans-serif;
+    --ip-font-display: 'Poppins', 'Segoe UI', sans-serif;
+    --ip-font-mono: 'Poppins', 'Segoe UI', sans-serif;
 
     --ip-radius: 12px;
     --ip-sombra: 0 5px 22px #2427190a;
@@ -48,8 +45,7 @@
 
 body { margin: 0; font-family: var(--ip-font-sans); }
 
-/* Títulos con la fuente de despliegue (Manrope), igual que en la página
-   Detalle del activo. Los subtítulos y las tablas siguen en Inter. */
+/* Tipografía compartida con el resto de la aplicación. */
 h1, h2, h3, h4, .eyebrow { font-family: var(--ip-font-display); }
 
 /* =========================================================

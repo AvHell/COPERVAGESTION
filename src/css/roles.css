@@ -38,7 +38,7 @@ html, body { height: 100%; }
     --ro-sombra-media:    0 6px 18px rgba(15, 23, 42, 0.08);
     --ro-sombra-fuerte:   0 20px 60px rgba(15, 23, 42, 0.25);
 
-    --ro-fuente: 'Poppins', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --ro-fuente: 'Poppins', 'Segoe UI', sans-serif;
 }
 
 /* =========================================================

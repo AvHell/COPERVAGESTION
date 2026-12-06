@@ -134,7 +134,7 @@ const CSS_PDF = `
         margin: 0;
         padding: 0;
         background: #fff;
-        font-family: 'Segoe UI', 'Inter', system-ui, sans-serif;
+        font-family: 'Poppins', 'Segoe UI', sans-serif;
         color: #1e293b;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
@@ -337,7 +337,7 @@ const CSS_PDF = `
         border-radius: 3px;
         background: #f4f0e6;
         color: #575347;
-        font-family: 'Segoe UI', 'Inter', system-ui, sans-serif;
+        font-family: 'Poppins', 'Segoe UI', sans-serif;
         font-size: 0.62rem;
         font-weight: 700;
         letter-spacing: 0.02em;

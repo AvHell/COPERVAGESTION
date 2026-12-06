@@ -46,11 +46,11 @@
     --radius-lg: 18px;
     --radius-xl: 22px;
 
-    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-    --font-display: 'Manrope', 'Inter', system-ui, sans-serif;
+    --font-sans: 'Poppins', 'Segoe UI', sans-serif;
+    --font-display: 'Poppins', 'Segoe UI', sans-serif;
     /* Datos dictados por el collector (hostname, IP, MAC, series): misma
        pila que detalle.css para que la ficha y la tabla se lean igual. */
-    --font-mono: 'SF Mono', Consolas, 'Liberation Mono', monospace;
+    --font-mono: 'Poppins', 'Segoe UI', sans-serif;
 
     --container: 1440px;
 }

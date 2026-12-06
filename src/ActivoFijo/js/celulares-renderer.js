@@ -19,11 +19,10 @@
     let equipos          = [];
     let inventario       = [];
     let eliminados       = [];
-    let activosDisponibles = [];
     /* usuariosAsignados: catálogo ActivoFijoUsuariosAsignados (responsable
        del teléfono). usuarios: Usuarios del sistema (sólo lectura; sirve
        para saber quién hace el movimiento). */
-    let catalogos        = { marcas: [], companias: [], coordinadores: [], gerentes: [], carteras: [], usuariosAsignados: [], puestos: [], usuarios: [] };
+    let catalogos        = { marcas: [], modelos: [], sistemasOperativos: [], accesorios: [], companias: [], coordinadores: [], gerentes: [], carteras: [], usuariosAsignados: [], puestos: [], usuarios: [] };
     let vistaActual      = 'celulares';
     let filtroBusqueda   = '';
     let filtroCartera    = '';
@@ -109,9 +108,10 @@
 
     /* Campos del formulario */
     const inpNombre         = $('cel-nombre');
-    const selActivo         = $('cel-activo');
-    const wrapActivo        = $('cel-activo-wrap');
     const selMarca          = $('cel-marca');
+    const selModelo         = $('cel-modelo');
+    const selSistemaOperativo = $('cel-sistema-operativo');
+    const selAccesorios     = $('cel-accesorios');
     const inpImei1          = $('cel-imei1');
     const inpImei2          = $('cel-imei2');
     const inpTelefono       = $('cel-telefono');
@@ -124,12 +124,12 @@
     const selCartera        = $('cel-cartera');
     const selCoordinador    = $('cel-coordinador');
     const selGerente        = $('cel-gerente');
+    const selGestor         = $('cel-gestor');
     const inpTelAnterior    = $('cel-telefono-anterior');
     /* "Quién asignó" ya no se elige: es el usuario del sistema que hace el
        movimiento, así que el campo es de sólo lectura. */
     const inpAsigno         = $('cel-asigno');
     const inpFechaAsig      = $('cel-fecha-asignacion');
-    const inpRespaldoWA     = $('cel-respaldo-wa');
     const inpLineaNueva     = $('cel-linea-nueva');
     const inpObservaciones  = $('cel-observaciones');
 
@@ -139,9 +139,7 @@
         ? window.Paginador.crear($('paginacion-celulares'), { alCambiar: () => pintarTabla() })
         : { recortar: lista => lista, reiniciar() {}, mostrar() {} };
 
-    /* El inventario de números se pinta en tarjetas por cartera y lleva
-       su propio paginador: pagina las tarjetas, no las líneas, para que
-       una cartera grande no quede partida en dos páginas. */
+    /* El inventario de números lleva una tabla y paginación por línea. */
     const paginadorInv = window.Paginador && $('paginacion-inventario')
         ? window.Paginador.crear($('paginacion-inventario'), { alCambiar: () => renderInventario() })
         : { recortar: lista => lista, reiniciar() {}, mostrar() {} };
@@ -161,7 +159,7 @@
         },
         catalogos: {
             titulo: 'Catálogos',
-            descripcion: 'Marcas, compañías, coordinadores y gerentes del módulo'
+            descripcion: 'Marcas, modelos, sistemas operativos, accesorios y catálogos de gestión'
         }
     };
 
@@ -433,6 +431,9 @@
        ========================================================= */
     const OPCIONES_CATALOGO = [
         { clave: 'marcas',        titulo: 'Marcas',        etiqueta: 'Marca',        articulo: 'una', tabla: 'CelularesMarcas',        pk: 'IdMarcaCelular' },
+        { clave: 'modelos',       titulo: 'Modelos',       etiqueta: 'Modelo',       articulo: 'un',  tabla: 'CelularesModelos',       pk: 'IdModeloCelular' },
+        { clave: 'sistemasOperativos', titulo: 'Sistemas operativos', etiqueta: 'Sistema operativo', articulo: 'un', tabla: 'CelularesSistemasOperativos', pk: 'IdSistemaOperativoCelular' },
+        { clave: 'accesorios',    titulo: 'Accesorios',    etiqueta: 'Accesorio',    articulo: 'un',  tabla: 'CelularesAccesorios',    pk: 'IdAccesorioCelular' },
         { clave: 'companias',     titulo: 'Compañías',     etiqueta: 'Compañía',     articulo: 'una', tabla: 'CelularesCompanias',     pk: 'IdCompaniaCelular' },
         { clave: 'coordinadores', titulo: 'Coordinadores', etiqueta: 'Coordinador',  articulo: 'un',  tabla: 'CelularesCoordinadores', pk: 'IdCoordinadorCelular' },
         { clave: 'gerentes',      titulo: 'Gerentes',      etiqueta: 'Gerente',      articulo: 'un',  tabla: 'CelularesGerentes',      pk: 'IdGerenteCelular' }
@@ -469,8 +470,19 @@
         select.value = valor;
     }
 
+    function llenarSelectMultiple(select, lista, valoresActuales = []) {
+        if (!select) return;
+        const seleccionados = new Set((valoresActuales || []).map(String));
+        select.innerHTML = (lista || []).map(x =>
+            `<option value="${escaparHTML(x.Id)}"${seleccionados.has(String(x.Id)) ? ' selected' : ''}>${escaparHTML(x.Nombre)}${x.Activo === false || x.Activo === 0 ? ' (inactivo)' : ''}</option>`
+        ).join('');
+    }
+
     function pintarSelectsFormulario(seleccion = {}) {
         llenarSelect(selMarca,       opcionesDeCatalogo('marcas'),        '— Seleccionar marca —',        seleccion.marca);
+        llenarSelect(selModelo,      opcionesDeCatalogo('modelos'),       '— Seleccionar modelo —',       seleccion.modelo);
+        llenarSelect(selSistemaOperativo, opcionesDeCatalogo('sistemasOperativos'), '— Seleccionar sistema —', seleccion.sistemaOperativo);
+        llenarSelectMultiple(selAccesorios, opcionesDeCatalogo('accesorios'), seleccion.accesorios);
         llenarSelect(selCompania,    opcionesDeCatalogo('companias'),     '— Seleccionar compañía —',     seleccion.compania);
         llenarSelect(selCoordinador, opcionesDeCatalogo('coordinadores'), '— Seleccionar coordinador —',  seleccion.coordinador);
         llenarSelect(selGerente,     opcionesDeCatalogo('gerentes'),      '— Seleccionar gerente —',      seleccion.gerente);
@@ -479,9 +491,20 @@
            es un dato de auditoría, no una elección. */
         llenarSelect(selUsuario,     catalogos.usuariosAsignados || [],   '— Seleccionar usuario —',      seleccion.usuario);
         llenarSelect(selPuesto,      catalogos.puestos || [],             '— Seleccionar puesto —',       seleccion.puesto);
+        llenarSelect(selGestor,      catalogos.usuarios || [],            '— Seleccionar gestor del sistema —', seleccion.gestor);
         pintarAsigno(seleccion.asigno);
         filtrarOpciones(selUsuario, inpBuscarUsuario?.value);
+        actualizarRequerimientoGestor();
     }
+
+    function actualizarRequerimientoGestor() {
+        const asignado = Boolean(selUsuario?.value);
+        const wrap = $('cel-gestor-wrap');
+        wrap?.classList.toggle('oculto', !asignado);
+        if (selGestor) selGestor.required = asignado;
+    }
+
+    selUsuario?.addEventListener('change', actualizarRequerimientoGestor);
 
     async function cargarCatalogos() {
         try {
@@ -491,6 +514,9 @@
             }
             catalogos = {
                 marcas: res.marcas || [],
+                modelos: res.modelos || [],
+                sistemasOperativos: res.sistemasOperativos || [],
+                accesorios: res.accesorios || [],
                 companias: res.companias || [],
                 coordinadores: res.coordinadores || [],
                 gerentes: res.gerentes || [],
@@ -503,12 +529,16 @@
             poblarFiltroStockCompanias();
             pintarSelectsFormulario({
                 marca: selMarca.value,
+                modelo: selModelo.value,
+                sistemaOperativo: selSistemaOperativo.value,
+                accesorios: [...selAccesorios.selectedOptions].map(option => option.value),
                 compania: selCompania.value,
                 coordinador: selCoordinador.value,
                 gerente: selGerente.value,
                 cartera: selCartera.value,
                 usuario: selUsuario.value,
                 puesto: selPuesto?.value,
+                gestor: selGestor?.value,
                 asigno: inpAsigno?.value
             });
             return true;
@@ -563,45 +593,6 @@
         $('resumen-linea').textContent = String(conLinea);
         $('resumen-sin-linea').textContent = String(total - conLinea);
         $('resumen-sin-responsable').textContent = String(sinResponsable);
-    }
-
-    async function cargarActivosDisponibles() {
-        const res = await window.api.celulares.activosDisponibles();
-        if (!esLista(res)) {
-            throw new Error(mensajeDeError(res, 'No se pudieron consultar los equipos disponibles de Activo Fijo.'));
-        }
-        activosDisponibles = res;
-        if (!selActivo) return;
-
-        selActivo.innerHTML = '<option value="">— Seleccionar equipo de Activo Fijo —</option>' +
-            activosDisponibles.map(activo => {
-                const nombre = [activo.Marca, activo.Modelo].filter(Boolean).join(' ') || activo.NoSerie || 'Equipo sin nombre';
-                const referencia = activo.NoSerie || activo.IMEI1 || `Activo #${activo.IdActivoFijoEQ}`;
-                const linea = activo.NoTelefono || 'Sin línea';
-                const restaurar = activo.EnEliminados ? ' · restaurar del módulo' : '';
-                return `<option value="${escaparHTML(activo.IdActivoFijoEQ)}">${escaparHTML(nombre)} · ${escaparHTML(referencia)} · ${escaparHTML(linea)}${restaurar}</option>`;
-            }).join('');
-        selActivo.value = '';
-    }
-
-    function bloquearDatosActivo(bloquear) {
-        [inpNombre, selMarca, inpImei1, inpImei2]
-            .forEach(campo => { if (campo) campo.disabled = true; });
-        if (inpTelefono) inpTelefono.disabled = bloquear;
-        if (selActivo) selActivo.required = bloquear;
-        if (wrapActivo) wrapActivo.classList.toggle('oculto', !bloquear);
-    }
-
-    function seleccionarActivo() {
-        const activo = activosDisponibles.find(a => String(a.IdActivoFijoEQ) === selActivo.value);
-        if (!activo) return;
-        inpNombre.value = [activo.Marca, activo.Modelo].filter(Boolean).join(' ') || activo.NoSerie || 'SIN NOMBRE';
-        selMarca.value = activo.IdMarca ? String(activo.IdMarca) : '';
-        inpImei1.value = activo.IMEI1 ?? '';
-        inpImei2.value = activo.IMEI2 ?? '';
-        inpTelefono.value = activo.NoTelefono ?? '';
-        selUsuario.value = activo.IdUsuarioAsignado ? String(activo.IdUsuarioAsignado) : '';
-        selCartera.value = activo.IdCartera ? String(activo.IdCartera) : '';
     }
 
     async function cargarInventario() {
@@ -665,8 +656,9 @@
 
         const lista = filtraLocal(equipos, [
             'NombreTelefono', 'IMEI1', 'IMEI2', 'NoTelefono',
-            'UsuarioAsignado', 'Puesto', 'CorreoAsignado', 'Marca', 'Compania',
-            'Cartera', 'Coordinador', 'Gerente'
+            'UsuarioAsignado', 'Puesto', 'CorreoAsignado', 'Marca', 'Modelo',
+            'SistemaOperativo', 'Accesorios', 'Compania', 'Cartera',
+            'Coordinador', 'Gerente', 'GestorResponsiva', 'EstadoResponsiva'
         ]);
 
         tablaBody.innerHTML = '';
@@ -688,9 +680,11 @@
 
             const imeiSecundario = r.IMEI2 ? `<span class="cel-sub">IMEI 2: ${escaparHTML(r.IMEI2)}</span>` : '';
             const compania = r.Compania ? `<span class="cel-sub">${escaparHTML(r.Compania)}</span>` : '';
-            const correo = r.CorreoAsignado ? `<span class="cel-sub">${escaparHTML(r.CorreoAsignado)}</span>` : '';
-            const gerente = r.Gerente ? `<span class="cel-sub">Gerente: ${escaparHTML(r.Gerente)}</span>` : '';
-            const estatusActivo = texto(r.EstatusActivo) || 'Activo';
+            const especificaciones = [r.Modelo, r.SistemaOperativo].filter(Boolean).join(' · ');
+            const estadoAsignacion = r.EstadoAsignacion || (r.IdUsuarioAsignado ? 'Asignado' : 'Disponible');
+            const firma = r.EstadoResponsiva || 'No requerida';
+            const claseFirma = firma === 'Firmada' ? 'firmada'
+                : firma === 'No requerida' ? 'no-requerida' : 'pendiente';
 
             tr.innerHTML = `
                 <td data-label="Teléfono">
@@ -699,7 +693,15 @@
                         ${r.Marca ? `<span class="cel-sub">${escaparHTML(r.Marca)}</span>` : ''}
                     </div>
                 </td>
-                <td data-label="Estado"><span class="cel-estado">${escaparHTML(estatusActivo)}</span></td>
+                <td data-label="Estado de asignación">
+                    <span class="cel-badge cel-badge--${estadoAsignacion === 'Asignado' ? 'asignado' : 'disponible'}">${escaparHTML(estadoAsignacion)}</span>
+                </td>
+                <td data-label="Especificaciones">
+                    <div class="cel-ident">
+                        <span>${escaparHTML(especificaciones || '—')}</span>
+                        ${r.Accesorios ? `<span class="cel-sub">Accesorios: ${escaparHTML(r.Accesorios)}</span>` : ''}
+                    </div>
+                </td>
                 <td data-label="IMEI">
                     <div class="cel-ident">
                         <span>${escaparHTML(r.IMEI1 ?? '—')}</span>
@@ -713,27 +715,31 @@
                     </div>
                 </td>
                 <td data-label="Usuario asignado">
+                    <span>${escaparHTML(r.UsuarioAsignado ?? '—')}</span>
+                </td>
+                <td data-label="Responsiva">
                     <div class="cel-ident">
-                        <span>${escaparHTML(r.UsuarioAsignado ?? '—')}</span>
-                        ${correo}
+                        <span class="cel-badge cel-badge--firma-${claseFirma}">${escaparHTML(firma)}</span>
+                        ${r.VersionResponsiva ? `<span class="cel-sub">Versión ${escaparHTML(r.VersionResponsiva)}</span>` : ''}
                     </div>
                 </td>
-                <td data-label="Puesto">${escaparHTML(r.Puesto ?? '—')}</td>
-                <td data-label="Cartera">${escaparHTML(r.Cartera ?? '—')}</td>
-                <td data-label="Coordinador / Gerente">
-                    <div class="cel-ident">
-                        <span>${escaparHTML(r.Coordinador ?? '—')}</span>
-                        ${gerente}
-                    </div>
-                </td>
+                <td data-label="Gestor">${escaparHTML(r.GestorResponsiva ?? '—')}</td>
                 <td class="acciones-tabla" data-label="Acciones"></td>
             `;
 
             const celda = tr.querySelector('.acciones-tabla');
             celda.appendChild(crearBotonAccion(iconoEditar(), 'Editar', 'editar', () => abrirEdicion(r.IdCelular), 'cel:editar'));
             celda.appendChild(crearBotonAccion(iconoHistorial(), 'Historial de cambios', 'historial', () => verHistorial(r), 'cel:historial'));
-            celda.appendChild(crearBotonAccion(iconoOjo(), 'Ver responsiva (PDF)', 'ver', () => verPDF(r.IdCelular), 'cel:pdf'));
-            celda.appendChild(crearBotonAccion(iconoGuardar(), 'Guardar responsiva (PDF)', 'guardar', () => guardarPDF(r.IdCelular), 'cel:pdf'));
+            if (r.IdUsuarioAsignado) {
+                celda.appendChild(crearBotonAccion(iconoOjo(), 'Ver responsiva (PDF)', 'ver', () => verPDF(r.IdCelular), 'cel:pdf'));
+                celda.appendChild(crearBotonAccion(iconoGuardar(), 'Guardar responsiva (PDF)', 'guardar', () => guardarPDF(r.IdCelular), 'cel:pdf'));
+            }
+            if (r.IdUsuarioAsignado || Number(r.TotalResponsivas) > 0) {
+                celda.appendChild(crearBotonAccion(iconoHistorial(), 'Versiones de responsiva firmada', 'versiones', () => verVersionesResponsiva(r), 'cel:pdf'));
+            }
+            if (r.IdUsuarioAsignado && r.IdGestorCelular) {
+                celda.appendChild(crearBotonAccion(iconoGuardar(), 'Subir o actualizar responsiva firmada', 'subir-responsiva', () => subirResponsiva(r), 'cel:responsiva:gestionar'));
+            }
             celda.appendChild(crearBotonAccion(iconoPapelera(), 'Eliminar', 'eliminar', () => eliminarCelular(r), 'cel:eliminar'));
 
             tablaBody.appendChild(tr);
@@ -779,23 +785,13 @@
         pintarInventario();
     }
 
-    /* Agrupa las líneas por cartera para pintar una tarjeta por cada una. */
-    function agruparPorCartera(lista) {
-        const mapa = new Map();
-        lista.forEach(r => {
-            const clave = r.Cartera || 'Sin cartera';
-            if (!mapa.has(clave)) mapa.set(clave, { cartera: clave, items: [] });
-            mapa.get(clave).items.push(r);
-        });
-        return [...mapa.values()];
-    }
-
-    /* La tarjeta sólo muestra nombre + línea; el detalle completo se abre
-       en el modal al dar clic en la fila. */
+    /* La tabla conserva los datos clave a la vista; el detalle completo
+       sigue disponible desde la acción de cada fila. */
     function pintarInventario() {
         if (!inventarioCarteras) return;
 
         const lista = filtraLocal(inventario, [
+            'NombreTelefono', 'Marca', 'Modelo', 'SistemaOperativo', 'Accesorios',
             'IMEI1', 'IMEI2', 'NoTelefono', 'UsuarioAsignado', 'Puesto',
             'CorreoAsignado', 'Cartera', 'NoTelefonoAnterior', 'Asigno'
         ]);
@@ -803,6 +799,7 @@
 
         if (lista.length === 0) {
             inventarioCarteras.innerHTML = '';
+            inventarioCarteras.closest('.cel-tabla-scroll')?.classList.add('oculto');
             sinResultados.classList.remove('oculto');
             sinResultadosTxt.textContent = 'No hay líneas activas con ese criterio.';
             paginadorInv.mostrar(false);
@@ -810,27 +807,29 @@
         }
 
         sinResultados.classList.add('oculto');
+        inventarioCarteras.closest('.cel-tabla-scroll')?.classList.remove('oculto');
         paginadorInv.mostrar(true);
 
-        inventarioCarteras.innerHTML = paginadorInv.recortar(agruparPorCartera(lista)).map(g => `
-            <div class="cel-cartera-card">
-                <h3 class="cel-cartera-titulo">
-                    <span>${escaparHTML(g.cartera)}</span>
-                    <span class="cel-cartera-cuenta">${g.items.length}</span>
-                </h3>
-                <div class="cel-cartera-lista">
-                    ${g.items.map(r => `
-                        <button type="button" class="cel-tarjeta-fila" data-inv-id="${r.IdCelular}"
-                                title="Ver el detalle de ${escaparHTML(r.NombreTelefono || 'este teléfono')}">
-                            <span class="cel-tarjeta-nombre">${escaparHTML(r.NombreTelefono || r.UsuarioAsignado || 'Teléfono')}</span>
-                            <span class="cel-tarjeta-linea">
-                                <span class="cel-telefono-chip">${r.NoTelefono ? escaparHTML(r.NoTelefono) : '—'}</span>
-                                <span class="cel-stock-estado cel-stock-estado--asignado">${escaparHTML(r.EstadoNumero || 'Asignado')}</span>
-                            </span>
-                        </button>`).join('')}
-                </div>
-            </div>
-        `).join('');
+        inventarioCarteras.innerHTML = '';
+        paginadorInv.recortar(lista).forEach(r => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td data-label="Número"><strong class="cel-numero-tabla">${escaparHTML(r.NoTelefono || '—')}</strong></td>
+                <td data-label="Teléfono">${escaparHTML(r.NombreTelefono || '—')}</td>
+                <td data-label="IMEI">${escaparHTML(r.IMEI1 || '—')}</td>
+                <td data-label="Compañía">${escaparHTML(r.Compania || '—')}</td>
+                <td data-label="Usuario asignado">${escaparHTML(r.UsuarioAsignado || '—')}</td>
+                <td data-label="Cartera">${escaparHTML(r.Cartera || '—')}</td>
+                <td data-label="Estado"><span class="cel-stock-estado cel-stock-estado--asignado">${escaparHTML(r.EstadoNumero || 'Asignado')}</span></td>
+                <td class="acciones-tabla" data-label="Acciones"></td>
+            `;
+            tr.querySelector('.acciones-tabla').appendChild(crearBotonAccion(
+                iconoOjo(), 'Ver detalle', 'ver',
+                () => abrirDetalleInventario(r.IdCelular),
+                'cel:inventario:ver'
+            ));
+            inventarioCarteras.appendChild(tr);
+        });
     }
 
     /* =========================================================
@@ -867,6 +866,9 @@
                 datoFicha('IMEI 1',         escaparHTML(r.IMEI1 ?? '')),
                 datoFicha('IMEI 2',         escaparHTML(r.IMEI2 ?? '')),
                 datoFicha('Marca',          escaparHTML(r.Marca ?? '')),
+                datoFicha('Modelo',         escaparHTML(r.Modelo ?? '')),
+                datoFicha('Sistema operativo', escaparHTML(r.SistemaOperativo ?? '')),
+                datoFicha('Accesorios',     escaparHTML(r.Accesorios ?? '')),
                 datoFicha('Compañía',       escaparHTML(r.Compania ?? '')),
                 datoFicha('Usuario asignado', escaparHTML(r.UsuarioAsignado ?? '')),
                 datoFicha('Puesto',         escaparHTML(r.Puesto ?? '')),
@@ -877,8 +879,9 @@
                 datoFicha('Teléfono anterior', escaparHTML(r.NoTelefonoAnterior ?? '')),
                 datoFicha('Quién asignó',   escaparHTML(r.Asigno ?? '')),
                 datoFicha('Fecha de asignación', formatearFecha(r.FechaAsignacion)),
-                datoFicha('Respaldo WA',    chipSiNo(r.RespaldoWA, 'Sí', 'No')),
                 datoFicha('Línea nueva',    chipSiNo(r.LineaNueva, 'Sí', 'No')),
+                datoFicha('Gestor responsiva', escaparHTML(r.GestorResponsiva ?? '')),
+                datoFicha('Estado de responsiva', escaparHTML(r.EstadoResponsiva ?? 'No requerida')),
                 datoFicha('Observaciones',  escaparHTML(r.Observaciones ?? ''))
             ].join('');
         }
@@ -924,11 +927,13 @@
 
     function pintarStock(mensajeError = '') {
         if (!stockLista) return;
+        const tabla = stockLista.closest('.cel-tabla-scroll');
         if (stockCuenta) stockCuenta.textContent = String(stock.length);
         if (inventarioStockCuenta) inventarioStockCuenta.textContent = String(stock.length);
 
         if (stock.length === 0) {
             stockLista.innerHTML = '';
+            tabla?.classList.add('oculto');
             if (stockVacio) {
                 stockVacio.textContent = mensajeError ||
                     (stockEstado === 'Disponible'
@@ -940,25 +945,24 @@
         }
 
         stockVacio?.classList.add('oculto');
+        tabla?.classList.remove('oculto');
 
         stockLista.innerHTML = stock.map(s => {
-            const compania = s.Compania || 'Sin compañía';
             const claseEstado = s.Estado === 'Disponible' ? 'disponible'
                 : s.Estado === 'Asignado' ? 'asignado'
                     : s.Estado === 'Baja' ? 'baja' : 'desconocido';
-            const equipo = s.NombreTelefono
-                ? `<span class="cel-sub">En ${escaparHTML(s.NombreTelefono)}</span>`
-                : '';
             return `
-                <div class="cel-stock-item" data-stock-id="${s.IdStockNumero}">
-                    <div class="cel-stock-datos">
-                        <span class="cel-telefono-chip">${escaparHTML(s.NoTelefono)}</span>
-                        <span class="cel-sub">${escaparHTML(compania)}</span>
-                        <span class="cel-stock-estado cel-stock-estado--${claseEstado}">${escaparHTML(s.Estado || 'Sin estado')}</span>
-                        ${equipo}
-                    </div>
-                    <div class="cel-stock-acciones"></div>
-                </div>`;
+                <tr data-stock-id="${s.IdStockNumero}">
+                    <td data-label="Número"><strong class="cel-numero-tabla">${escaparHTML(s.NoTelefono)}</strong></td>
+                    <td data-label="Compañía">${escaparHTML(s.Compania || '—')}</td>
+                    <td data-label="Estado"><span class="cel-stock-estado cel-stock-estado--${claseEstado}">${escaparHTML(s.Estado || 'Sin estado')}</span></td>
+                    <td data-label="Teléfono asignado">${escaparHTML(s.NombreTelefono || '—')}</td>
+                    <td data-label="IMEI">${escaparHTML(s.IMEI1 || '—')}</td>
+                    <td data-label="Usuario">${escaparHTML(s.UsuarioAsignado || '—')}</td>
+                    <td data-label="Cartera">${escaparHTML(s.Cartera || '—')}</td>
+                    <td data-label="Observaciones">${escaparHTML(s.Observaciones || '—')}</td>
+                    <td class="acciones-tabla cel-stock-acciones" data-label="Acciones"></td>
+                </tr>`;
         }).join('');
 
         stockLista.querySelectorAll('[data-stock-id]').forEach(nodo => {
@@ -1317,6 +1321,9 @@
             const celda = tr.querySelector('.acciones-tabla');
             celda.appendChild(crearBotonAccion(iconoRestaurar(), 'Restaurar', 'restaurar', () => restaurarCelular(r), 'cel:restaurar'));
             celda.appendChild(crearBotonAccion(iconoHistorial(), 'Historial de cambios', 'historial', () => verHistorial(r), 'cel:historial'));
+            if (Number(r.TotalResponsivas) > 0) {
+                celda.appendChild(crearBotonAccion(iconoHistorial(), 'Versiones de responsiva firmada', 'versiones', () => verVersionesResponsiva(r), 'cel:pdf'));
+            }
             celda.appendChild(crearBotonAccion(iconoPapelera(), 'Eliminar definitivamente', 'definitivo', () => purgarCelular(r), 'cel:eliminar'));
 
             tablaElimBody.appendChild(tr);
@@ -1352,8 +1359,7 @@
            el valor real lo vuelve a fijar el backend. */
         pintarSelectsFormulario({ asigno: nombreUsuarioSesion() });
         if (inpFechaAsig) inpFechaAsig.value = hoyISO();
-        if (inpRespaldoWA) inpRespaldoWA.checked = false;
-        if (inpLineaNueva) inpLineaNueva.checked = false;
+        if (inpLineaNueva) inpLineaNueva.value = '';
     }
 
     function abrirNuevo() {
@@ -1361,21 +1367,7 @@
         idEditando = null;
         modalTitulo.textContent = 'Nuevo teléfono';
         limpiarFormulario();
-        bloquearDatosActivo(true);
-        cargarActivosDisponibles().then(() => {
-            if (activosDisponibles.length === 0) {
-                Swal.fire({
-                    icon: 'info',
-                    title: 'No hay equipos disponibles',
-                    text: 'Primero registra o revisa un equipo de tipo celular y vigente en Activo Fijo. Los que ya están en este módulo no aparecen aquí.',
-                    confirmButtonText: 'Entendido',
-                    buttonsStyling: false,
-                    customClass: { popup: 'cl-confirm', confirmButton: 'swal2-confirm swal2-styled' }
-                });
-                return;
-            }
-            abrirModal();
-        }).catch(err => alertaError('No se pudieron cargar los equipos disponibles', err.message));
+        abrirModal();
     }
 
     async function abrirEdicion(id) {
@@ -1402,19 +1394,21 @@
         modoEdicion = true;
         idEditando = equipo.IdCelular;
         modalTitulo.textContent = `Editar ${equipo.NombreTelefono || 'teléfono'}`;
-        bloquearDatosActivo(false);
-
         if (formulario) formulario.reset();
         if (inpBuscarUsuario) inpBuscarUsuario.value = '';
 
         pintarSelectsFormulario({
             marca: equipo.IdMarcaCelular ?? '',
+            modelo: equipo.IdModeloCelular ?? '',
+            sistemaOperativo: equipo.IdSistemaOperativoCelular ?? '',
+            accesorios: equipo.IdAccesorios || [],
             compania: equipo.IdCompaniaCelular ?? '',
             coordinador: equipo.IdCoordinadorCelular ?? '',
             gerente: equipo.IdGerenteCelular ?? '',
             cartera: equipo.IdCartera ?? '',
             usuario: equipo.IdUsuarioAsignado ?? '',
             puesto: equipo.IdPuesto ?? '',
+            gestor: equipo.IdGestorCelular ?? '',
             asigno: equipo.Asigno ?? ''
         });
 
@@ -1425,8 +1419,7 @@
         inpCorreo.value        = equipo.CorreoAsignado ?? '';
         inpTelAnterior.value   = equipo.NoTelefonoAnterior ?? '';
         inpFechaAsig.value     = fechaAInput(equipo.FechaAsignacion);
-        inpRespaldoWA.checked  = !!equipo.RespaldoWA;
-        inpLineaNueva.checked  = !!equipo.LineaNueva;
+        inpLineaNueva.value    = equipo.LineaNueva ? '1' : '0';
         inpObservaciones.value = equipo.Observaciones ?? '';
 
         abrirModal();
@@ -1434,9 +1427,11 @@
 
     function leerFormulario() {
         return {
-            idActivoFijoEQ: !modoEdicion && selActivo?.value ? Number(selActivo.value) : null,
             NombreTelefono:        texto(inpNombre.value),
             IdMarcaCelular:        selMarca.value ? Number(selMarca.value) : null,
+            IdModeloCelular:       selModelo.value ? Number(selModelo.value) : null,
+            IdSistemaOperativoCelular: selSistemaOperativo.value ? Number(selSistemaOperativo.value) : null,
+            IdAccesorios:          [...selAccesorios.selectedOptions].map(option => Number(option.value)),
             IMEI1:                 texto(inpImei1.value),
             IMEI2:                 texto(inpImei2.value),
             NoTelefono:            texto(inpTelefono.value),
@@ -1447,19 +1442,23 @@
             IdCartera:             selCartera.value ? Number(selCartera.value) : null,
             IdCoordinadorCelular:  selCoordinador.value ? Number(selCoordinador.value) : null,
             IdGerenteCelular:      selGerente.value ? Number(selGerente.value) : null,
+            IdGestorCelular:       selGestor.value ? Number(selGestor.value) : null,
             NoTelefonoAnterior:    texto(inpTelAnterior.value),
             /* "Quién asignó" NO viaja desde aquí: el backend lo toma del
                usuario de la sesión (es un dato de auditoría). */
             FechaAsignacion:       inpFechaAsig.value || null,
-            RespaldoWA:            inpRespaldoWA.checked,
-            LineaNueva:            inpLineaNueva.checked,
+            LineaNueva:            inpLineaNueva.value === '' ? null : inpLineaNueva.value === '1',
             Observaciones:         texto(inpObservaciones.value)
         };
     }
 
     function validar(datos) {
-        if (!modoEdicion && !datos.idActivoFijoEQ) return 'Selecciona el equipo de Activo Fijo que vas a administrar.';
+        if (!datos.NombreTelefono) return 'Escribe el nombre del teléfono.';
         if (!datos.IdPuesto)       return 'El puesto del responsable es obligatorio.';
+        if (datos.LineaNueva === null) return 'Indica si la línea telefónica es nueva.';
+        if (datos.IdUsuarioAsignado && !datos.IdGestorCelular) {
+            return 'Selecciona el gestor responsable de la responsiva.';
+        }
         if (datos.NoTelefono && datos.NoTelefono.replace(/\D/g, '').length !== 10) {
             return 'El número de teléfono debe tener exactamente 10 dígitos.';
         }
@@ -1550,14 +1549,6 @@
     historialCerrar.addEventListener('click', cerrarHistorial);
     modalHistorial.addEventListener('click', e => { if (e.target === modalHistorial) cerrarHistorial(); });
 
-    /* Detalle del inventario: la tarjeta no tiene botón propio, la fila
-       completa (nombre + teléfono) abre el modal. */
-    if (inventarioCarteras) {
-        inventarioCarteras.addEventListener('click', e => {
-            const fila = e.target.closest('[data-inv-id]');
-            if (fila) abrirDetalleInventario(fila.dataset.invId);
-        });
-    }
     if (detalleInvCerrar) detalleInvCerrar.addEventListener('click', cerrarDetalleInventario);
     if (modalDetalleInv) {
         modalDetalleInv.addEventListener('click', e => {
@@ -1793,6 +1784,145 @@
         }
     }
 
+    async function verVersionesResponsiva(equipo) {
+        let versiones;
+        try {
+            versiones = await window.api.celulares.listarResponsivas(equipo.IdCelular);
+        } catch (error) {
+            await alertaError('No se pudieron cargar las responsivas', error.message);
+            return;
+        }
+        if (!esLista(versiones)) {
+            await alertaError('No se pudieron cargar las responsivas',
+                mensajeDeError(versiones, 'Inténtalo de nuevo.'));
+            return;
+        }
+
+        const filas = versiones.map(version => {
+            const vigente = Boolean(equipo.IdUsuarioAsignado) &&
+                Number(version.IdUsuarioAsignado) === Number(equipo.IdUsuarioAsignado) &&
+                Number(version.RevisionResponsiva) === Number(equipo.RevisionResponsiva);
+            return `
+            <tr>
+                <td>v${escaparHTML(version.NumeroVersion)}</td>
+                <td>${escaparHTML(version.NombreOriginal)}</td>
+                <td>${formatearFechaHora(version.FechaCarga)}</td>
+                <td>${escaparHTML(version.NombreGestor || '—')}</td>
+                <td>${escaparHTML(version.NombreUsuarioCarga || '—')}</td>
+                <td><span class="cel-catalogo-estado ${vigente ? '' : 'cel-catalogo-estado--inactivo'}">${vigente ? 'Vigente' : 'Histórica'}</span></td>
+                <td>
+                    <button type="button" class="btn-ghost" data-resp-abrir="${version.IdVersionResponsiva}">Ver</button>
+                    <button type="button" class="btn-ghost" data-resp-descargar="${version.IdVersionResponsiva}">Descargar</button>
+                </td>
+            </tr>`;
+        }).join('');
+        const botonSubir = equipo.IdUsuarioAsignado && equipo.IdGestorCelular
+            ? '<button type="button" class="btn-primary" id="btn-resp-nueva">Subir o actualizar firma</button>'
+            : '';
+
+        await Swal.fire({
+            title: `Responsivas · ${escaparHTML(equipo.NombreTelefono || 'teléfono')}`,
+            html: `<div class="cel-responsivas-versiones">
+                ${versiones.length
+                    ? `<table class="data-table"><thead><tr><th>Versión</th><th>Archivo</th><th>Fecha</th><th>Gestor</th><th>Cargó</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${filas}</tbody></table>`
+                    : '<p class="cel-responsivas-vacio">Aún no se ha cargado una responsiva firmada.</p>'}
+                ${botonSubir}
+            </div>`,
+            showCloseButton: true,
+            confirmButtonText: 'Cerrar',
+            buttonsStyling: false,
+            customClass: {
+                popup: 'cl-confirm cel-modal-versiones',
+                confirmButton: 'swal2-confirm swal2-styled'
+            },
+            didOpen: popup => {
+                popup.querySelectorAll('[data-resp-abrir]').forEach(button => {
+                    button.addEventListener('click', () => {
+                        Swal.close();
+                        abrirVersionResponsiva(equipo, Number(button.dataset.respAbrir), false);
+                    });
+                });
+                popup.querySelectorAll('[data-resp-descargar]').forEach(button => {
+                    button.addEventListener('click', () => {
+                        Swal.close();
+                        abrirVersionResponsiva(equipo, Number(button.dataset.respDescargar), true);
+                    });
+                });
+                popup.querySelector('#btn-resp-nueva')?.addEventListener('click', () => {
+                    Swal.close();
+                    subirResponsiva(equipo);
+                });
+            }
+        });
+    }
+
+    async function abrirVersionResponsiva(equipo, idVersion, descargar) {
+        try {
+            const accion = descargar
+                ? window.api.celulares.guardarResponsiva
+                : window.api.celulares.abrirResponsiva;
+            const res = await accion(equipo.IdCelular, idVersion);
+            if (res?.cancelado) return;
+            if (!res || !res.ok) {
+                await alertaError('No se pudo abrir la responsiva',
+                    mensajeDeError(res, 'Inténtalo de nuevo.'));
+                return;
+            }
+            toastExito(descargar ? 'Responsiva descargada.' : 'Responsiva abierta en el visor del sistema.');
+        } catch (error) {
+            await alertaError('No se pudo abrir la responsiva', error.message);
+        }
+    }
+
+    async function subirResponsiva(equipo) {
+        if (!equipo?.IdUsuarioAsignado) {
+            await alertaError('Teléfono Disponible', 'Asigna primero el teléfono a un usuario.');
+            return;
+        }
+        if (!equipo.IdGestorCelular) {
+            await alertaError('Falta el gestor', 'Asigna un gestor de responsiva antes de subir la firma.');
+            return;
+        }
+        const confirmacion = await Swal.fire({
+            icon: 'question',
+            title: 'Cargar responsiva firmada',
+            html: `Se guardará una nueva versión de la responsiva de <strong>${escaparHTML(equipo.NombreTelefono)}</strong>. Las versiones anteriores se conservarán.`,
+            showCancelButton: true,
+            showCloseButton: true,
+            confirmButtonText: 'Seleccionar PDF',
+            cancelButtonText: 'Cancelar',
+            buttonsStyling: false,
+            customClass: {
+                popup: 'cl-confirm',
+                confirmButton: 'swal2-confirm swal2-styled',
+                cancelButton: 'swal2-cancel swal2-styled'
+            }
+        });
+        if (!confirmacion.isConfirmed) return;
+
+        Swal.fire({
+            title: 'Validando y guardando PDF…',
+            allowOutsideClick: false,
+            allowEscapeKey: false,
+            didOpen: () => Swal.showLoading()
+        });
+        try {
+            const res = await window.api.celulares.subirResponsiva(equipo.IdCelular);
+            Swal.close();
+            if (res?.cancelado) return;
+            if (!res || !res.ok) {
+                await alertaError('No se pudo guardar la responsiva',
+                    mensajeDeError(res, 'Inténtalo de nuevo.'));
+                return;
+            }
+            await cargarListado();
+            toastExito(res.mensaje || 'Responsiva firmada guardada.');
+        } catch (error) {
+            Swal.close();
+            await alertaError('No se pudo guardar la responsiva', error.message);
+        }
+    }
+
     /* =========================================================
        ALTA RÁPIDA DE CATÁLOGOS DESDE EL FORMULARIO
        ---------------------------------------------------------
@@ -1804,6 +1934,9 @@
        ========================================================= */
     const SELECTS_CATALOGO = {
         marcas:            () => selMarca,
+        modelos:           () => selModelo,
+        sistemasOperativos:() => selSistemaOperativo,
+        accesorios:        () => selAccesorios,
         companias:         () => selCompania,
         coordinadores:     () => selCoordinador,
         gerentes:          () => selGerente,
@@ -1872,12 +2005,16 @@
             /* Recargar catálogos y dejar seleccionada la opción recién creada. */
             const seleccion = {
                 marca: selMarca.value,
+                modelo: selModelo.value,
+                sistemaOperativo: selSistemaOperativo.value,
+                accesorios: [...selAccesorios.selectedOptions].map(option => option.value),
                 compania: selCompania.value,
                 coordinador: selCoordinador.value,
                 gerente: selGerente.value,
                 cartera: selCartera.value,
                 usuario: selUsuario.value,
                 puesto: selPuesto?.value,
+                gestor: selGestor?.value,
                 asigno: inpAsigno?.value
             };
             if (!(await cargarCatalogos())) return;
@@ -1887,7 +2024,13 @@
                 .find(x => normalizarBusqueda(x.Nombre) === normalizarBusqueda(resultado.value.Nombre));
 
             if (select && nuevo) {
-                select.value = String(nuevo.Id);
+                if (select === selAccesorios) {
+                    [...select.options].forEach(option => {
+                        if (option.value === String(nuevo.Id)) option.selected = true;
+                    });
+                } else {
+                    select.value = String(nuevo.Id);
+                }
                 select.dispatchEvent(new Event('change', { bubbles: true }));
             } else {
                 pintarSelectsFormulario(seleccion);
@@ -1936,31 +2079,38 @@
 
             const filas = registros.length
                 ? registros.map(registro => `
-                    <div class="crud-catalogo-fila">
-                        <span class="crud-catalogo-nombre">${escaparHTML(registro.Nombre)}</span>
-                        <div class="crud-catalogo-acciones">
+                    <tr>
+                        <td data-label="Nombre"><span class="crud-catalogo-nombre">${escaparHTML(registro.Nombre)}</span></td>
+                        <td data-label="Estado"><span class="cel-catalogo-estado ${registro.Activo === false || registro.Activo === 0 ? 'cel-catalogo-estado--inactivo' : ''}">${registro.Activo === false || registro.Activo === 0 ? 'Inactivo' : 'Activo'}</span></td>
+                        <td class="crud-catalogo-acciones" data-label="Acciones">
                             <button type="button" class="btn-ghost" data-cat-editar="${cfg.clave}"
                                     data-permiso="cel:cat:editar" data-id="${registro.Id}">Editar</button>
                             <button type="button" class="btn-ghost" data-cat-eliminar="${cfg.clave}"
                                     data-permiso="cel:cat:eliminar" data-id="${registro.Id}">Eliminar</button>
-                        </div>
-                    </div>`).join('')
-                : '<p class="crud-catalogo-vacio">Sin registros.</p>';
+                        </td>
+                    </tr>`).join('')
+                    : '<tr><td class="crud-catalogo-vacio" colspan="3">Sin registros.</td></tr>';
 
             return `
                 <section class="crud-catalogo" data-catalogo="${cfg.clave}" role="tabpanel"${activo ? '' : ' hidden'}>
                     <h3 class="crud-catalogo-titulo">${escaparHTML(cfg.titulo)}</h3>
                     <div class="crud-catalogo-resumen">
-                        <span>Opciones disponibles</span>
+                        <span>Registros de catálogo</span>
                         <b>${registros.length}</b>
                     </div>
+                    <p class="cel-catalogo-ayuda">Los cambios de especificación se reflejan en la responsiva vigente; al renombrar una opción se solicitará una firma actualizada.</p>
                     <div class="crud-catalogo-alta">
                         <input type="text" maxlength="150" placeholder="Nuevo registro"
                                aria-label="Nuevo registro para ${escaparHTML(cfg.titulo)}">
                         <button type="button" class="btn-primary" data-cat-agregar="${cfg.clave}"
                                 data-permiso="cel:cat:crear">Agregar</button>
                     </div>
-                    <div class="crud-catalogo-lista">${filas}</div>
+                    <div class="crud-catalogo-lista">
+                        <table class="data-table cel-tabla-catalogos">
+                            <thead><tr><th>Nombre</th><th>Estado</th><th>Acciones</th></tr></thead>
+                            <tbody>${filas}</tbody>
+                        </table>
+                    </div>
                 </section>`;
         }).join('');
     }
@@ -2186,7 +2336,6 @@
     btnLimpiarBusq.addEventListener('click', limpiarBusqueda);
     btnLimpiarVacio.addEventListener('click', limpiarBusqueda);
     if (btnExportar) btnExportar.addEventListener('click', exportarReporte);
-    if (selActivo) selActivo.addEventListener('change', seleccionarActivo);
 
     filtroCarteraSel.addEventListener('change', () => {
         filtroCartera = filtroCarteraSel.value;

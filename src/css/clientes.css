@@ -38,7 +38,7 @@ html, body { height: 100%; }
     --cl-sombra-media:    0 6px 18px rgba(15, 23, 42, 0.08);
     --cl-sombra-fuerte:   0 20px 60px rgba(15, 23, 42, 0.25);
 
-    --cl-fuente: 'Poppins', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --cl-fuente: 'Poppins', 'Segoe UI', sans-serif;
 
     /* Acento dorado de la cabecera (mismo oro que Catálogos/Equipos) y ancho
        máximo compartido para que el contenido quede alineado con el resto. */

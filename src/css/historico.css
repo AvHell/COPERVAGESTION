@@ -1,6 +1,6 @@
 /* =========================================================
    HISTÓRICO DEL PLANO — Paleta Tierra / Oliva
-   Mismo feel visual que EQUIPOS (Manrope, badges sólidos)
+   Mismo feel visual que EQUIPOS (Poppins, badges sólidos)
    Los colores de [data-color] de clientes y roles los pinta PermisosUI
    en línea desde el catálogo (aquí sólo queda el estilo "BOTON")
    ========================================================= */
@@ -43,8 +43,8 @@
     --radius-lg: 18px;
     --radius-xl: 22px;
 
-    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-    --font-display: 'Manrope', 'Inter', system-ui, sans-serif;
+    --font-sans: 'Poppins', 'Segoe UI', sans-serif;
+    --font-display: 'Poppins', 'Segoe UI', sans-serif;
 
     --container: 1440px;
 }
@@ -525,7 +525,7 @@ body {
 
 /* =========================================================
    BADGES — Unificados con el estilo de EQUIPOS
-   Mismo box model, misma tipografía Manrope, mismo radius.
+   Mismo box model, misma tipografía Poppins, mismo radius.
    ========================================================= */
 
 /* Base común para todos los badges del histórico */
@@ -684,7 +684,7 @@ body {
    hoja, porque no es un color de catálogo.
    ========================================================= */
 
-/* Estilo "Boton" (Dark Carbon + Crema + Manrope) */
+/* Estilo "Boton" (Dark Carbon + Crema + Poppins) */
 [data-color="BOTON"] {
     background: var(--tierra-carbon) !important;
     color: var(--tierra-crema) !important;

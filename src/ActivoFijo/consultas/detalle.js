@@ -152,6 +152,27 @@ async function columnasDiadema(alias = 'cp') {
         .join(', ');
 }
 
+async function columnasFichaComponentes(alias = 'cp') {
+    const columnas = await columnasDe(TABLA_COMPONENTES);
+    const extras = [
+        { nombre: 'Capacidad', tipo: 'NVARCHAR(50)' },
+        { nombre: 'CapacidadGB', tipo: 'DECIMAL(18,2)' },
+        { nombre: 'TipoMedio', tipo: 'NVARCHAR(50)' },
+        { nombre: 'Interfaz', tipo: 'NVARCHAR(50)' },
+        { nombre: 'EstadoSalud', tipo: 'NVARCHAR(50)' },
+        { nombre: 'Salud', tipo: 'NVARCHAR(50)' },
+        { nombre: 'UnidadLogica', tipo: 'NVARCHAR(300)' },
+        { nombre: 'Particion', tipo: 'NVARCHAR(300)' }
+    ];
+    const diadema = await columnasDiadema(alias);
+    const otros = extras
+        .map(({ nombre, tipo }) => columnas.has(nombre)
+            ? `${alias}.${nombre}`
+            : `CAST(NULL AS ${tipo}) AS ${nombre}`)
+        .join(', ');
+    return diadema + (otros ? `,\n                           ${otros}` : '');
+}
+
 /* Tipos de pieza que el colector puede reportar. DIADEMA lo agrega
    scripts/activo-vivo-unificado.sql al CHECK de la tabla. */
 const TIPOS_COMPONENTE = ['MONITOR', 'DISCO', 'TECLADO', 'RATON', 'DIADEMA', 'OTRO'];
@@ -523,7 +544,7 @@ async function obtenerFicha(idActivoFijoEQ) {
        Si la tabla no existe todavía, se devuelve la lista vacía. */
     if (await existeObjeto(TABLA_COMPONENTES)) {
         try {
-            const extras = await columnasDiadema();
+            const extras = await columnasFichaComponentes();
             const r = await pool.request()
                 .input('Id', sql.Int, id)
                 .query(`

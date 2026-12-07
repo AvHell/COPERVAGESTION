@@ -1080,6 +1080,212 @@ async function respuestaPiezas(id) {
     }
 }
 
+function detallesComponente(pieza) {
+    if (!pieza || !pieza.Detalles) return {};
+    if (typeof pieza.Detalles === 'object') return pieza.Detalles;
+    try { return JSON.parse(String(pieza.Detalles)); } catch (_) { return {}; }
+}
+
+function valorComponente(pieza, nombres) {
+    const detalles = detallesComponente(pieza);
+    for (const nombre of nombres) {
+        const claveNormalizada = nombre.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const valorDirecto = pieza && Object.keys(pieza).find(clave =>
+            clave.toLowerCase().replace(/[^a-z0-9]/g, '') === claveNormalizada);
+        const valorDetalle = Object.keys(detalles).find(clave =>
+            clave.toLowerCase().replace(/[^a-z0-9]/g, '') === claveNormalizada);
+        const valores = [
+            valorDirecto ? pieza[valorDirecto] : null,
+            valorDetalle ? detalles[valorDetalle] : null
+        ];
+        for (const valor of valores) {
+            if (valor !== null && valor !== undefined && String(valor).trim() !== '') {
+                return valor;
+            }
+        }
+    }
+    return null;
+}
+
+function seccionAlmacenamiento(resPiezas, almacenamientoCatalogo) {
+    const componentes = Array.isArray(resPiezas && resPiezas.componentes) ? resPiezas.componentes : [];
+    const discos = componentes.filter(p =>
+        String(p.TipoComponente || '').toUpperCase() === 'DISCO');
+
+    if (!discos.length) {
+        return `
+            <div class="ver-seccion">
+                <div class="ver-seccion-titulo">Almacenamiento</div>
+                <div class="ver-grid">${rowVerValor('Capacidad registrada en el activo', almacenamientoCatalogo)}</div>
+                <div class="ver-tenue">No hay discos físicos vigentes visibles en los componentes detectados.</div>
+            </div>`;
+    }
+
+    const cabeceras = [
+        { titulo: 'Marca' }, { titulo: 'Modelo' }, { titulo: 'Serie' },
+        { titulo: 'Capacidad por disco' }, { titulo: 'Tipo de medio' },
+        { titulo: 'Interfaz' }, { titulo: 'Estado de salud' }, { titulo: 'Cantidad' }
+    ];
+    const filas = discos.map(p => {
+        const cantidad = Number(p.Cantidad) > 0 ? Number(p.Cantidad) : 1;
+        const capacidadGB = valorComponente(p, ['CapacidadGB', 'CapacidadGBTotal', 'TamanoGB', 'SizeGB', 'SizeGb']);
+        let capacidad = valorComponente(p, ['Capacidad', 'Size', 'Tamaño', 'Capacity']);
+        if (!capacidad && capacidadGB !== null) capacidad = `${capacidadGB} GB`;
+        const medio = valorComponente(p, ['TipoMedio', 'MediaType']);
+        const interfaz = valorComponente(p, ['Interfaz', 'Interface', 'BusType']);
+        const salud = valorComponente(p, ['EstadoSalud', 'Salud', 'Health', 'HealthStatus']);
+        return `<tr>
+            ${celdaVer(p.Marca)}
+            ${celdaVer(p.Modelo)}
+            ${celdaVer(p.Serie, 'mono')}
+            ${celdaVer(capacidad, 'mono')}
+            ${celdaVer(medio)}
+            ${celdaVer(interfaz)}
+            ${celdaVer(salud)}
+            ${celdaVer(cantidad, 'num')}
+        </tr>`;
+    }).join('');
+
+    const unidades = [];
+    for (const disco of discos) {
+        const detalles = detallesComponente(disco);
+        const visibles = valorComponente(disco, ['UnidadLogica', 'Unidad', 'Drive', 'Letra']);
+        const particion = valorComponente(disco, ['Particion', 'Partition', 'Volume']);
+        if (visibles) unidades.push({ unidad: visibles, particion, modelo: disco.Modelo, serie: disco.Serie });
+        if (Array.isArray(detalles.UnidadesLogicas)) {
+            for (const item of detalles.UnidadesLogicas) {
+                unidades.push({
+                    unidad: typeof item === 'object' ? item.Unidad || item.Letra || item.Nombre : item,
+                    particion: typeof item === 'object' ? item.Particion || item.Partition || item.Volumen : null,
+                    modelo: disco.Modelo,
+                    serie: disco.Serie
+                });
+            }
+        }
+    }
+    const seccionUnidades = unidades.length ? `
+        <div class="ver-seccion">
+            <div class="ver-seccion-titulo">Unidades o particiones lógicas visibles</div>
+            ${tablaVer([
+                { titulo: 'Unidad / volumen' }, { titulo: 'Partición' },
+                { titulo: 'Modelo físico' }, { titulo: 'Serie física' }
+            ], unidades.map(u => `<tr>${celdaVer(u.unidad, 'mono')}${celdaVer(u.particion, 'mono')}${celdaVer(u.modelo)}${celdaVer(u.serie, 'mono')}</tr>`).join(''))}
+        </div>` : '';
+
+    return `
+        <div class="ver-seccion">
+            <div class="ver-seccion-titulo">Discos físicos (${totalPiezas(discos)})</div>
+            ${tablaVer(cabeceras, filas)}
+            <div class="ver-nota">
+                Las filas con cantidad mayor a 1 representan discos idénticos agrupados;
+                la capacidad mostrada corresponde a cada disco físico, no al total multiplicado.
+            </div>
+        </div>
+        ${seccionUnidades}
+        <div class="ver-seccion">
+            <div class="ver-seccion-titulo">Capacidad registrada en el activo</div>
+            <div class="ver-grid">${rowVerValor('Valor del catálogo del activo', almacenamientoCatalogo)}</div>
+        </div>`;
+}
+
+function seccionHardware(a, equipoFicha) {
+    const items = [
+        rowVerValor('Procesador', a.Procesador || (equipoFicha && equipoFicha.Procesador)),
+        rowVerValor('Memoria RAM', a.MemoriaRAM || (equipoFicha && equipoFicha.MemoriaRAM)),
+        rowVerValor('Almacenamiento', a.Almacenamiento || (equipoFicha && equipoFicha.Almacenamiento)),
+        rowVerValor('Tipo', a.Tipo),
+        rowVerValor('Marca', a.Marca),
+        rowVerValor('Modelo', a.Modelo),
+        rowVerValor('No. Serie', a.NoSerie)
+    ];
+    return `
+        <div class="ver-seccion">
+            <div class="ver-seccion-titulo">Hardware</div>
+            <div class="ver-grid">${items.join('')}</div>
+        </div>`;
+}
+
+function seccionSistemaOperativo(a, equipoFicha) {
+    const items = [
+        rowVerValor('Sistema operativo', a.SistemaOperativo || (equipoFicha && equipoFicha.SistemaOperativo)),
+        rowVerValor('Build del SO', (equipoFicha && equipoFicha.BuildSO) || a.BuildSO)
+    ];
+    return `
+        <div class="ver-seccion">
+            <div class="ver-seccion-titulo">Sistema operativo</div>
+            <div class="ver-grid">${items.join('')}</div>
+        </div>`;
+}
+
+function rowVerValor(etiqueta, valor) {
+    const texto = valor === null || valor === undefined || valor === '' ? 'No detectado / vacío' : String(valor);
+    return `<div class="ver-item"><span class="ver-label">${escaparHTML(etiqueta)}</span><span class="ver-valor">${escaparHTML(texto)}</span></div>`;
+}
+
+function seccionAdvertencias(a, resPiezas) {
+    const advertencias = [];
+    const fuentes = (resPiezas && resPiezas.fuentes) || {};
+    if (fuentes.red === false) advertencias.push('La fuente de red no está disponible (tabla de red ausente o con error).');
+    if (fuentes.cuentas === false) advertencias.push('La fuente de cuentas no está disponible (tabla ausente o con error).');
+    if (fuentes.programas === false) advertencias.push('La fuente de programas no está disponible (tabla ausente o con error).');
+    if (fuentes.componentes === false) advertencias.push('La fuente de componentes no está disponible (tabla ausente o con error).');
+
+    const vacios = [
+        ['Hostname', adaptadorPrincipal(resPiezas && resPiezas.red)?.Hostname],
+        ['Modelo', a.Modelo], ['Marca', a.Marca], ['No. Serie', a.NoSerie],
+        ['Procesador', a.Procesador], ['Memoria RAM', a.MemoriaRAM],
+        ['Sistema operativo', a.SistemaOperativo]
+    ].filter(([, valor]) => valor === null || valor === undefined || valor === '').map(([nombre]) => nombre);
+    if (vacios.length) advertencias.push(`Campos vacíos o no detectados: ${vacios.join(', ')}.`);
+
+    const componentes = Array.isArray(resPiezas && resPiezas.componentes) ? resPiezas.componentes : [];
+    const discos = componentes.filter(p => String(p.TipoComponente || '').toUpperCase() === 'DISCO');
+    if (!discos.length) advertencias.push('No se detectaron discos físicos vigentes en componentes.');
+
+    let sumaIndividualGB = 0;
+    let capacidadesDisponibles = 0;
+    for (const disco of discos) {
+        const cantidad = Number(disco.Cantidad) > 0 ? Number(disco.Cantidad) : 1;
+        const capacidadGB = valorComponente(disco, ['CapacidadGB', 'TamanoGB', 'SizeGB', 'SizeGb']);
+        const capacidadTexto = valorComponente(disco, ['Capacidad', 'Size', 'Tamaño', 'Capacity']);
+        let gb = capacidadGB !== null ? Number(capacidadGB) : null;
+        if (gb === null && capacidadTexto) {
+            const coincidencia = String(capacidadTexto).match(/([0-9]+(?:[.,][0-9]+)?)\s*(TB|GB|MB)/i);
+            if (coincidencia) {
+                const numero = Number(coincidencia[1].replace(',', '.'));
+                const unidad = coincidencia[2].toUpperCase();
+                gb = unidad === 'TB' ? numero * 1024 : unidad === 'MB' ? numero / 1024 : numero;
+            }
+        }
+        if (gb !== null && Number.isFinite(gb)) {
+            sumaIndividualGB += gb * cantidad;
+            capacidadesDisponibles += cantidad;
+        }
+    }
+    if (capacidadesDisponibles) {
+        const declarado = String(a.Almacenamiento || '').trim();
+        const declaradoCoincidencia = declarado.match(/([0-9]+(?:[.,][0-9]+)?)\s*(TB|GB|MB)/i);
+        if (declaradoCoincidencia) {
+            const numero = Number(declaradoCoincidencia[1].replace(',', '.'));
+            const unidad = declaradoCoincidencia[2].toUpperCase();
+            const declaradoGB = unidad === 'TB' ? numero * 1024 : unidad === 'MB' ? numero / 1024 : numero;
+            if (Math.abs(declaradoGB - sumaIndividualGB) > 0.1) {
+                advertencias.push(`El campo Almacenamiento del registro del activo indica ${declarado}; el colector reporta ${Math.round(sumaIndividualGB * 10) / 10} GB al sumar la capacidad por disco y cantidad. Se muestran ambos valores por separado, sin sustituir uno por otro.`);
+            }
+        }
+    }
+
+    if (!advertencias.length) {
+        advertencias.push('No se encontraron advertencias o inconsistencias relevantes en los datos disponibles.');
+    }
+
+    return `
+        <div class="ver-seccion">
+            <div class="ver-seccion-titulo">Advertencias y reporte de BD</div>
+            <div class="ver-grid ver-grid-full">${advertencias.map(x => rowVerValor('Aviso', x)).join('')}</div>
+        </div>`;
+}
+
 const GRUPOS_PIEZA = [
     { tipo: 'MONITOR', titulo: 'Monitores' },
     { tipo: 'DISCO',   titulo: 'Discos duros' },
@@ -1122,16 +1328,70 @@ function claseConfianzaPieza(valor) {
 }
 
 
-function filaPieza(p) {
-    const conf = String(p.Confianza || 'baja').toLowerCase();
-    return `<tr>
-        <td>${escaparHTML(p.Marca || '—')}</td>
-        <td>${escaparHTML(p.Modelo || '—')}</td>
-        <td class="mono">${escaparHTML(p.Serie || '—')}</td>
-        <td class="mono">${escaparHTML(p.Identificador || '—')}</td>
-        <td><span class="conf-pieza ${claseConfianzaPieza(conf)}">${escaparHTML(conf)}</span></td>
-        <td class="num">${escaparHTML(p.Cantidad === null || p.Cantidad === undefined ? 1 : p.Cantidad)}</td>
-    </tr>`;
+function filaPieza(p, columnas) {
+    const celdas = columnas.map(columna => columna.render(p));
+    return `<tr>${celdas.join('')}</tr>`;
+}
+
+function celdaPieza(valor) {
+    return escaparHTML(valor === null || valor === undefined || valor === '' ? '—' : valor);
+}
+
+function columnasPieza(piezas) {
+    const esDisco = piezas.some(p => String(p.TipoComponente || '').toUpperCase() === 'DISCO');
+    const texto = (titulo, obtener, clase = '') => ({
+        titulo,
+        clase,
+        obtener,
+        render: p => `<td${clase ? ` class="${clase}"` : ''}>${celdaPieza(obtener(p))}</td>`
+    });
+    const confianza = {
+        titulo: 'Confianza',
+        obtener: p => p.Confianza,
+        render: p => {
+            const valor = String(p.Confianza || 'baja').toLowerCase();
+            return `<td><span class="conf-pieza ${claseConfianzaPieza(valor)}">${escaparHTML(valor)}</span></td>`;
+        }
+    };
+    const cantidad = texto('Cant.', p => p.Cantidad === null || p.Cantidad === undefined ? 1 : p.Cantidad, 'num');
+    const columnas = [
+        texto('Marca', p => p.Marca),
+        texto('Modelo', p => p.Modelo),
+        texto('No. Serie', p => p.Serie, 'mono'),
+        texto('Identificador', p => p.Identificador, 'mono')
+    ];
+
+    if (esDisco) {
+        columnas.push(texto('Tamaño', p => {
+            const gb = valorComponente(p, ['CapacidadGB', 'CapacidadGBTotal', 'TamanoGB', 'SizeGB', 'SizeGb']);
+            return gb !== null ? `${gb} GB` : valorComponente(p, ['Capacidad', 'Size', 'Tamaño', 'Capacity']);
+        }, 'mono'));
+        columnas.push(
+            texto('Medio', p => valorComponente(p, ['TipoMedio', 'MediaType'])),
+            texto('Interfaz', p => valorComponente(p, ['Interfaz', 'Interface', 'BusType'])),
+            texto('Salud', p => valorComponente(p, ['EstadoSalud', 'Salud', 'Health', 'HealthStatus']))
+        );
+    } else {
+        const opcionales = [
+            texto('MAC', p => valorComponente(p, ['MAC']), 'mono'),
+            texto('Batería', p => {
+                const bateria = valorComponente(p, ['Bateria']);
+                return bateria === null ? null : `${bateria}%`;
+            })
+        ];
+        columnas.push(...opcionales.filter(columna =>
+            piezas.some(p => columna.obtener(p) !== null && columna.obtener(p) !== undefined && columna.obtener(p) !== '')));
+    }
+
+    columnas.push(confianza, cantidad);
+    return columnas.filter(columna =>
+        columna.titulo === 'Tamaño'
+        || columna.titulo === 'Cant.'
+        || columna.titulo === 'Confianza'
+        || piezas.some(p => {
+            const valor = columna.obtener ? columna.obtener(p) : p.Confianza;
+            return valor !== null && valor !== undefined && valor !== '';
+        }));
 }
 
 
@@ -1162,23 +1422,17 @@ function seccionPiezas(resPiezas, noSerie) {
     const bloques = [];
     const usados = new Set();
 
-    const bloque = (titulo, lista) => `
-        <div class="ver-piezas-grupo">
-            <div class="ver-piezas-subtitulo">${escaparHTML(titulo)} <span class="pill-mini">${totalPiezas(lista)}</span></div>
-            <table class="ver-piezas-tabla">
-                <thead>
-                    <tr>
-                        <th>Marca</th>
-                        <th>Modelo</th>
-                        <th>No. Serie</th>
-                        <th>Identificador</th>
-                        <th>Confianza</th>
-                        <th class="num">Cant.</th>
-                    </tr>
-                </thead>
-                <tbody>${lista.map(filaPieza).join('')}</tbody>
-            </table>
-        </div>`;
+    const bloque = (titulo, lista) => {
+        const columnas = columnasPieza(lista);
+        return `
+            <div class="ver-piezas-grupo">
+                <div class="ver-piezas-subtitulo">${escaparHTML(titulo)} <span class="pill-mini">${totalPiezas(lista)} conectados</span></div>
+                <table class="ver-piezas-tabla">
+                    <thead><tr>${columnas.map(c => `<th${c.clase ? ` class="${c.clase}"` : ''}>${escaparHTML(c.titulo)}</th>`).join('')}</tr></thead>
+                    <tbody>${lista.map(p => filaPieza(p, columnas)).join('')}</tbody>
+                </table>
+            </div>`;
+    };
 
     for (const g of GRUPOS_PIEZA) {
         const lista = porTipo.get(g.tipo) || [];
@@ -1771,11 +2025,32 @@ async function verActivo(id) {
         </div>
     `;
 
+    const principalRed = adaptadorPrincipal(Array.isArray(resPiezas && resPiezas.red) ? resPiezas.red : []);
+    const seccionResumenEquipo = `
+        <div class="ver-seccion ver-seccion-wide">
+            <div class="ver-seccion-titulo">Resumen del equipo</div>
+            <div class="ver-grid">
+                ${rowVerValor('Hostname', principalRed ? principalRed.Hostname : null)}
+                ${rowVerValor('Tipo', a.Tipo)}
+                ${rowVerValor('Fabricante', a.Marca)}
+                ${rowVerValor('Modelo', a.Modelo)}
+                ${rowVerValor('Número de serie', a.NoSerie)}
+                ${rowVerValor('Procesador', a.Procesador || (equipoFicha && equipoFicha.Procesador))}
+                ${rowVerValor('Memoria RAM', a.MemoriaRAM || (equipoFicha && equipoFicha.MemoriaRAM))}
+                ${rowVerValor('Sistema operativo', a.SistemaOperativo || (equipoFicha && equipoFicha.SistemaOperativo))}
+            </div>
+        </div>
+    `;
+
    
     const seccionRedEquipo       = seccionRed(resPiezas);
     const seccionCuentasEquipo   = seccionCuentas(resPiezas);
     const seccionProgramasEquipo = seccionProgramas(resPiezas);
     const seccionPiezasEquipo = seccionPiezas(resPiezas, a.NoSerie);
+    const seccionHardwareEquipo = seccionHardware(a, equipoFicha);
+    const seccionSOEquipo = seccionSistemaOperativo(a, equipoFicha);
+    const seccionAlmacenamientoEquipo = seccionAlmacenamiento(resPiezas, a.Almacenamiento);
+    const seccionAdvertenciasEquipo = seccionAdvertencias(a, resPiezas);
     const nRed       = Array.isArray(resPiezas && resPiezas.red) ? resPiezas.red.length : 0;
     const nCuentas   = Array.isArray(resPiezas && resPiezas.cuentas) ? resPiezas.cuentas.length : 0;
     const nProgramas = Array.isArray(resPiezas && resPiezas.programas) ? resPiezas.programas.length : 0;
@@ -1787,18 +2062,22 @@ async function verActivo(id) {
             id: 'resumen',
             titulo: 'Resumen',
             cuenta: '',
-            html: `<div class="ver-resumen-grid">${seccionIdent}${seccionUbi}${seccionSit}${seccionSpec}${seccionAcc}${seccionObs}${meta}</div>`
+            html: `<div class="ver-resumen-grid">${seccionResumenEquipo}${seccionIdent}${seccionUbi}${seccionSit}${seccionSpec}${seccionAcc}${seccionObs}${meta}</div>`
         },
+        { id: 'hardware', titulo: 'Hardware', cuenta: '', html: seccionHardwareEquipo },
+        { id: 'so', titulo: 'Sistema operativo', cuenta: '', html: seccionSOEquipo },
+        { id: 'almacenamiento', titulo: 'Almacenamiento', cuenta: '', html: seccionAlmacenamientoEquipo },
         { id: 'red',       titulo: 'Red',       cuenta: nRed,       html: seccionRedEquipo },
         { id: 'cuentas',   titulo: 'Cuentas',   cuenta: nCuentas,   html: seccionCuentasEquipo },
         { id: 'programas', titulo: 'Programas', cuenta: nProgramas, html: seccionProgramasEquipo }
     ];
     if (seccionPiezasEquipo) {
-        paginas.push({ id: 'piezas', titulo: 'Piezas', cuenta: nPiezas, html: seccionPiezasEquipo });
+        paginas.push({ id: 'componentes', titulo: 'Componentes', cuenta: nPiezas, html: seccionPiezasEquipo });
     }
     if (nLotes) {
         paginas.push({ id: 'envios', titulo: 'Envíos', cuenta: nLotes, html: seccionEnvios(resPiezas) });
     }
+    paginas.push({ id: 'advertencias', titulo: 'Advertencias / BD', cuenta: '', html: seccionAdvertenciasEquipo });
 
     const tieneTablas = paginas.length > 1;
 

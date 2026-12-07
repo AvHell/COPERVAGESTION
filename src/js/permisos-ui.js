@@ -896,26 +896,279 @@
 
   /* ---------- Estilos base de los diálogos ---------- */
 
-  function instalarToastSinBlurNiCerrar() {
+  function instalarEstilosDialogos() {
     const style = document.createElement('style');
+    /* Esta hoja es la única fuente de diseño de avisos, confirmaciones y
+       toasts del proyecto: las hojas de cada página ya no necesitan repetir
+       estas reglas. Se inyecta al final del <head>, así que gana sobre ellas
+       con la especificidad suficiente y sin borrar nada. */
     style.textContent = `
       .permiso-ui-oculto { display: none !important; }
-      .global-toast-container { background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-      .swal2-popup.swal2-toast .swal2-close { display: none !important; }
+
+      /* ---------- Contenedores ---------- */
+      .swal2-container.app-swal-container { background: rgba(15, 23, 42, .48) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+      .swal2-container.global-toast-container,
       .swal2-container:has(.swal2-popup.swal2-toast) { background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-      .app-swal-container { background: rgba(15, 23, 42, .48) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-      .swal2-popup.app-swal-popup { padding: 1.65rem !important; border: 1px solid rgba(37, 99, 235, .16) !important; border-radius: 20px !important; color: #0f172a !important; background: #fff !important; box-shadow: 0 24px 70px rgba(15, 23, 42, .24) !important; font-family: Poppins, system-ui, sans-serif !important; }
-      .app-swal-popup .swal2-title { color: #0f172a !important; font: 800 1.25rem/1.3 Poppins, sans-serif !important; }
-      .app-swal-popup .swal2-html-container { margin-top: .55rem !important; color: #475569 !important; font-size: .92rem !important; line-height: 1.55 !important; }
-      .app-swal-popup .swal2-actions { gap: .65rem !important; margin-top: 1.35rem !important; }
-      .app-swal-confirm-button, .app-swal-cancel-button { min-height: 42px !important; padding: 0 1.15rem !important; border: 0 !important; border-radius: 11px !important; font: 700 .85rem Poppins, system-ui, sans-serif !important; transition: transform .16s ease, box-shadow .16s ease, background .16s ease !important; }
-      .app-swal-confirm-button { color: #fff !important; background: #2563eb !important; box-shadow: 0 5px 12px rgba(37, 99, 235, .22) !important; }
-      .app-swal-confirm-button:hover { background: #1d4ed8 !important; box-shadow: 0 7px 16px rgba(37, 99, 235, .28) !important; transform: translateY(-1px); }
-      .app-swal-cancel-button { color: #334155 !important; background: #f1f5f9 !important; }
-      .app-swal-cancel-button:hover { background: #e2e8f0 !important; transform: translateY(-1px); }
-      @media (prefers-reduced-motion: reduce) { .app-swal-confirm-button, .app-swal-cancel-button { transition: none !important; } }
+
+      /* ---------- Avisos y confirmaciones (todo lo que no es toast) ---------- */
+      .swal2-container .swal2-popup:not(.swal2-toast) {
+        padding: 0 !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 18px !important;
+        color: #0f172a !important;
+        background: #fff !important;
+        box-shadow: 0 24px 60px -14px rgba(15, 23, 42, .28) !important;
+        font-family: Poppins, system-ui, sans-serif !important;
+      }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-title {
+        margin: 0 !important;
+        padding: 24px 56px 10px !important;
+        color: #0f172a !important;
+        font: 800 1.22rem/1.32 Poppins, system-ui, sans-serif !important;
+        letter-spacing: -.02em !important;
+        text-align: center !important;
+      }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-html-container {
+        margin: 0 !important;
+        padding: 0 30px 20px !important;
+        color: #475569 !important;
+        font-size: .92rem !important;
+        line-height: 1.6 !important;
+        text-align: center !important;
+      }
+      /* Con formulario dentro, el texto se alinea a la izquierda */
+      .swal2-container .swal2-popup:not(.swal2-toast):has(.swal2-input, .swal2-select, .swal2-textarea) .swal2-html-container { text-align: left !important; }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-icon {
+        width: 64px !important;
+        height: 64px !important;
+        margin: 26px auto 0 !important;
+        border-width: 3px !important;
+      }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-icon.swal2-success { border-color: #0f766e !important; color: #0f766e !important; }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-icon.swal2-error { border-color: #dc2626 !important; color: #dc2626 !important; }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-icon.swal2-warning { border-color: #d97706 !important; color: #d97706 !important; }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-icon.swal2-info,
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-icon.swal2-question { border-color: #2563eb !important; color: #2563eb !important; }
+
+      /* Campos de los diálogos con formulario */
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-input,
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-select,
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-textarea {
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 8px 0 !important;
+        padding: 0 14px !important;
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 11px !important;
+        color: #0f172a !important;
+        background: #fff !important;
+        font: 500 .9rem Poppins, system-ui, sans-serif !important;
+        box-shadow: none !important;
+        box-sizing: border-box !important;
+        text-align: left !important;
+      }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-input,
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-select { height: 46px !important; }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-input:focus,
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-select:focus,
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-textarea:focus {
+        border-color: #2563eb !important;
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, .16) !important;
+        outline: none !important;
+      }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-validation-message {
+        margin: 10px 0 0 !important;
+        padding: 9px 14px !important;
+        border: 1px solid #fecaca !important;
+        border-radius: 10px !important;
+        background: #fef2f2 !important;
+        color: #991b1b !important;
+        font-size: .82rem !important;
+        font-weight: 500 !important;
+      }
+
+      /* Pie de acciones: siempre centrado y sin banda de fondo.
+         No se fuerza display para respetar los diálogos sin botones. */
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-actions {
+        flex-direction: row !important;
+        flex-wrap: wrap !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 10px !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 4px 26px 24px !important;
+        border-top: none !important;
+        background: transparent !important;
+        box-sizing: border-box !important;
+      }
+      /* Los botones del wrapper llevan buttonsStyling:false (sin .swal2-styled),
+         por eso se estilizan por sus clases intrínsecas. No se toca display:
+         SweetAlert oculta botones con style="display:none". */
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-confirm,
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-cancel,
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-deny,
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-styled {
+        height: 44px !important;
+        min-width: 160px !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 22px !important;
+        border: 1px solid transparent !important;
+        border-radius: 11px !important;
+        font: 700 .86rem/1 Poppins, system-ui, sans-serif !important;
+        text-align: center !important;
+        box-shadow: none !important;
+        transition: background .16s ease, transform .16s ease !important;
+      }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-confirm { color: #fff !important; background: #2563eb !important; border-color: #1d4ed8 !important; }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-confirm:hover { background: #1d4ed8 !important; transform: translateY(-1px); }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-confirm.cl-peligro { background: #dc2626 !important; border-color: #b91c1c !important; }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-confirm.cl-peligro:hover { background: #b91c1c !important; }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-cancel { color: #334155 !important; background: #f1f5f9 !important; border-color: #e2e8f0 !important; }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-cancel:hover { background: #e2e8f0 !important; transform: translateY(-1px); }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-deny { color: #fff !important; background: #dc2626 !important; border-color: #b91c1c !important; }
+
+      /* La X es el cierre estándar del proyecto: sobra el botón «Cancelar»
+         salvo en los diálogos que no tienen ninguna otra acción. */
+      .swal2-container .swal2-popup:not(.swal2-toast):not(.app-swal-conservar-cancel) .swal2-cancel { display: none !important; }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-close {
+        position: absolute !important;
+        top: 14px !important;
+        right: 14px !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: 34px !important;
+        height: 34px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        border-radius: 10px !important;
+        background: transparent !important;
+        color: #64748b !important;
+        font-size: 1.45rem !important;
+        font-weight: 600 !important;
+        line-height: 1 !important;
+        box-shadow: none !important;
+        outline: none !important;
+        transition: background .16s ease, color .16s ease !important;
+      }
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-close:hover,
+      .swal2-container .swal2-popup:not(.swal2-toast) .swal2-close:focus-visible { background: #f1f5f9 !important; color: #0f172a !important; }
+
+      /* ---------- Toasts ---------- */
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast {
+        display: flex !important;
+        align-items: center !important;
+        gap: 10px !important;
+        width: auto !important;
+        min-width: 280px !important;
+        max-width: min(420px, calc(100vw - 32px)) !important;
+        padding: 13px 16px !important;
+        border: 1px solid #e2e8f0 !important;
+        border-left: 4px solid #2563eb !important;
+        border-radius: 12px !important;
+        color: #0f172a !important;
+        background: #fff !important;
+        box-shadow: 0 12px 30px -12px rgba(15, 23, 42, .32) !important;
+        font-family: Poppins, system-ui, sans-serif !important;
+      }
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast .swal2-title {
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        color: #0f172a !important;
+        font: 600 .9rem/1.4 Poppins, system-ui, sans-serif !important;
+        text-align: left !important;
+        letter-spacing: 0 !important;
+      }
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast .swal2-html-container {
+        margin: 0 !important;
+        padding: 0 !important;
+        color: #475569 !important;
+        font: 500 .87rem/1.45 Poppins, system-ui, sans-serif !important;
+        text-align: left !important;
+      }
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast .swal2-icon {
+        flex: 0 0 auto !important;
+        width: 26px !important;
+        height: 26px !important;
+        margin: 0 !important;
+        border-width: 2px !important;
+      }
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast .swal2-close { display: none !important; }
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast .swal2-timer-progress-bar { height: 3px !important; background: #2563eb !important; }
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast.cl-toast-success { border-left-color: #0f766e !important; }
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast.cl-toast-success .swal2-timer-progress-bar { background: #0f766e !important; }
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast.cl-toast-error { border-left-color: #dc2626 !important; }
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast.cl-toast-error .swal2-timer-progress-bar { background: #dc2626 !important; }
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast.cl-toast-warning { border-left-color: #d97706 !important; }
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast.cl-toast-warning .swal2-timer-progress-bar { background: #d97706 !important; }
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast.cl-toast-info { border-left-color: #2563eb !important; }
+
+      /* ---------- Pies de los modales propios ---------- */
+      /* Una sola acción visible y centrada: cada modal ya se cierra con su X. */
+      .modal-footer,
+      .dialog-actions {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 10px !important;
+      }
+      .modal-footer > #btn-cancelar,
+      .modal-footer > #btn-cancelar-rol,
+      .modal-footer > #ipas-cancelar,
+      .modal-footer > #rango-cancelar,
+      .dialog-actions > #btn-cancelar { display: none !important; }
+
+      @media (max-width: 560px) {
+        .swal2-container .swal2-popup:not(.swal2-toast) .swal2-title { padding: 22px 46px 10px !important; }
+        .swal2-container .swal2-popup:not(.swal2-toast) .swal2-html-container { padding: 0 20px 18px !important; }
+        .swal2-container .swal2-popup:not(.swal2-toast) .swal2-actions { flex-direction: column !important; padding: 4px 20px 22px !important; }
+        .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast { min-width: 0 !important; }
+        .swal2-container .swal2-popup:not(.swal2-toast) .swal2-confirm,
+        .swal2-container .swal2-popup:not(.swal2-toast) .swal2-cancel,
+        .swal2-container .swal2-popup:not(.swal2-toast) .swal2-deny,
+        .swal2-container .swal2-popup:not(.swal2-toast) .swal2-styled { width: 100% !important; min-width: 0 !important; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .swal2-container .swal2-popup .swal2-confirm,
+        .swal2-container .swal2-popup .swal2-cancel,
+        .swal2-container .swal2-popup .swal2-deny,
+        .swal2-container .swal2-popup .swal2-styled { transition: none !important; }
+      }
     `;
     document.head.appendChild(style);
+
+    /* Regla única de cierre: todos los diálogos se cierran con la X (o Esc) y
+       el botón «Cancel» residual de SweetAlert —que monta siempre, aunque no
+       se use, y deja oculto con display:none— se retira del DOM al abrir.
+       Excepciones respetadas: los avisos bloqueantes (sin Esc ni clic fuera)
+       y los que sólo ofrecen «Cancelar», que se quedan con su botón. */
+    function normalizarDialogo(opciones) {
+      const soloCancelar = opciones.showCancelButton === true && opciones.showConfirmButton === false;
+      const bloqueante = opciones.allowEscapeKey === false && opciones.allowOutsideClick === false;
+      const didOpenOriginal = opciones.didOpen;
+      return {
+        ...opciones,
+        showCloseButton: soloCancelar || bloqueante ? opciones.showCloseButton : true,
+        didOpen: (popup) => {
+          try {
+            if (soloCancelar) {
+              popup.classList.add('app-swal-conservar-cancel');
+            } else if (!opciones.showCancelButton) {
+              popup.querySelectorAll('.swal2-cancel').forEach(boton => boton.remove());
+            }
+          } catch (error) {
+            console.warn('[PermisosUI] No se pudo normalizar el cierre del diálogo:', error);
+          }
+          if (typeof didOpenOriginal === 'function') didOpenOriginal(popup);
+        }
+      };
+    }
 
     if (!window.Swal || window.Swal.__globalToastFix) return;
     const fireOriginal = window.Swal.fire.bind(window.Swal);
@@ -928,9 +1181,13 @@
           `${Array.isArray(existente) ? existente.join(' ') : existente || ''} ${nueva}`.trim().split(/\s+/)
         )].join(' ');
         if (options.toast) {
+          /* El tipo del aviso se deduce del icono: así todos los toasts llevan
+             el mismo acento de color aunque cada página no lo declare. */
+          const tipo = ['success', 'error', 'warning', 'info'].includes(options.icon) ? options.icon : 'info';
           classObject.container = agregarClase(classObject.container, 'global-toast-container');
           classObject.popup = agregarClase(classObject.popup, 'cl-toast');
-          return fireOriginal({ ...options, showCloseButton: false, customClass: classObject }, ...rest);
+          classObject.popup = agregarClase(classObject.popup, `cl-toast-${tipo}`);
+          return fireOriginal(normalizarDialogo({ ...options, showCloseButton: false, customClass: classObject }), ...rest);
         }
         classObject.container = agregarClase(classObject.container, 'app-swal-container');
         classObject.popup = agregarClase(classObject.popup, 'app-swal-popup');
@@ -938,7 +1195,7 @@
         if (options.showCancelButton) {
           classObject.cancelButton = agregarClase(classObject.cancelButton, 'app-swal-cancel-button');
         }
-        return fireOriginal({ ...options, buttonsStyling: false, customClass: classObject }, ...rest);
+        return fireOriginal(normalizarDialogo({ ...options, buttonsStyling: false, customClass: classObject }), ...rest);
       }
       return fireOriginal(options, ...rest);
     };
@@ -1092,7 +1349,7 @@
     get mapa() { return { ...permisos }; }
   };
 
-  instalarToastSinBlurNiCerrar();
+  instalarEstilosDialogos();
   const ocultarCarga = obtenerPagina() === 'login.html' ? () => {} : mostrarCargaInicial();
   init().finally(ocultarCarga);
 })();

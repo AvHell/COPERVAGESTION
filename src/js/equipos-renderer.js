@@ -2239,6 +2239,23 @@ function cerrarModalPasiva() {
     mostrarMensajePasiva(null);
 }
 
+/* Escape cierra el modal que esté abierto: primero la importación pasiva
+   (se abre encima) y luego el formulario de equipo. */
+document.addEventListener('keydown', (evento) => {
+    if (evento.key !== 'Escape') return;
+    /* Con un diálogo de SweetAlert abierto, Escape es suyo. */
+    if (document.querySelector('.swal2-container')) return;
+    if (modalPasiva && modalPasiva.style.display === 'flex') {
+        evento.preventDefault();
+        cerrarModalPasiva();
+        return;
+    }
+    if (modalEquipo && modalEquipo.style.display === 'flex') {
+        evento.preventDefault();
+        cerrarModal();
+    }
+});
+
 function setImportandoPasiva(valor) {
     importandoPasiva = valor;
     if (!pasImportar) return;

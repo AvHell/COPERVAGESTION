@@ -186,12 +186,103 @@
     max-width: none;
 }
 
-.cel-tabla-stock {
-    min-width: 1180px;
-}
+/* Las tablas del módulo usan layout fijo (el mismo patrón que la tabla de
+   equipos en equipos.css): el ancho de las columnas lo reparte la cabecera
+   y el contenido salta de línea en lugar de ensanchar la tabla, así nunca
+   aparece la barra de desplazamiento horizontal. La columna de acciones es
+   la única con ancho propio, porque sus botones tienen tamaño fijo y no
+   pueden encogerse. Por debajo de 768px responsivas.css ya convierte
+   .data-table en tarjetas apiladas, por eso esto sólo aplica en escritorio. */
+@media (min-width: 769px) {
+    #card-tabla .data-table,
+    #card-tabla-eliminados .data-table,
+    .cel-tabla-stock,
+    .cel-tabla-inventario,
+    .cel-tabla-historial {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        table-layout: fixed;
+        /* ui-foundation.css le pone borde de 1px a todas las tablas; sin
+           border-box la tabla mide 100% + 2px y eso basta para que aparezca
+           la barra de desplazamiento horizontal. */
+        box-sizing: border-box;
+        border-spacing: 0;
+    }
 
-.cel-tabla-inventario {
-    min-width: 1040px;
+    #card-tabla .data-table th,
+    #card-tabla .data-table td,
+    #card-tabla-eliminados .data-table th,
+    #card-tabla-eliminados .data-table td,
+    .cel-tabla-stock th,
+    .cel-tabla-stock td,
+    .cel-tabla-inventario th,
+    .cel-tabla-inventario td,
+    .cel-tabla-historial th,
+    .cel-tabla-historial td {
+        padding: 11px 9px;
+        vertical-align: middle;
+        /* Cualquier texto largo (IMEI, nombres, correos) se parte dentro de
+           su columna en lugar de ensanchar la tabla. */
+        overflow-wrap: anywhere;
+    }
+
+    #card-tabla .data-table th,
+    #card-tabla-eliminados .data-table th,
+    .cel-tabla-stock th,
+    .cel-tabla-inventario th,
+    .cel-tabla-historial th {
+        white-space: normal;
+        line-height: 1.3;
+    }
+
+    /* Ancho propio para la columna de acciones: es la única que no puede
+       encoger porque sus botones tienen tamaño fijo. El resto de columnas
+       se reparte el espacio que sobra. */
+    #card-tabla .data-table .cel-col-acciones {
+        width: 172px;
+        text-align: right;
+    }
+
+    #card-tabla-eliminados .data-table .cel-col-acciones {
+        width: 168px;
+        text-align: right;
+    }
+
+    .cel-tabla-stock .cel-col-acciones {
+        width: 108px;
+        text-align: right;
+    }
+
+    .cel-tabla-inventario .cel-col-acciones {
+        width: 76px;
+        text-align: right;
+    }
+
+    /* Los botones de una fila se reparten en varias líneas cuando no caben,
+       nunca empujan la tabla hacia la derecha. */
+    #card-tabla .data-table td.acciones-tabla,
+    #card-tabla-eliminados .data-table td.acciones-tabla,
+    .cel-tabla-stock td.acciones-tabla,
+    .cel-tabla-inventario td.acciones-tabla {
+        flex-wrap: wrap;
+        gap: 4px;
+    }
+
+    /* Chips, badges y números de teléfono no deben empujar su columna: si
+       el texto no cabe se parte dentro de la celda. */
+    #card-tabla .data-table .cel-badge,
+    #card-tabla-eliminados .data-table .cel-badge,
+    .cel-tabla-stock .cel-badge,
+    .cel-tabla-stock .cel-stock-estado,
+    .cel-tabla-stock .cel-numero-tabla,
+    .cel-tabla-inventario .cel-badge,
+    .cel-tabla-inventario .cel-stock-estado,
+    .cel-tabla-inventario .cel-numero-tabla,
+    .cel-tabla-historial .cel-badge {
+        white-space: normal;
+        text-align: center;
+    }
 }
 
 .cel-numero-tabla {
@@ -537,10 +628,8 @@
 }
 
 /* ---------- Tablas de la vista principal ---------- */
-.cel-tabla-historial {
-    min-width: 640px;
-}
-
+/* Sin min-width: la tabla del historial también se ajusta al ancho del
+   modal para no dejar una barra de desplazamiento horizontal. */
 .cel-tabla-historial td {
     vertical-align: top;
     overflow-wrap: anywhere;
@@ -596,19 +685,9 @@
     box-shadow: none;
 }
 
-#card-tabla .data-table,
-#card-tabla-eliminados .data-table {
-    min-width: 1180px;
-}
+/* La tabla se ajusta al contenedor (sin min-width que fuerce scroll): el
+   ancho de las columnas lo reparte el layout fijo del bloque de escritorio. */
 
-#card-tabla .data-table th:nth-child(2),
-#card-tabla .data-table td[data-label="Estado"] {
-    min-width: 125px;
-}
-
-#card-tabla .data-table td[data-label="Estado"] {
-    white-space: nowrap;
-}
 
 .cel-tenue {
     color: var(--gray-400, #94a3b8);

@@ -555,6 +555,7 @@ const modalZonaLibreAceptar   = document.getElementById('modal-zona-libre-acepta
 const modalZonaLibreCancelar  = document.getElementById('modal-zona-libre-cancelar');
 const modalZonaLibreEliminar  = document.getElementById('modal-zona-libre-eliminar');
 const inputColorZonaLibre     = document.getElementById('zona-libre-color');
+const inputFuenteZonaLibre    = document.getElementById('zona-libre-fuente');
 
 /* ===== Modal Editar Equipo ===== */
 const modalEditarEquipo    = document.getElementById('modal-editar-equipo');
@@ -749,6 +750,322 @@ function ocultarTooltip() {
 }
 
 /* =========================================================
+   ETIQUETA DE ZONA LIBRE SOBRE EL CANVAS
+
+   La zona libre se marca como un bloque de celdas. Encima del bloque se
+   escribe su nombre en una etiqueta que:
+     · se ajusta al bloque REALMENTE marcado (celdas del grupo, no a medidas
+       fijas): ancho, alto y tamaño de letra salen de la zona;
+     · toma el color elegido para la zona, con el color de texto que mejor
+       contrasta sobre él.
+   Se apoya en la fila con el tramo más largo de celdas de la zona para no
+   invadir celdas que no forman parte de ella (zonas en L, celdas ocupadas).
+   ========================================================= */
+
+/* Caja (en filas/columnas) donde cabe la etiqueta de un grupo de zona libre.
+
+   Se busca el RECTÁNGULO MÁXIMO formado solo por celdas marcadas (algoritmo
+   clásico del histograma por filas). Así la etiqueta nunca invade celdas que no
+   son de la zona, y cubre todos los casos reales del marcado:
+
+     · rectángulo limpio (la mayoría de las veces) → todo el bloque;
+     · zonas en L o en cruz → el brazo más grande;
+     · varias celdas sueltas o tramos separados → la mejor zona contigua;
+     · huecos interiores (celda ocupada en medio) → el bloque mayor sin hueco.
+
+   Empate de área: gana el rectángulo más ancho, que es el que deja escribir el
+   nombre con letra más grande. */
+function cajaEtiquetaZona(celdas) {
+    if (!celdas.length) return null;
+
+    const marcadas = new Set(celdas.map(c => `${Number(c.fila)}:${Number(c.columna)}`));
+    const filas = [...new Set(celdas.map(c => Number(c.fila)))].sort((a, b) => a - b);
+    const columnas = [...new Set(celdas.map(c => Number(c.columna)))].sort((a, b) => a - b);
+    const colMin = columnas[0];
+    const colMax = columnas[columnas.length - 1];
+    const anchoRango = colMax - colMin + 1;
+
+    /* Las columnas se recorren sobre el rango REAL (no compactado): así un hueco
+       entre celdas marcadas corta el rectángulo en lugar de unirlas. */
+    const alturas = new Array(anchoRango).fill(0);
+    let mejor = null;
+
+    for (const fila of filas) {
+        for (let i = 0; i < anchoRango; i++) {
+            alturas[i] = marcadas.has(`${fila}:${colMin + i}`) ? alturas[i] + 1 : 0;
+        }
+
+        /* Rectángulo más grande del histograma de esta fila. */
+        const pila = [];
+        for (let i = 0; i <= anchoRango; i++) {
+            const actual = i === anchoRango ? 0 : alturas[i];
+            while (pila.length && alturas[pila[pila.length - 1]] >= actual) {
+                const alto = alturas[pila.pop()];
+                const desde = pila.length ? pila[pila.length - 1] + 1 : 0;
+                const ancho = i - desde;
+                const area = alto * ancho;
+                if (alto > 0 && (!mejor || area > mejor.area ||
+                    (area === mejor.area && ancho > mejor.ancho))) {
+                    mejor = { area, ancho, alto, desde, hasta: i - 1, filaAbajo: fila };
+                }
+            }
+            pila.push(i);
+        }
+    }
+
+    if (!mejor) return null;
+    return {
+        filaMin: mejor.filaAbajo - mejor.alto + 1,
+        filaMax: mejor.filaAbajo,
+        columnaMin: colMin + mejor.desde,
+        columnaMax: colMin + mejor.hasta
+    };
+}
+
+/* Ajusta el tamaño de letra MIDIENDO la etiqueta ya montada en el DOM.
+
+   Antes se estimaba con coeficientes fijos (0.62 px por carácter), que fallaban
+   con acentos, signos y nombres largos. Ahora se hace una búsqueda binaria: se
+   prueban tamaños entre el mínimo y el deseado y se queda con el mayor que
+   quepa de verdad, comprobando desbordamiento horizontal (palabra que no entra)
+   y vertical (demasiadas líneas). El ajuste es válido para cualquier tipografía
+   y para cualquier forma del bloque. */
+const FUENTE_ZONA_MIN = 6;
+const FUENTE_ZONA_MAX = 96;
+
+/* Medición de texto para las etiquetas IMPRESAS (vista previa y PDF).
+   -------------------------------------------------------------------
+   En el papel no hay un DOM donde medir como en pantalla, así que el ajuste se
+   hace con canvas: se miden los píxeles REALES de cada palabra con la misma
+   tipografía y se baja el tamaño hasta que el nombre quepa en el rectángulo de
+   la zona, partido en las líneas permitidas. No hay coeficientes adivinados. */
+let contextoMedicionZona = null;
+
+function anchoTextoMedido(texto, px) {
+    if (!contextoMedicionZona) {
+        try {
+            contextoMedicionZona = document.createElement('canvas').getContext('2d');
+        } catch {
+            contextoMedicionZona = null;
+        }
+    }
+    if (!contextoMedicionZona) return String(texto).length * px * 0.55;
+    contextoMedicionZona.font = `700 ${px}px "Segoe UI", system-ui, sans-serif`;
+    return contextoMedicionZona.measureText(String(texto)).width;
+}
+
+const INTERLINEA_ZONA = 1.15;
+
+/* Cómo reparte el navegador las palabras en `ancho` px a un tamaño dado. */
+function lineasQueOcupa(nombre, px, ancho) {
+    const palabras = String(nombre || '').trim().split(/\s+/).filter(Boolean);
+    if (!palabras.length) return { lineas: 1, cabePalabra: true };
+
+    const espacio = anchoTextoMedido(' ', px);
+    let lineas = 1;
+    let usado = 0;
+    for (const palabra of palabras) {
+        const anchoPalabra = anchoTextoMedido(palabra, px);
+        /* Una palabra más ancha que la caja se desborda a los lados: ese tamaño
+           no sirve aunque el alto permita más líneas. */
+        if (anchoPalabra > ancho) return { lineas: Infinity, cabePalabra: false };
+        if (usado === 0) usado = anchoPalabra;
+        else if (usado + espacio + anchoPalabra <= ancho) usado += espacio + anchoPalabra;
+        else { lineas++; usado = anchoPalabra; }
+    }
+    return { lineas, cabePalabra: true };
+}
+
+/* Tamaño final (px) para la etiqueta impresa. `preferido` = valor guardado en
+   la base; si es null/inválido se calcula automático para llenar la zona. */
+function ajustarFuenteEtiquetaImpresion(nombre, ancho, alto, preferido) {
+    const palabras = String(nombre || '').trim().split(/\s+/).filter(Boolean).length || 1;
+    const maxLineas = palabras > 1 ? 2 : 1;
+
+    const guardado = Number(preferido);
+    const pedido = Number.isFinite(guardado) && guardado > 0
+        ? Math.min(FUENTE_ZONA_MAX, Math.max(FUENTE_ZONA_MIN, guardado))
+        : null;
+    /* Techo = tamaño que agotaría el alto disponible para las líneas permitidas
+       (cota geométrica, sin coeficientes adivinados); de ahí baja la búsqueda. */
+    const techo = pedido ?? Math.min(FUENTE_ZONA_MAX,
+        Math.max(FUENTE_ZONA_MIN, alto / (maxLineas * INTERLINEA_ZONA)));
+
+    const cabe = px => {
+        const { lineas, cabePalabra } = lineasQueOcupa(nombre, px, ancho);
+        return cabePalabra && lineas <= maxLineas && lineas * px * INTERLINEA_ZONA <= alto + 0.5;
+    };
+
+    let bajo = FUENTE_ZONA_MIN;
+    let altoRango = Math.max(FUENTE_ZONA_MIN, techo);
+    let elegido = null;
+
+    if (cabe(altoRango)) {
+        elegido = altoRango;
+    } else {
+        for (let paso = 0; paso < 9 && altoRango - bajo > 0.4; paso++) {
+            const medio = (bajo + altoRango) / 2;
+            if (cabe(medio)) { elegido = medio; bajo = medio; }
+            else altoRango = medio;
+        }
+    }
+
+    return Math.max(FUENTE_ZONA_MIN, Math.round((elegido ?? FUENTE_ZONA_MIN) * 10) / 10);
+}
+
+function etiquetaCabe(etiqueta, texto, disponibleAncho, disponibleAlto, maxLineas) {
+    const rect = texto.getBoundingClientRect();
+    const estiloEtiqueta = getComputedStyle(etiqueta);
+    /* El relleno va en `em`, así que crece con la letra: se recalcula en cada
+       prueba para no medir con el relleno del tamaño anterior. */
+    const padY = (parseFloat(estiloEtiqueta.paddingTop) || 0) +
+        (parseFloat(estiloEtiqueta.paddingBottom) || 0);
+    const altoUtil = Math.max(4, etiqueta.clientHeight - padY);
+    if (rect.height > Math.min(disponibleAlto, altoUtil) + 0.5) return false;
+    /* scrollWidth > clientWidth = una palabra no se parte y se sale a los lados,
+       así que ese tamaño no sirve aunque el alto lo permita. Se compara contra la
+       caja real del propio texto (ya descontado el relleno de la etiqueta). */
+    const anchoUtil = texto.clientWidth || disponibleAncho;
+    if (texto.scrollWidth > anchoUtil + 1) return false;
+    const altoLinea = parseFloat(getComputedStyle(texto).lineHeight) || rect.height;
+    const lineas = altoLinea > 0 ? Math.round(rect.height / altoLinea) : 1;
+    return lineas <= maxLineas;
+}
+
+/* Devuelve el tamaño final aplicado (px). `preferido` es el tamaño guardado en
+   la base: si es null la etiqueta se calcula sola para ocupar el espacio. */
+function ajustarTamanoEtiquetaZona(etiqueta, texto, grupo, preferido) {
+    const estiloEtiqueta = getComputedStyle(etiqueta);
+    const padX = (parseFloat(estiloEtiqueta.paddingLeft) || 0) +
+        (parseFloat(estiloEtiqueta.paddingRight) || 0);
+    const padY = (parseFloat(estiloEtiqueta.paddingTop) || 0) +
+        (parseFloat(estiloEtiqueta.paddingBottom) || 0);
+    const disponibleAncho = Math.max(4, etiqueta.clientWidth - padX);
+    const disponibleAlto = Math.max(4, etiqueta.clientHeight - padY);
+
+    const palabras = String(grupo.nombre || '').trim().split(/\s+/).filter(Boolean).length || 1;
+    /* Nombres de una sola palabra se parten menos: se permiten menos líneas para
+       que queden centrados y legibles. */
+    const maxLineas = palabras > 1 ? 2 : 1;
+
+    const guardado = Number(preferido);
+    const pedido = Number.isFinite(guardado) && guardado > 0
+        ? Math.min(FUENTE_ZONA_MAX, Math.max(FUENTE_ZONA_MIN, guardado))
+        : null;
+    /* En automático el techo es el tamaño que agotaría el alto disponible para
+       las líneas permitidas (cota geométrica, sin coeficientes adivinados): la
+       búsqueda binaria baja desde ahí hasta el mayor tamaño que cabe de verdad. */
+    const interlinea = (parseFloat(estiloEtiqueta.lineHeight) /
+        parseFloat(estiloEtiqueta.fontSize)) || 1.05;
+    const techo = pedido ?? Math.min(FUENTE_ZONA_MAX,
+        Math.max(FUENTE_ZONA_MIN, disponibleAlto / (maxLineas * interlinea)));
+
+    let bajo = FUENTE_ZONA_MIN;
+    let altoRango = techo;
+    let elegido = null;
+
+    etiqueta.style.fontSize = `${altoRango}px`;
+    if (etiquetaCabe(etiqueta, texto, disponibleAncho, disponibleAlto, maxLineas)) {
+        elegido = altoRango;
+    } else {
+        /* 9 pasos dejan una precisión de ~0.2px en todo el rango útil. */
+        for (let paso = 0; paso < 9 && altoRango - bajo > 0.4; paso++) {
+            const medio = (bajo + altoRango) / 2;
+            etiqueta.style.fontSize = `${medio}px`;
+            if (etiquetaCabe(etiqueta, texto, disponibleAncho, disponibleAlto, maxLineas)) {
+                elegido = medio;
+                bajo = medio;
+            } else {
+                altoRango = medio;
+            }
+        }
+    }
+
+    const final = Math.max(FUENTE_ZONA_MIN, Math.round((elegido ?? FUENTE_ZONA_MIN) * 10) / 10);
+    etiqueta.style.fontSize = `${final}px`;
+    return final;
+}
+
+function dibujarEtiquetasZonasLibres(panel, grid) {
+    if (!panel || !grid) return;
+    grid.querySelectorAll('.etiqueta-zona-libre').forEach(etiqueta => etiqueta.remove());
+    if (!panel.zonasLibres?.length) return;
+
+    /* Las celdas se dibujan dentro del borde del grid: el origen se toma del
+       padding box para que la etiqueta cuadre al píxel con la cuadrícula. */
+    const cajaGrid = grid.getBoundingClientRect();
+    const origenX = cajaGrid.left + grid.clientLeft;
+    const origenY = cajaGrid.top + grid.clientTop;
+
+    const grupos = new Map();
+    for (const zona of panel.zonasLibres) {
+        const nombre = String(zona.Nombre || '').trim();
+        const color = normalizarColor(zona.Color, COLOR_ZONA_LIBRE_DEFECTO);
+        const clave = `${nombre}|${color.toLowerCase()}`;
+        if (!grupos.has(clave)) grupos.set(clave, { nombre, color, celdas: [], tamanioFuente: null });
+        const grupo = grupos.get(clave);
+        /* El tamaño llega de PlanoZonasLibres.TamanioFuente (NULL = automático). */
+        if (grupo.tamanioFuente == null && zona.TamanioFuente != null) {
+            const guardado = Number(zona.TamanioFuente);
+            if (Number.isFinite(guardado) && guardado > 0) grupo.tamanioFuente = guardado;
+        }
+        grupo.celdas.push({ fila: Number(zona.Fila), columna: Number(zona.Columna) });
+    }
+
+    for (const grupo of grupos.values()) {
+        const caja = cajaEtiquetaZona(grupo.celdas);
+        if (!caja) continue;
+
+        const celdaInicio = grid.querySelector(
+            `.celda[data-fila="${caja.filaMin}"][data-columna="${caja.columnaMin}"]`
+        );
+        const celdaFin = grid.querySelector(
+            `.celda[data-fila="${caja.filaMax}"][data-columna="${caja.columnaMax}"]`
+        );
+        if (!celdaInicio || !celdaFin) continue;
+
+        const inicio = celdaInicio.getBoundingClientRect();
+        const fin = celdaFin.getBoundingClientRect();
+        const ancho = fin.right - inicio.left;
+        const alto = fin.bottom - inicio.top;
+        if (ancho < 12 || alto < 12) continue;
+
+        const etiqueta = document.createElement('div');
+        etiqueta.className = 'etiqueta-zona-libre';
+        etiqueta.title = `${grupo.nombre || 'Zona libre'} · ${grupo.celdas.length} celda(s)`;
+        etiqueta.style.left = `${inicio.left - origenX}px`;
+        etiqueta.style.top = `${inicio.top - origenY}px`;
+        etiqueta.style.width = `${ancho}px`;
+        etiqueta.style.height = `${alto}px`;
+        /* El color de la zona manda en el fondo y decide el color del texto. */
+        etiqueta.style.setProperty('--zona-color', grupo.color);
+        etiqueta.style.setProperty('--zona-texto', colorTextoContraste(grupo.color));
+
+        const texto = document.createElement('span');
+        texto.className = 'etiqueta-zona-libre__texto';
+        texto.textContent = grupo.nombre || 'Zona libre';
+        etiqueta.appendChild(texto);
+        grid.appendChild(etiqueta);
+
+        /* Se mide ya montada en el documento: es la única forma de saber cuánto
+           ocupa el texto con la tipografía real y el zoom del plano. */
+        const fs = ajustarTamanoEtiquetaZona(etiqueta, texto, grupo, grupo.tamanioFuente);
+        etiqueta.dataset.tamanio = String(fs);
+    }
+}
+
+/* El bloque puede cambiar de tamaño con la ventana (zoom, vista de dos pisos,
+   panel lateral): las etiquetas se recalculan sin volver a pintar el canvas. */
+let reetiquetadoPendiente = 0;
+window.addEventListener('resize', () => {
+    cancelAnimationFrame(reetiquetadoPendiente);
+    reetiquetadoPendiente = requestAnimationFrame(() => {
+        dibujarEtiquetasZonasLibres(panelIzq, gridIzq);
+        dibujarEtiquetasZonasLibres(panelDer, gridDer);
+    });
+});
+
+/* =========================================================
    PANEL LATERAL
    ========================================================= */
 function abrirLateral() {
@@ -832,6 +1149,39 @@ modalAceptar.addEventListener('click', async () => {
 /* =========================================================
    MODAL ZONA LIBRE
    ========================================================= */
+
+/* El tamaño de letra es propiedad de la zona (no de cada celda), así que se lee
+   el primero válido de las celdas del grupo. NULL/0 = automático. */
+function tamanioFuenteDelGrupo(grupo) {
+    if (!grupo) return null;
+    if (grupo.tamanioFuente != null) {
+        const directo = Number(grupo.tamanioFuente);
+        if (Number.isFinite(directo) && directo > 0) return directo;
+    }
+    for (const celda of grupo.celdas || []) {
+        const valor = Number(celda?.TamanioFuente);
+        if (Number.isFinite(valor) && valor > 0) return valor;
+    }
+    return null;
+}
+
+function textoFuenteZonaLibre(valor) {
+    const numero = Number(valor);
+    if (!Number.isFinite(numero) || numero <= 0) return '';
+    /* Sin decimales inútiles: 14 en vez de 14.0 */
+    return String(Math.round(numero * 10) / 10);
+}
+
+/* Lee el campo del modal. Vacío o inválido = automático (null). */
+function leerFuenteZonaLibre() {
+    if (!inputFuenteZonaLibre) return null;
+    const crudo = String(inputFuenteZonaLibre.value ?? '').trim().replace(',', '.');
+    if (!crudo) return null;
+    const numero = Number(crudo);
+    if (!Number.isFinite(numero) || numero <= 0) return null;
+    return Math.min(FUENTE_ZONA_MAX, Math.max(FUENTE_ZONA_MIN, Math.round(numero * 10) / 10));
+}
+
 function abrirModalZonaLibre(grupo = null) {
     if (guardandoZonaLibre) return;
     if (!grupo && celdasLibresSeleccionadas.length === 0) {
@@ -844,6 +1194,11 @@ function abrirModalZonaLibre(grupo = null) {
     modalZonaLibreTitulo.textContent = grupo ? 'Editar zona libre' : 'Nueva zona libre';
     modalZonaLibreNombre.value = grupo?.nombre || '';
     inputColorZonaLibre.value = colorParaInput(grupo?.color, COLOR_ZONA_LIBRE_DEFECTO);
+    /* Tamaño de letra guardado (vacío = automático). Se toma del grupo completo
+       porque el valor vive en todas las filas de la zona, no en una celda. */
+    if (inputFuenteZonaLibre) {
+        inputFuenteZonaLibre.value = grupo ? textoFuenteZonaLibre(tamanioFuenteDelGrupo(grupo)) : '';
+    }
     if (grupo) {
         celdasLibresSeleccionadas = grupo.celdas.map(celda => ({
             fila: celda.Fila,
@@ -913,6 +1268,7 @@ modalZonaLibreAceptar.addEventListener('click', async () => {
 
     const nombre = modalZonaLibreNombre.value.trim();
     const color = inputColorZonaLibre.value || COLOR_ZONA_LIBRE_DEFECTO;
+    const tamanioFuente = leerFuenteZonaLibre();
     if (!nombre) { alert('El texto es obligatorio.'); modalZonaLibreNombre.focus(); return; }
     if (!panelActivo.idPiso) { alert('Selecciona un piso primero.'); return; }
     if (celdasLibresSeleccionadas.length === 0) { alert('No hay celdas seleccionadas.'); return; }
@@ -933,10 +1289,11 @@ modalZonaLibreAceptar.addEventListener('click', async () => {
                 zonaLibreEditando.color,
                 nombre,
                 color,
-                celdas
+                celdas,
+                tamanioFuente
             )
             : await window.api.plano.guardarZonaLibre(
-                panelActivo.idPiso, nombre, color, celdas
+                panelActivo.idPiso, nombre, color, celdas, tamanioFuente
             );
         if (!res || res.ok === false) {
             throw new Error(res?.mensaje || 'No se pudo guardar la zona libre');
@@ -2973,6 +3330,8 @@ function pintarGridPanel(panel, grid) {
     /* Sustitución atómica: un solo reflow, el canvas nunca queda vacío. */
     grid.replaceChildren(fragmento);
 
+    /* Etiqueta con el nombre de cada zona libre, encima de su bloque. */
+    dibujarEtiquetasZonasLibres(panel, grid);
 }
 
 /* =========================================================
@@ -3223,8 +3582,14 @@ function renderListaZonasLibres() {
         const grupos = {};
         zonasLibres.forEach(zl => {
             const key = `${zl.Nombre}||${zl.Color}`;
-            if (!grupos[key]) grupos[key] = { nombre: zl.Nombre, color: zl.Color, celdas: [] };
-            grupos[key].celdas.push(zl);
+            if (!grupos[key]) grupos[key] = { nombre: zl.Nombre, color: zl.Color, celdas: [], tamanioFuente: null };
+            const g = grupos[key];
+            /* El tamaño es de la zona: basta el primer valor válido del grupo. */
+            if (g.tamanioFuente == null) {
+                const valor = Number(zl.TamanioFuente);
+                if (Number.isFinite(valor) && valor > 0) g.tamanioFuente = valor;
+            }
+            g.celdas.push(zl);
         });
 
         Object.values(grupos).forEach(g => {
@@ -3238,6 +3603,14 @@ function renderListaZonasLibres() {
             const cantSpan = document.createElement('span');
             cantSpan.className = 'cant-celdas';
             cantSpan.textContent = `${g.celdas.length} c.`;
+
+            /* Tamaño de letra de la etiqueta: valor fijo o Automático. */
+            const fuenteSpan = document.createElement('span');
+            fuenteSpan.className = 'cant-celdas';
+            fuenteSpan.textContent = g.tamanioFuente ? `${textoFuenteZonaLibre(g.tamanioFuente)} px` : 'Auto';
+            fuenteSpan.title = g.tamanioFuente
+                ? 'Tamaño de letra fijo de la etiqueta (se reduce si no cabe)'
+                : 'La etiqueta ajusta su tamaño al espacio marcado';
 
             const btnEliminar = document.createElement('button');
             btnEliminar.type = 'button';
@@ -3267,6 +3640,7 @@ function renderListaZonasLibres() {
             li.appendChild(colorDiv);
             li.appendChild(nombreSpan);
             li.appendChild(cantSpan);
+            li.appendChild(fuenteSpan);
             li.appendChild(btnEditar);
             li.appendChild(btnEliminar);
             listaZonasLibres.appendChild(li);
@@ -4080,9 +4454,15 @@ function construirBloquesPlano(panel, layout) {
     (panel.zonasLibres || []).forEach(zl => {
         const key = `${zl.Nombre}||${zl.Color}`;
         if (!gruposLibres[key]) {
-            gruposLibres[key] = { nombre: zl.Nombre, color: zl.Color, celdas: [] };
+            gruposLibres[key] = { nombre: zl.Nombre, color: zl.Color, celdas: [], tamanioFuente: null };
         }
-        gruposLibres[key].celdas.push({ fila: zl.Fila, columna: zl.Columna });
+        const grupo = gruposLibres[key];
+        /* PlanoZonasLibres.TamanioFuente: null = automático. */
+        if (grupo.tamanioFuente == null && zl.TamanioFuente != null) {
+            const guardado = Number(zl.TamanioFuente);
+            if (Number.isFinite(guardado) && guardado > 0) grupo.tamanioFuente = guardado;
+        }
+        grupo.celdas.push({ fila: zl.Fila, columna: zl.Columna });
     });
 
     const equiposList = [];
@@ -4307,6 +4687,42 @@ function construirBloquesPlano(panel, layout) {
             </div>`).join('')
         : '';
 
+    /* ETIQUETAS DE ZONA LIBRE EN LA VERSIÓN IMPRESA (vista previa y PDF)
+       ------------------------------------------------------------------
+       Se calculan aquí porque este es el único punto que conoce las medidas
+       reales de la cuadrícula (CELL_W, CELL_H y GAP). La caja es el mismo
+       rectángulo máximo que se usa en pantalla, así que tampoco en el papel la
+       etiqueta invade celdas ajenas; el tamaño de letra sale del guardado en
+       PlanoZonasLibres.TamanioFuente o, si está en automático, del mayor que
+       quepa midiendo el texto de verdad. */
+    const zonasLibresBloques = zonasLibresGrupos.map(grupo => {
+        const caja = cajaEtiquetaZona(grupo.celdas);
+        if (!caja) return null;
+
+        const columnasBloque = caja.columnaMax - caja.columnaMin + 1;
+        const filasBloque = caja.filaMax - caja.filaMin + 1;
+        const ancho = columnasBloque * (CELL_W + GAP) - GAP;
+        const alto = filasBloque * (CELL_H + GAP) - GAP;
+        const color = normalizarColor(grupo.color, COLOR_ZONA_LIBRE_DEFECTO);
+        const texto = String(grupo.nombre || 'Zona libre');
+
+        return {
+            texto,
+            color,
+            textoColor: colorTextoContraste(color),
+            x: (caja.columnaMin - 1) * (CELL_W + GAP),
+            y: (caja.filaMin - 1) * (CELL_H + GAP),
+            ancho,
+            alto,
+            fontSize: ajustarFuenteEtiquetaImpresion(
+                texto,
+                Math.max(4, ancho - 6),
+                Math.max(4, alto - 4),
+                grupo.tamanioFuente
+            )
+        };
+    }).filter(Boolean);
+
     return {
         celdasHTML,
         bordesEquipoHTML,
@@ -4318,6 +4734,7 @@ function construirBloquesPlano(panel, layout) {
         rolesHTML,
         clientesHTML,
         zonasLibresHTML,
+        zonasLibresBloques,
         totalEquipos,
         equiposList
     };
@@ -4429,6 +4846,50 @@ function cssBandasCliente({ bandaCliente, celdasAngostas, altoBanda, CELL_H, FON
     `;
 }
 
+/* HTML de las etiquetas de zona libre en la versión IMPRESA.
+   Se posicionan con el mismo origen y las mismas medidas que las celdas
+   (desplazadas por el padding de la cuadrícula), así lo que se ve en pantalla y
+   lo que sale en el PDF quedan idénticos. */
+function etiquetasZonasLibresHTML(bloques, GRID_PADDING) {
+    if (!Array.isArray(bloques) || !bloques.length) return '';
+    const escapar = texto => String(texto).replace(/[&<>"]/g, caracter => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'
+    })[caracter]);
+
+    return bloques.map(b => `
+                                    <div class="etiqueta-zona-libre-print" style="left:${b.x + GRID_PADDING}px;top:${b.y + GRID_PADDING}px;width:${b.ancho}px;height:${b.alto}px;font-size:${b.fontSize}px;--zona-color:${b.color};--zona-texto:${b.textoColor};">${escapar(b.texto)}</div>`).join('');
+}
+
+/* Reglas de la etiqueta impresa. Van dentro del HTML generado (y no en una hoja
+   externa) porque el PDF no carga las hojas de la app: así la vista previa y el
+   documento salen con el mismo estilo garantizado. */
+function cssEtiquetasZonasLibres() {
+    return `
+                .etiqueta-zona-libre-print {
+                    position: absolute;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 0 2px;
+                    box-sizing: border-box;
+                    overflow: hidden;
+                    background: var(--zona-color, #e2e8f0);
+                    color: var(--zona-texto, #1f2937);
+                    border-radius: 3px;
+                    font-weight: 700;
+                    line-height: 1.15;
+                    letter-spacing: .02em;
+                    text-align: center;
+                    /* El tamaño ya se ajustó para que el texto quepa: no conviene
+                       partir palabras ni meter guiones. */
+                    word-break: normal;
+                    overflow-wrap: normal;
+                    hyphens: none;
+                    pointer-events: none;
+                    z-index: 3;
+                }`;
+}
+
 function generarHTMLVistaPrevia(panel) {
     const piso = pisos.find(p => Number(p.IdPiso) === Number(panel.idPiso));
     const nombrePiso = piso ? piso.Nombre : '';
@@ -4445,8 +4906,10 @@ function generarHTMLVistaPrevia(panel) {
     const {
         celdasHTML, bordesEquipoHTML, etiquetasEquipoHTML,
         celdasAngostas, bandaCliente, altoBanda, filasTabla, rolesHTML,
-        clientesHTML, zonasLibresHTML, totalEquipos
+        clientesHTML, zonasLibresHTML, zonasLibresBloques, totalEquipos
     } = bloques;
+
+    const etiquetasZonasHTML = etiquetasZonasLibresHTML(zonasLibresBloques, GRID_PADDING);
 
     const html = `
         <!DOCTYPE html>
@@ -4469,6 +4932,7 @@ function generarHTMLVistaPrevia(panel) {
                 .celda-hostname { font-size: ${FONT_HOST}rem; }
                 .celda-ip       { font-size: ${FONT_IP}rem; }
                 ${cssBandasCliente({ bandaCliente, celdasAngostas, altoBanda, CELL_H, FONT_HOST, FONT_IP })}
+                ${cssEtiquetasZonasLibres()}
                 .marca-propuesta {
                     display: inline-flex; flex-direction: column; max-width: 250px; margin-bottom: 5px;
                     padding: 4px 8px; border: 1px solid var(--plano-oro); border-radius: 6px;
@@ -4520,6 +4984,7 @@ function generarHTMLVistaPrevia(panel) {
                                     ${celdasHTML}
                                     ${bordesEquipoHTML}
                                     ${etiquetasEquipoHTML}
+                                    ${etiquetasZonasHTML}
                                 </div>
                             </div>
                         </div>
@@ -4660,8 +5125,10 @@ function generarHTMLParaPDF(panel) {
     const {
         celdasHTML, bordesEquipoHTML, etiquetasEquipoHTML,
         celdasAngostas, bandaCliente, altoBanda, filasTabla, rolesHTML,
-        clientesHTML, zonasLibresHTML, totalEquipos
+        clientesHTML, zonasLibresHTML, zonasLibresBloques, totalEquipos
     } = bloques;
+
+    const etiquetasZonasHTML = etiquetasZonasLibresHTML(zonasLibresBloques, GRID_PADDING);
 
     const cssFinal = CSS_PDF.replace('var(--pdf-orientation, landscape)', orientacionPagina);
 
@@ -4686,6 +5153,7 @@ function generarHTMLParaPDF(panel) {
                 .celda-hostname { font-size: ${FONT_HOST}rem; }
                 .celda-ip       { font-size: ${FONT_IP}rem; }
                 ${cssBandasCliente({ bandaCliente, celdasAngostas, altoBanda, CELL_H, FONT_HOST, FONT_IP })}
+                ${cssEtiquetasZonasLibres()}
             </style>
         </head>
         <body>
@@ -4709,6 +5177,7 @@ function generarHTMLParaPDF(panel) {
                         ${celdasHTML}
                         ${bordesEquipoHTML}
                         ${etiquetasEquipoHTML}
+                        ${etiquetasZonasHTML}
                     </div>
                 </div>
             </div>
@@ -4826,6 +5295,44 @@ document.addEventListener('keydown', (ev) => {
         ev.preventDefault();
         abrirModalZonaLibre();
         return;
+    }
+});
+
+/* =========================================================
+   ATAJOS: Escape cierra SIEMPRE el modal abierto
+   El atajo anterior solo responde cuando hay un modo activo (Zona Libre o
+   Edición). Los modales que se abren desde el panel lateral —confirmación,
+   mover entre pisos, nombre de la zona— quedaban sin salida con Escape.
+   Se cierran en el mismo orden de apilado en que se muestran.
+   ========================================================= */
+document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    /* Un diálogo de SweetAlert abierto manda: su Escape no debe cerrar además
+       el modal que está detrás. */
+    if (document.querySelector('.swal2-container')) return;
+    /* Con un modo activo (Zona Libre / Edición) el Escape ya lo cancela el
+       atajo de arriba: aquí no se cierra nada más para no hacer dos cosas. */
+    if (modoZonaLibre || modoEdicion) return;
+
+    if (modalZonaLibre.style.display === 'flex') {
+        if (modalZonaLibreAceptar.disabled) return;
+        ev.preventDefault();
+        modalZonaLibreCancelar.click();
+        return;
+    }
+    if (modalMover && modalMover.style.display === 'flex') {
+        ev.preventDefault();
+        moverCancelar.click();
+        return;
+    }
+    if (modal.style.display === 'flex') {
+        ev.preventDefault();
+        modalCancelar.click();
+        return;
+    }
+    if (panelLateral?.classList.contains('abierto')) {
+        ev.preventDefault();
+        cerrarLateral();
     }
 });
 

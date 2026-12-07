@@ -273,9 +273,10 @@ contextBridge.exposeInMainWorld('api', {
 
 
         listarZonasLibres:  (idPiso)                          => ipcRenderer.invoke('plano:listarZonasLibres', idPiso),
-        guardarZonaLibre:   (idPiso, nombre, color, celdas)   => ipcRenderer.invoke('plano:guardarZonaLibre', idPiso, nombre, color, celdas),
-        actualizarZonaLibre: (idPiso, nombreActual, colorActual, nombre, color, celdas) =>
-            ipcRenderer.invoke('plano:actualizarZonaLibre', idPiso, nombreActual, colorActual, nombre, color, celdas),
+        guardarZonaLibre:   (idPiso, nombre, color, celdas, tamanioFuente)   =>
+            ipcRenderer.invoke('plano:guardarZonaLibre', idPiso, nombre, color, celdas, tamanioFuente),
+        actualizarZonaLibre: (idPiso, nombreActual, colorActual, nombre, color, celdas, tamanioFuente) =>
+            ipcRenderer.invoke('plano:actualizarZonaLibre', idPiso, nombreActual, colorActual, nombre, color, celdas, tamanioFuente),
         eliminarZonaLibre:  (idPiso, nombre, color)           => ipcRenderer.invoke('plano:eliminarZonaLibre', idPiso, nombre, color),
 
         exportarPDF: (opciones) => ipcRenderer.invoke('plano:exportarPDF', opciones)

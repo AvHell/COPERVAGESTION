@@ -243,7 +243,16 @@
                 <label for="zona-libre-color">Color</label>
                 <div class="color-picker-field">
                     <input type="color" id="zona-libre-color" value="#14B8A6" aria-label="Color de la zona libre">
-                    <span>Rellena las celdas libres del plano con este color. El nombre se ve al pasar el ratón por encima.</span>
+                    <span>Rellena las celdas libres del plano con este color. El nombre se muestra como etiqueta centrada sobre la zona.</span>
+                </div>
+            </div>
+            <div class="campo-zona">
+                <label for="zona-libre-fuente">Tamaño de letra (px)</label>
+                <div class="color-picker-field">
+                    <input type="number" id="zona-libre-fuente" min="6" max="96" step="0.5"
+                           inputmode="decimal" placeholder="Automático"
+                           aria-describedby="zona-libre-fuente-ayuda">
+                    <span id="zona-libre-fuente-ayuda">Déjalo vacío para que la etiqueta se ajuste sola al espacio marcado. Si escribes un valor y no cabe, se reduce automáticamente.</span>
                 </div>
             </div>
             <p id="zona-libre-celdas" style="font-size:0.85rem;color:#7f8c8d;margin-top:8px;"></p>

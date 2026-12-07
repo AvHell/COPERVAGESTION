@@ -633,9 +633,12 @@ body {
     padding: 5px 9px;
     border-radius: 6px;
     white-space: nowrap;
-    opacity: 0;
+    /* Se oculta con display:none y no con opacity:0: un cuadro invisible
+       sigue contando para el desbordamiento del contenedor y, como este
+       tooltip es más ancho que su botón, bastaba para que apareciera la
+       barra de desplazamiento horizontal en toda tabla de acciones. */
+    display: none;
     pointer-events: none;
-    transition: opacity 0.15s ease, transform 0.15s ease;
     z-index: 100;
     box-shadow: 0 4px 12px -2px rgba(46,50,40,0.25);
     font-family: var(--font-sans);
@@ -650,17 +653,42 @@ body {
     border-width: 5px;
     border-style: solid;
     border-color: var(--tierra-carbon) transparent transparent transparent;
-    opacity: 0;
+    display: none;
     pointer-events: none;
-    transition: opacity 0.15s ease, transform 0.15s ease;
     z-index: 100;
 }
 .btn-accion:hover::after,
 .btn-accion:hover::before,
 .btn-accion:focus-visible::after,
 .btn-accion:focus-visible::before {
-    opacity: 1;
+    display: block;
+    animation: tooltip-accion 0.15s ease;
     transform: translateX(-50%) translateY(0);
+}
+@keyframes tooltip-accion {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+
+/* Dentro de la columna de acciones el tooltip se ancla a la derecha de su
+   botón: al estar esa columna al final de la tabla, un tooltip centrado se
+   salía por el borde derecho del contenedor (que tiene overflow-x) y hacía
+   aparecer la barra de desplazamiento al pasar el ratón. */
+.acciones-tabla .btn-accion::after {
+    left: auto;
+    right: 0;
+    transform: translateY(4px);
+}
+.acciones-tabla .btn-accion::before {
+    left: auto;
+    right: calc(50% - 5px);
+    transform: translateY(4px);
+}
+.acciones-tabla .btn-accion:hover::after,
+.acciones-tabla .btn-accion:hover::before,
+.acciones-tabla .btn-accion:focus-visible::after,
+.acciones-tabla .btn-accion:focus-visible::before {
+    transform: translateY(0);
 }
 .btn-accion:hover {
     background: var(--tierra-crema);

@@ -1,4 +1,7 @@
 const { getPool, sql } = require('./conexion');
+/* El mapa de Mantenimientos hereda del plano visual el tamaño de letra de las
+   etiquetas de zona libre, así que necesita saber si la columna ya existe. */
+const { hayColumnaTamanioFuente } = require('./plano');
 
 async function listarPisos() {
     const pool = await getPool();
@@ -62,10 +65,11 @@ async function obtenerPlano(idPiso) {
     /* Zonas libres: son las marcas de color/texto que se pintan en el plano
        visual (PlanoZonasLibres, una fila por celda). Se envían al renderer
        para que el mapa de mantenimientos se vea igual que el plano. */
+    const conTamanio = await hayColumnaTamanioFuente(pool);
     const zonasLibresResult = await pool.request()
         .input('IdPiso', sql.Int, idPiso)
         .query(`
-            SELECT Nombre, Color, Fila, Columna
+            SELECT Nombre, Color, Fila, Columna${conTamanio ? ', TamanioFuente' : ''}
             FROM PlanoZonasLibres
             WHERE IdPiso = @IdPiso
             ORDER BY Fila, Columna

@@ -448,17 +448,56 @@ async function swapEntrePisos(idUsuario, idEquipoA, idEquipoB,
    ZONAS LIBRES
    ========================================================= */
 
+/* Tamaño de letra de la etiqueta de la zona libre (px). Vive en la columna
+   PlanoZonasLibres.TamanioFuente: NULL = automático (el plano lo calcula según
+   el espacio marcado). Se guarda en todas las filas del grupo Nombre+Color
+   porque una zona libre es el grupo completo, no una celda suelta. */
+const TAMANIO_FUENTE_MIN = 6;
+const TAMANIO_FUENTE_MAX = 96;
+
+/* La columna se añadió con scripts/plano-zonas-libres-fuente.sql. En una base
+   sin esa migración el módulo debe seguir funcionando (todo en automático), así
+   que la existencia se comprueba una sola vez por proceso y se recuerda. */
+let soportaTamanioFuente = null;
+async function hayColumnaTamanioFuente(pool) {
+    if (soportaTamanioFuente !== null) return soportaTamanioFuente;
+    try {
+        const r = await pool.request().query(
+            `SELECT COL_LENGTH('dbo.PlanoZonasLibres', 'TamanioFuente') AS Largo`
+        );
+        soportaTamanioFuente = r.recordset?.[0]?.Largo != null;
+    } catch {
+        soportaTamanioFuente = false;
+    }
+    return soportaTamanioFuente;
+}
+
+/* Acepta 14, "14", "14,5" o vacío. Vacío / 0 / no numérico = automático (null). */
+function normalizarTamanioFuente(valor) {
+    if (valor === null || valor === undefined || valor === '') return null;
+    const numero = Number(String(valor).trim().replace(',', '.'));
+    if (!Number.isFinite(numero) || numero <= 0) return null;
+    const acotado = Math.min(TAMANIO_FUENTE_MAX, Math.max(TAMANIO_FUENTE_MIN, numero));
+    return Math.round(acotado * 10) / 10;
+}
+
 async function listarZonasLibres(idPiso) {
     const pool = await getPool();
+    const conTamanio = await hayColumnaTamanioFuente(pool);
     const r = await pool.request()
         .input('IdPiso', sql.Int, idPiso)
         .query(`
-            SELECT IdZonaLibre, Nombre, Color, Fila, Columna
+            SELECT IdZonaLibre, Nombre, Color, Fila, Columna${conTamanio ? ', TamanioFuente' : ''}
             FROM PlanoZonasLibres
             WHERE IdPiso = @IdPiso
             ORDER BY IdZonaLibre
         `);
-    return r.recordset;
+    /* Sin la columna se devuelve null (= automático) para que el renderer no
+       tenga que distinguir entre bases migradas y no migradas. */
+    return r.recordset.map(zona => ({
+        ...zona,
+        TamanioFuente: zona.TamanioFuente == null ? null : Number(zona.TamanioFuente)
+    }));
 }
 
 /* Dos celdas son del mismo grupo de zona libre cuando coinciden Nombre+Color
@@ -469,7 +508,7 @@ function esMismoGrupoZonaLibre(zona, nombre, color) {
         String(zona.Color || '').toLowerCase() === String(color || '').toLowerCase();
 }
 
-async function guardarZonaLibre(idUsuario, idPiso, nombre, color, celdas) {
+async function guardarZonaLibre(idUsuario, idPiso, nombre, color, celdas, tamanioFuente = null) {
     const nombreLimpio = String(nombre || '').trim();
     if (!nombreLimpio) return { ok: false, mensaje: 'El texto de la zona libre es obligatorio.' };
     if (!idPiso) return { ok: false, mensaje: 'Selecciona un piso antes de guardar la zona libre.' };
@@ -478,6 +517,23 @@ async function guardarZonaLibre(idUsuario, idPiso, nombre, color, celdas) {
     if (!nuevas.length) return { ok: false, mensaje: 'Selecciona al menos una celda libre.' };
 
     const pool = await getPool();
+    const conTamanio = await hayColumnaTamanioFuente(pool);
+    const tamanio = conTamanio ? normalizarTamanioFuente(tamanioFuente) : null;
+
+    /* El tamaño de letra es propiedad del grupo, no de la celda: se aplica a
+       todas las filas de esa zona (incluidas las de tramos anteriores) antes de
+       insertar las celdas nuevas. */
+    if (conTamanio) {
+        await pool.request()
+            .input('IdPiso', sql.Int, idPiso)
+            .input('Nombre', sql.NVarChar(100), nombreLimpio)
+            .input('Color', sql.VarChar(20), color)
+            .input('Tamanio', sql.Decimal(5, 1), tamanio)
+            .query(`UPDATE PlanoZonasLibres
+                    SET TamanioFuente = @Tamanio
+                    WHERE IdPiso = @IdPiso AND Nombre = @Nombre AND Color = @Color`);
+    }
+
 
     /* Un mismo Nombre+Color SÍ puede repetirse: cada marcado nuevo se suma al
        grupo existente, de modo que una zona puede quedar formada por varios
@@ -527,14 +583,20 @@ async function guardarZonaLibre(idUsuario, idPiso, nombre, color, celdas) {
 
     try {
         for (const celda of aInsertar) {
-            await new sql.Request(tx)
+            const peticion = new sql.Request(tx)
                 .input('IdPiso', sql.Int, idPiso)
                 .input('Nombre', sql.NVarChar(100), nombreLimpio)
                 .input('Color', sql.VarChar(20), color)
                 .input('Fila', sql.Int, celda.fila)
-                .input('Columna', sql.Int, celda.columna)
-                .query(`INSERT INTO PlanoZonasLibres (IdPiso, Nombre, Color, Fila, Columna)
-                        VALUES (@IdPiso, @Nombre, @Color, @Fila, @Columna)`);
+                .input('Columna', sql.Int, celda.columna);
+            if (conTamanio) peticion.input('Tamanio', sql.Decimal(5, 1), tamanio);
+            await peticion.query(
+                conTamanio
+                    ? `INSERT INTO PlanoZonasLibres (IdPiso, Nombre, Color, Fila, Columna, TamanioFuente)
+                       VALUES (@IdPiso, @Nombre, @Color, @Fila, @Columna, @Tamanio)`
+                    : `INSERT INTO PlanoZonasLibres (IdPiso, Nombre, Color, Fila, Columna)
+                       VALUES (@IdPiso, @Nombre, @Color, @Fila, @Columna)`
+            );
         }
 
         await tx.commit();
@@ -551,7 +613,7 @@ async function guardarZonaLibre(idUsuario, idPiso, nombre, color, celdas) {
    (borra el anterior y vuelve a insertar) para que renombrar, recolorear y
    mover celdas sea una sola operación coherente. Si no llegan celdas solo se
    renombra/recolorea conservando las celdas existentes. */
-async function actualizarZonaLibre(idUsuario, idPiso, nombreActual, colorActual, nombre, color, celdas) {
+async function actualizarZonaLibre(idUsuario, idPiso, nombreActual, colorActual, nombre, color, celdas, tamanioFuente = null) {
     const nombreLimpio = String(nombre || '').trim();
     const actualLimpio = String(nombreActual || '').trim();
     if (!nombreLimpio) return { ok: false, mensaje: 'El texto de la zona libre es obligatorio.' };
@@ -559,6 +621,8 @@ async function actualizarZonaLibre(idUsuario, idPiso, nombreActual, colorActual,
 
     const nuevas = normalizarCeldas(celdas);
     const pool = await getPool();
+    const conTamanio = await hayColumnaTamanioFuente(pool);
+    const tamanio = conTamanio ? normalizarTamanioFuente(tamanioFuente) : null;
 
     /* Nombre+Color puede repetirse: si el grupo destino ya existe, el resultado
        es la suma de sus celdas (una zona puede ocupar varios tramos del piso). */
@@ -577,18 +641,41 @@ async function actualizarZonaLibre(idUsuario, idPiso, nombreActual, colorActual,
                           AND (@ColorActual IS NULL OR Color = @ColorActual OR Color IS NULL)`);
 
             for (const celda of nuevas) {
-                await new sql.Request(tx)
+                const peticion = new sql.Request(tx)
                     .input('IdPiso', sql.Int, idPiso)
                     .input('Nombre', sql.NVarChar(100), nombreLimpio)
                     .input('Color', sql.VarChar(20), color)
                     .input('Fila', sql.Int, celda.fila)
-                    .input('Columna', sql.Int, celda.columna)
-                    .query(`INSERT INTO PlanoZonasLibres (IdPiso, Nombre, Color, Fila, Columna)
-                            SELECT @IdPiso, @Nombre, @Color, @Fila, @Columna
-                            WHERE NOT EXISTS (
-                                SELECT 1 FROM PlanoZonasLibres
-                                WHERE IdPiso = @IdPiso AND Fila = @Fila AND Columna = @Columna
-                            )`);
+                    .input('Columna', sql.Int, celda.columna);
+                if (conTamanio) peticion.input('Tamanio', sql.Decimal(5, 1), tamanio);
+                await peticion.query(
+                    conTamanio
+                        ? `INSERT INTO PlanoZonasLibres (IdPiso, Nombre, Color, Fila, Columna, TamanioFuente)
+                           SELECT @IdPiso, @Nombre, @Color, @Fila, @Columna, @Tamanio
+                           WHERE NOT EXISTS (
+                               SELECT 1 FROM PlanoZonasLibres
+                               WHERE IdPiso = @IdPiso AND Fila = @Fila AND Columna = @Columna
+                           )`
+                        : `INSERT INTO PlanoZonasLibres (IdPiso, Nombre, Color, Fila, Columna)
+                           SELECT @IdPiso, @Nombre, @Color, @Fila, @Columna
+                           WHERE NOT EXISTS (
+                               SELECT 1 FROM PlanoZonasLibres
+                               WHERE IdPiso = @IdPiso AND Fila = @Fila AND Columna = @Columna
+                           )`
+                );
+            }
+
+            /* El tamaño de letra pertenece al grupo, no a la celda: se iguala en
+               los tramos del grupo destino que no se acaban de insertar. */
+            if (conTamanio) {
+                await new sql.Request(tx)
+                    .input('IdPiso', sql.Int, idPiso)
+                    .input('Nombre', sql.NVarChar(100), nombreLimpio)
+                    .input('Color', sql.VarChar(20), color)
+                    .input('Tamanio', sql.Decimal(5, 1), tamanio)
+                    .query(`UPDATE PlanoZonasLibres
+                            SET TamanioFuente = @Tamanio
+                            WHERE IdPiso = @IdPiso AND Nombre = @Nombre AND Color = @Color`);
             }
 
             await tx.commit();
@@ -607,8 +694,9 @@ async function actualizarZonaLibre(idUsuario, idPiso, nombreActual, colorActual,
         .input('ColorActual', sql.VarChar(20), colorActual)
         .input('Nombre', sql.NVarChar(100), nombreLimpio)
         .input('Color', sql.VarChar(20), color)
+        .input('Tamanio', sql.Decimal(5, 1), tamanio)
         .query(`UPDATE PlanoZonasLibres
-                SET Nombre = @Nombre, Color = @Color
+                SET Nombre = @Nombre, Color = @Color${conTamanio ? ', TamanioFuente = @Tamanio' : ''}
                 WHERE IdPiso = @IdPiso
                   AND Nombre = @NombreActual
                   AND ((@ColorActual IS NULL AND Color IS NULL) OR Color = @ColorActual)`);
@@ -1188,6 +1276,9 @@ module.exports = {
     asignar, mover, quitar, intercambiar,
     moverEntrePisos, swapEntrePisos,
     listarZonasLibres, guardarZonaLibre, actualizarZonaLibre, eliminarZonaLibre,
+    /* Lo usa Mantenimientos: el mapa de ese módulo hereda del plano visual el
+       tamaño de letra de las etiquetas de zona libre. */
+    hayColumnaTamanioFuente,
     listarEscenariosFuturos, crearEscenarioFuturo, obtenerUbicacionesFuturas,
     moverEquipoEnEscenarioFuturo, actualizarEquipoEnEscenarioFuturo, eliminarEscenarioFuturo,
     quitarEquipoEnEscenarioFuturo, agregarEquipoEnEscenarioFuturo

@@ -178,10 +178,146 @@ function crearCelda(fila, columna, equipo, zonaLibre = null) {
     return celda;
 }
 
-/* Las zonas libres del plano visual se pintan como una etiqueta centrada sobre
-   el bloque de celdas que abarcan. La posición se calcula midiendo las celdas
-   reales del mapa (no con medidas fijas) para que siempre cuadre con la
-   cuadrícula, sin importar el tamaño de la ventana. */
+/* =========================================================
+   ETIQUETAS DE ZONA LIBRE (heredadas del plano visual)
+   El mapa de mantenimientos comparte con el plano el criterio completo:
+     · la caja es el RECTÁNGULO MÁXIMO formado solo por celdas marcadas, así la
+       etiqueta nunca invade celdas ajenas (zonas en L, en cruz, tramos sueltos
+       o huecos interiores);
+     · el tamaño de letra es el guardado en PlanoZonasLibres.TamanioFuente y
+       solo se reduce si no cabe en el espacio marcado; si está en automático se
+       busca el mayor que quepa midiendo la etiqueta ya montada (sin coeficientes
+       adivinados, con la tipografía real del mapa).
+   ========================================================= */
+const FUENTE_ZONA_MIN = 6;
+const FUENTE_ZONA_MAX = 96;
+
+/* Mismo criterio que el plano visual: sobre un color oscuro la etiqueta se
+   escribe en blanco (y sin la sombra clara, que la emborronaría) para que el
+   nombre se lea sobre cualquier color elegido en el plano. */
+function colorTextoContraste(color) {
+    const hex = String(color || '').trim().replace('#', '');
+    const completo = hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex;
+    if (!/^[0-9a-f]{6}$/i.test(completo)) return '#1e293b';
+    const r = parseInt(completo.substr(0, 2), 16);
+    const g = parseInt(completo.substr(2, 2), 16);
+    const b = parseInt(completo.substr(4, 2), 16);
+    const luminancia = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return luminancia < 0.6 ? '#ffffff' : '#1e293b';
+}
+
+function cajaEtiquetaZona(celdas) {
+    if (!celdas.length) return null;
+
+    const marcadas = new Set(celdas.map(c => `${Number(c.fila)}:${Number(c.columna)}`));
+    const filas = [...new Set(celdas.map(c => Number(c.fila)))].sort((a, b) => a - b);
+    const columnas = [...new Set(celdas.map(c => Number(c.columna)))].sort((a, b) => a - b);
+    const colMin = columnas[0];
+    const colMax = columnas[columnas.length - 1];
+    const anchoRango = colMax - colMin + 1;
+
+    /* Se recorre el rango REAL de columnas (no compactado): un hueco entre
+       celdas marcadas corta el rectángulo en lugar de unirlas. */
+    const alturas = new Array(anchoRango).fill(0);
+    let mejor = null;
+
+    for (const fila of filas) {
+        for (let i = 0; i < anchoRango; i++) {
+            alturas[i] = marcadas.has(`${fila}:${colMin + i}`) ? alturas[i] + 1 : 0;
+        }
+
+        const pila = [];
+        for (let i = 0; i <= anchoRango; i++) {
+            const actual = i === anchoRango ? 0 : alturas[i];
+            while (pila.length && alturas[pila[pila.length - 1]] >= actual) {
+                const alto = alturas[pila.pop()];
+                const desde = pila.length ? pila[pila.length - 1] + 1 : 0;
+                const ancho = i - desde;
+                const area = alto * ancho;
+                if (alto > 0 && (!mejor || area > mejor.area ||
+                    (area === mejor.area && ancho > mejor.ancho))) {
+                    mejor = { area, ancho, alto, desde, hasta: i - 1, filaAbajo: fila };
+                }
+            }
+            pila.push(i);
+        }
+    }
+
+    if (!mejor) return null;
+    return {
+        filaMin: mejor.filaAbajo - mejor.alto + 1,
+        filaMax: mejor.filaAbajo,
+        columnaMin: colMin + mejor.desde,
+        columnaMax: colMin + mejor.hasta
+    };
+}
+
+/* Devuelve el tamaño final (px) de la etiqueta. `preferido` es el valor guardado
+   en la base; con null se calcula automático para llenar el espacio. */
+function ajustarFuenteZonaLibre(etiqueta, texto, preferido) {
+    const estilo = getComputedStyle(etiqueta);
+    /* El relleno de la etiqueta no es espacio útil: clientWidth/scrollWidth lo
+       incluyen, así que se descuenta para medir solo el texto. */
+    const padX = (parseFloat(estilo.paddingLeft) || 0) + (parseFloat(estilo.paddingRight) || 0);
+    const padY = (parseFloat(estilo.paddingTop) || 0) + (parseFloat(estilo.paddingBottom) || 0);
+    const disponibleAncho = Math.max(4, etiqueta.clientWidth - padX);
+    const disponibleAlto = Math.max(4, etiqueta.clientHeight - padY);
+    /* Interlineado relativo real del CSS (line-height 1.1 hoy), sin fijarlo aquí. */
+    const ratioInterlinea = (parseFloat(estilo.lineHeight) / parseFloat(estilo.fontSize)) || 1.1;
+
+    const palabras = String(texto?.textContent || etiqueta.textContent || '')
+        .trim().split(/\s+/).filter(Boolean);
+    /* Nombres de una sola palabra no se parten en varias líneas: quedarían
+       cortados a mitad de letra. */
+    const maxLineas = palabras.length > 1 ? 2 : 1;
+
+    const guardado = Number(preferido);
+    const pedido = Number.isFinite(guardado) && guardado > 0
+        ? Math.min(FUENTE_ZONA_MAX, Math.max(FUENTE_ZONA_MIN, guardado))
+        : null;
+    /* En automático el techo es el tamaño que agotaría el alto disponible para
+       las líneas permitidas (cota geométrica, sin coeficientes adivinados). */
+    const techo = pedido ?? Math.min(FUENTE_ZONA_MAX,
+        Math.max(FUENTE_ZONA_MIN, disponibleAlto / (maxLineas * ratioInterlinea)));
+
+    /* Se mide el span del texto (no el contenedor flex): un texto centrado que
+       desborda hacia arriba no siempre suma en scrollHeight, y ahí se colarían
+       tamaños demasiado grandes. */
+    const medida = texto || etiqueta;
+    const cabe = px => {
+        etiqueta.style.fontSize = `${px}px`;
+        const altoTexto = medida.getBoundingClientRect().height;
+        /* scrollWidth > clientWidth = una palabra no se parte y se sale a los
+           lados; ese tamaño no sirve aunque el alto lo permita. */
+        const anchoUtil = medida.clientWidth || disponibleAncho;
+        if (medida.scrollWidth > anchoUtil + 1) return false;
+        /* Alto real del texto contra el alto útil de la etiqueta (clientHeight del
+           span es su propia altura: ahí no sirve de referencia). */
+        if (altoTexto > disponibleAlto + 0.5) return false;
+        const lineas = Math.max(1, Math.round(altoTexto / (px * ratioInterlinea)));
+        return lineas <= maxLineas;
+    };
+
+    let bajo = FUENTE_ZONA_MIN;
+    let altoRango = techo;
+    let elegido = null;
+
+    if (cabe(altoRango)) {
+        elegido = altoRango;
+    } else {
+        for (let paso = 0; paso < 9 && altoRango - bajo > 0.4; paso++) {
+            const medio = (bajo + altoRango) / 2;
+            if (cabe(medio)) { elegido = medio; bajo = medio; }
+            else altoRango = medio;
+        }
+    }
+
+    return Math.max(FUENTE_ZONA_MIN, Math.round((elegido ?? FUENTE_ZONA_MIN) * 10) / 10);
+}
+
+/* Posición calculada midiendo las celdas reales del mapa (no con medidas fijas)
+   para que siempre cuadre con la cuadrícula, sea cual sea el tamaño de la
+   ventana. */
 function dibujarZonasLibres() {
     const contenedor = $('mapa-scroll');
     if (!contenedor) return;
@@ -193,38 +329,55 @@ function dibujarZonasLibres() {
     for (const zona of zonas) {
         const clave = `${zona.Nombre}||${zona.Color || ''}`;
         if (!grupos.has(clave)) {
-            grupos.set(clave, { nombre: zona.Nombre || '', color: zona.Color, celdas: [] });
+            grupos.set(clave, { nombre: zona.Nombre || '', color: zona.Color, celdas: [], tamanioFuente: null });
         }
-        grupos.get(clave).celdas.push({ fila: Number(zona.Fila), columna: Number(zona.Columna) });
+        const grupo = grupos.get(clave);
+        /* PlanoZonasLibres.TamanioFuente: null = automático. */
+        if (grupo.tamanioFuente == null && zona.TamanioFuente != null) {
+            const guardado = Number(zona.TamanioFuente);
+            if (Number.isFinite(guardado) && guardado > 0) grupo.tamanioFuente = guardado;
+        }
+        grupo.celdas.push({ fila: Number(zona.Fila), columna: Number(zona.Columna) });
     }
 
     const contenedorRect = contenedor.getBoundingClientRect();
     for (const grupo of grupos.values()) {
-        const filas = grupo.celdas.map(celda => celda.fila);
-        const columnas = grupo.celdas.map(celda => celda.columna);
-        const filaMin = Math.min(...filas);
-        const filaMax = Math.max(...filas);
-        const columnaMin = Math.min(...columnas);
-        const columnaMax = Math.max(...columnas);
-        const celdaInicio = mapa.querySelector(`.celda[data-fila="${filaMin}"][data-columna="${columnaMin}"]`);
-        const celdaFin = mapa.querySelector(`.celda[data-fila="${filaMax}"][data-columna="${columnaMax}"]`);
+        const caja = cajaEtiquetaZona(grupo.celdas);
+        if (!caja) continue;
+
+        const celdaInicio = mapa.querySelector(
+            `.celda[data-fila="${caja.filaMin}"][data-columna="${caja.columnaMin}"]`
+        );
+        const celdaFin = mapa.querySelector(
+            `.celda[data-fila="${caja.filaMax}"][data-columna="${caja.columnaMax}"]`
+        );
         if (!celdaInicio || !celdaFin) continue;
 
         const inicio = celdaInicio.getBoundingClientRect();
         const fin = celdaFin.getBoundingClientRect();
-        const filasBloque = filaMax - filaMin + 1;
-        const columnasBloque = columnaMax - columnaMin + 1;
 
         const etiqueta = document.createElement('div');
         etiqueta.className = 'texto-zona-libre';
-        etiqueta.textContent = grupo.nombre;
         etiqueta.dataset.zona = grupo.nombre;
+        /* Sobre colores oscuros el texto va en blanco y sin la sombra clara. */
+        const colorTexto = colorTextoContraste(grupo.color);
+        etiqueta.style.color = colorTexto;
+        if (colorTexto === '#ffffff') etiqueta.style.textShadow = 'none';
         etiqueta.style.left = `${inicio.left - contenedorRect.left - contenedor.clientLeft + contenedor.scrollLeft}px`;
         etiqueta.style.top = `${inicio.top - contenedorRect.top - contenedor.clientTop + contenedor.scrollTop}px`;
         etiqueta.style.width = `${fin.right - inicio.left}px`;
         etiqueta.style.height = `${fin.bottom - inicio.top}px`;
-        etiqueta.style.fontSize = `${Math.max(0.62, Math.min(1.3, 0.66 + Math.min(filasBloque, columnasBloque) * 0.08))}rem`;
+
+        /* El texto va en su propio span para poder medirlo con exactitud. */
+        const textoEtiqueta = document.createElement('span');
+        textoEtiqueta.className = 'texto-zona-libre__texto';
+        textoEtiqueta.textContent = grupo.nombre;
+        etiqueta.appendChild(textoEtiqueta);
         contenedor.append(etiqueta);
+
+        /* Se mide ya montada en el documento: es la única forma de saber cuánto
+           ocupa el texto con la tipografía real del mapa. */
+        etiqueta.style.fontSize = `${ajustarFuenteZonaLibre(etiqueta, textoEtiqueta, grupo.tamanioFuente)}px`;
     }
 }
 

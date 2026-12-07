@@ -250,6 +250,9 @@ body.plano-body {
     border-radius: 10px;
     border: 2px solid #cbd5e1;
     width: fit-content;
+    /* Contenedor de referencia de las etiquetas de zona libre
+       (.etiqueta-zona-libre se posiciona sobre su bloque de celdas). */
+    position: relative;
 }
 
 /* =========================================================
@@ -456,6 +459,49 @@ body.plano-body {
     padding: 2px;
     overflow: hidden;
 }
+
+/* Etiqueta con el nombre de la zona libre, encima del bloque marcado.
+   El tamaño (ancho, alto y letra) lo calcula plano-renderer.js a partir del
+   bloque real de celdas; el CSS solo aporta la caja y usa el color de la zona
+   para el fondo, con el color de texto que contrasta sobre él. */
+.etiqueta-zona-libre {
+    position: absolute;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    max-width: 100%;
+    padding: 0.18em 0.4em;
+    border-radius: 0.42em;
+    background: var(--zona-color, #14b8a6);
+    color: var(--zona-texto, #ffffff);
+    font-size: var(--zona-etiqueta-fs, 14px);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: 0.04em;
+    text-align: center;
+    text-transform: uppercase;
+    overflow: hidden;
+    /* Las palabras no se parten: si no entran, plano-renderer.js reduce la letra
+       (partirlas dejaría etiquetas ilegibles tipo "VENTA/NA"). */
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: none;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
+    pointer-events: none;
+}
+
+/* El texto va en su propio span para poder medirlo con el tamaño de letra
+   aplicado y decidir si cabe en el bloque marcado. */
+.etiqueta-zona-libre__texto {
+    display: block;
+    max-width: 100%;
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: none;
+}
+
 
 /* Grid activo en modo zona libre */
 .grid-plano.modo-zona-libre .celda.vacia {

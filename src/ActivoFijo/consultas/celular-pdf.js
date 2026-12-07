@@ -5,14 +5,17 @@ const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 
 const A4 = { ancho: 595.28, alto: 841.89 };
 const MARGEN = 36;
+/* Paleta sobria y corporativa: azul marino profundo sobre grises neutros.
+   Un documento de resguardo formal evita colores llamativos y se apoya en
+   filetes finos, buen espaciado y jerarquía tipográfica clara. */
 const COLOR = {
-    texto: rgb(0.06, 0.09, 0.16),
-    suave: rgb(0.28, 0.35, 0.45),
-    primario: rgb(0.12, 0.31, 0.75),
-    acento: rgb(0.04, 0.65, 0.75),
-    linea: rgb(0.72, 0.82, 0.94),
-    banda: rgb(0.91, 0.95, 1),
-    fondoCelda: rgb(0.98, 0.99, 1),
+    texto: rgb(0.09, 0.11, 0.15),
+    suave: rgb(0.38, 0.42, 0.48),
+    primario: rgb(0.10, 0.17, 0.30),
+    acento: rgb(0.10, 0.17, 0.30),
+    linea: rgb(0.80, 0.82, 0.86),
+    banda: rgb(0.95, 0.96, 0.97),
+    fondoCelda: rgb(1, 1, 1),
     blanco: rgb(1, 1, 1)
 };
 
@@ -125,11 +128,22 @@ async function generarPDFResponsivaCelular(datos) {
         color: opciones.color || COLOR.texto
     });
 
+    /* Encabezado de sección formal: banda gris clara, filete vertical de
+       acento y regla inferior fina, con el título en mayúsculas y color
+       institucional. Misma altura que la versión anterior para no alterar
+       el reparto vertical de la página. */
     const tituloSeccion = titulo => {
         pagina.drawRectangle({
-            x: MARGEN, y: y - 17, width: anchoUtil, height: 17, color: COLOR.primario
+            x: MARGEN, y: y - 18, width: anchoUtil, height: 18, color: COLOR.banda
         });
-        textoPDF(titulo, MARGEN + 7, y - 12, { size: 8.5, font: negrita, color: COLOR.blanco });
+        pagina.drawRectangle({
+            x: MARGEN, y: y - 18, width: 3.5, height: 18, color: COLOR.primario
+        });
+        textoPDF(titulo, MARGEN + 11, y - 12, { size: 8.4, font: negrita, color: COLOR.primario });
+        pagina.drawLine({
+            start: { x: MARGEN, y: y - 18 }, end: { x: MARGEN + anchoUtil, y: y - 18 },
+            thickness: 0.8, color: COLOR.linea
+        });
         y -= 23;
     };
 
@@ -139,9 +153,10 @@ async function generarPDFResponsivaCelular(datos) {
             color: COLOR.fondoCelda, borderColor: COLOR.linea, borderWidth: 0.65
         });
         pagina.drawRectangle({
-            x, y: top - 2.5, width: ancho, height: 2.5, color: COLOR.acento
+            x, y: top - 1.6, width: ancho, height: 1.6, color: COLOR.acento
         });
-        textoPDF(etiqueta, x + 6, top - 11, { size: 7, font: negrita, color: COLOR.primario });
+        textoPDF(compatibleTexto(etiqueta).toUpperCase(), x + 6, top - 11,
+            { size: 7, font: negrita, color: COLOR.primario });
         dividirTexto(valor, normal, 8.1, ancho - 12, 3).forEach((linea, index) =>
             textoPDF(linea, x + 6, top - 22 - index * 8.8, { size: 8.1 }));
     };
@@ -170,7 +185,8 @@ async function generarPDFResponsivaCelular(datos) {
         pagina.drawRectangle({
             x: MARGEN, y: y - 3, width: 3, height: alto, color: COLOR.acento
         });
-        textoPDF(etiqueta, MARGEN + 9, y - 12, { size: 7.2, font: negrita, color: COLOR.primario });
+        textoPDF(compatibleTexto(etiqueta).toUpperCase(), MARGEN + 9, y - 12,
+            { size: 7.2, font: negrita, color: COLOR.primario });
         lineas.forEach((linea, index) =>
             textoPDF(linea, MARGEN + 9, y - 23 - index * 10, { size: 8.2 }));
         y -= alto + 7;
@@ -187,8 +203,14 @@ async function generarPDFResponsivaCelular(datos) {
     const tamanoTitulo = 14;
     const xTitulo = (A4.ancho - negrita.widthOfTextAtSize(titulo, tamanoTitulo)) / 2;
     textoPDF(titulo, xTitulo, y - 30, { size: tamanoTitulo, font: negrita, color: COLOR.primario });
-    pagina.drawRectangle({
-        x: MARGEN, y: y - 57, width: anchoUtil, height: 2, color: COLOR.acento
+    /* Doble filete bajo el título: el clásico remate de documento oficial. */
+    pagina.drawLine({
+        start: { x: MARGEN, y: y - 55 }, end: { x: MARGEN + anchoUtil, y: y - 55 },
+        thickness: 1.1, color: COLOR.primario
+    });
+    pagina.drawLine({
+        start: { x: MARGEN, y: y - 57.5 }, end: { x: MARGEN + anchoUtil, y: y - 57.5 },
+        thickness: 0.5, color: COLOR.linea
     });
     y -= 64;
 

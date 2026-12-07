@@ -2448,15 +2448,15 @@ ipcMain.handle('plano:swapEntrePisos', async (_e, datos) => {
 
 ipcMain.handle('plano:listarZonasLibres', async (_e, idPiso) => { const err = requerirSesion('plano:ver'); if (err) return err; return await planoDB.listarZonasLibres(idPiso); });
 
-ipcMain.handle('plano:guardarZonaLibre', async (_e, idPiso, nombre, color, celdas) => {
+ipcMain.handle('plano:guardarZonaLibre', async (_e, idPiso, nombre, color, celdas, tamanioFuente) => {
     const err = requerirSesion('plano:zonas:gestionar'); if (err) return err;
-    return await planoDB.guardarZonaLibre(usuarioActual.IdUsuario, idPiso, nombre, color, celdas);
+    return await planoDB.guardarZonaLibre(usuarioActual.IdUsuario, idPiso, nombre, color, celdas, tamanioFuente);
 });
 
-ipcMain.handle('plano:actualizarZonaLibre', async (_e, idPiso, nombreActual, colorActual, nombre, color, celdas) => {
+ipcMain.handle('plano:actualizarZonaLibre', async (_e, idPiso, nombreActual, colorActual, nombre, color, celdas, tamanioFuente) => {
     const err = requerirSesion('plano:zonas:gestionar'); if (err) return err;
     return await planoDB.actualizarZonaLibre(
-        usuarioActual.IdUsuario, idPiso, nombreActual, colorActual, nombre, color, celdas
+        usuarioActual.IdUsuario, idPiso, nombreActual, colorActual, nombre, color, celdas, tamanioFuente
     );
 });
 

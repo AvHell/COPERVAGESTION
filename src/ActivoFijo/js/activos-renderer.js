@@ -683,7 +683,19 @@ function nombreTipoPieza(tipo) {
     return nombre.charAt(0).toUpperCase() + nombre.slice(1);
 }
 
-/** Identidad legible de una pieza: "Dell P2419H (serie CN0K1) ×2". */
+/** Capacidad legible de una pieza DISCO, leída de su JSON `Detalles`.
+    Se resuelve en cada llamada para que el módulo compartido pueda cargarse
+    después de este archivo sin dejar el maestro en blanco. */
+function capacidadDePiezaDisco(p) {
+    const mod = (typeof window !== 'undefined' && window.FormatoAlmacenamiento)
+        || (typeof Almacenamiento !== 'undefined' ? Almacenamiento : null);
+    if (!mod || typeof mod.normalizarDisco !== 'function') return '';
+    try { return mod.normalizarDisco(p).capacidad || ''; } catch (_) { return ''; }
+}
+
+/** Identidad legible de una pieza: "Dell P2419H (serie CN0K1) ×2".
+    Un DISCO agrega su capacidad física ("WD Blue · 3.64 TB") para que el
+    maestro diga exactamente lo mismo que la pestaña Almacenamiento. */
 function identidadPieza(p) {
     const marcaModelo = [p && p.Marca, p && p.Modelo].filter(Boolean).join(' ').trim();
     const ids = [];
@@ -693,8 +705,14 @@ function identidadPieza(p) {
        muestra cuando no hay serie ni identificador que la hagan legible. */
     if (ids.length === 0 && p && p.Clave) ids.push(`clave ${p.Clave}`);
 
+    /* El disco físico lleva su capacidad: es el dato que el colector sí
+       reporta y el que el maestro debe mostrar igual que la ficha. */
+    const esDisco = String((p && p.TipoComponente) || '').toUpperCase() === 'DISCO';
+    const capacidad = esDisco ? capacidadDePiezaDisco(p) : '';
+
     const cuantas = Number(p && p.Cantidad) || 1;
     const texto = [marcaModelo || 'sin marca/modelo',
+                   capacidad || '',
                    ids.length ? `(${ids.join(', ')})` : ''].filter(Boolean).join(' ');
     return cuantas > 1 ? `${texto} ×${cuantas}` : texto;
 }
@@ -1107,84 +1125,158 @@ function valorComponente(pieza, nombres) {
     return null;
 }
 
+/* =========================================================
+   ALMACENAMIENTO — UN RENGLÓN POR DISCO FÍSICO
+   ---------------------------------------------------------
+   El colector separa discos físicos de particiones:
+     Detalles.particiones[]  -> particiones de ESE disco
+     Detalles.sizeGb         -> capacidad FÍSICA del disco
+   La capacidad del equipo es la de sus discos físicos: aquí nunca
+   se suma el contenido de las particiones ni se muestra el número
+   crudo en GB ("3548 GB"). El formato sale de la regla única
+   (src/js/formato-almacenamiento.js), compartida con el Excel.
+   ========================================================= */
+/* Respaldo mínimo: si formato-almacenamiento.js no cargó (un HTML al que le
+   falta el <script>), la ficha se degrada a "sólo el disco" en vez de romperse
+   con un TypeError. No repite la regla de formato: sin el módulo no hay
+   capacidad legible y se muestra el texto tal cual. */
+const Almacenamiento = window.FormatoAlmacenamiento || (function () {
+    console.warn('[Activo Fijo] Falta scripts/js/formato-almacenamiento.js: la vista de discos se muestra sin formato de capacidad.');
+    const discoVacio = (indice) => ({
+        indice: (indice || 0) + 1, marca: '', modelo: '', serie: '', cantidad: 1,
+        deviceId: '', mediaType: '', busType: '', healthStatus: '',
+        capacidad: '', gb: null, totalParticiones: 0, particiones: [],
+        sinParticiones: true, sinCapacidad: true, nombre: ''
+    });
+    const API = {
+        gbDesdeTexto: () => null,
+        formatearCapacidad: valor => (valor === null || valor === undefined ? '' : String(valor)),
+        formatearCapacidadGb: () => '',
+        formatearBytes: () => '',
+        normalizarDisco: (pieza, indice) => discoVacio(indice),
+        discosDeComponentes: componentes => (Array.isArray(componentes) ? componentes : [])
+            .filter(p => String((p && p.TipoComponente) || '').toUpperCase() === 'DISCO')
+            .map((p, i) => discoVacio(i)),
+        capacidadFisicaGb: () => 0,
+        descripcionDisco: d => (d && d.nombre) || '',
+        descripcionParticion: p => (p && (p.letra || '')) || ''
+    };
+    return API;
+})();
+
+function claseSaludDisco(salud) {
+    const valor = String(salud || '').toLowerCase();
+    if (valor === 'healthy' || valor === 'ok' || valor === 'bueno') return 'pill-mini-ok';
+    if (valor === 'warning' || valor === 'advertencia') return 'pill-mini-alerta';
+    if (valor === 'unhealthy' || valor === 'critical' || valor === 'malo') return 'pill-mini-peligro';
+    return 'pill-mini-tenue';
+}
+
+function insigniaDisco(etiqueta, valor, clase) {
+    if (!valor) return '';
+    return `<span class="pill-mini ${clase || ''}">${escaparHTML(etiqueta ? `${etiqueta}: ${valor}` : valor)}</span>`;
+}
+
+/* Una partición = un renglón debajo de SU disco físico. */
+function tablaParticionesDisco(disco) {
+    if (!disco.particiones.length) {
+        return `<div class="ver-aviso ver-aviso-suave">
+            El colector no informó particiones para este disco${disco.serie ? ' (' + escaparHTML(disco.serie) + ')' : ''};
+            se muestra sólo su capacidad física, sin inventar volúmenes.
+        </div>`;
+    }
+
+    const cabeceras = [
+        { titulo: 'Unidad' }, { titulo: 'Etiqueta' }, { titulo: 'Sistema de archivos' },
+        { titulo: 'Tipo' }, { titulo: 'Capacidad' }, { titulo: 'Rol' }
+    ];
+    const filas = disco.particiones.map(p => {
+        const unidad = p.letra || (p.numero ? `Partición ${p.numero}` : '—');
+        const rol = [
+            p.arranque ? '<span class="pill-mini pill-mini-ok">Arranque</span>' : '',
+            p.sistema ? '<span class="pill-mini">Sistema</span>' : ''
+        ].filter(Boolean).join(' ');
+        return `<tr>
+            ${celdaVer(unidad, 'mono')}
+            ${celdaVer(p.etiqueta)}
+            ${celdaVer(p.fs, 'mono')}
+            ${celdaVer(p.tipo)}
+            ${celdaVer(p.capacidad, 'mono')}
+            <td>${rol || '<span class="ver-tenue">—</span>'}</td>
+        </tr>`;
+    }).join('');
+
+    return tablaVer(cabeceras, filas);
+}
+
+/* Un disco físico = un bloque con su capacidad legible y sus particiones. */
+function bloqueDiscoFisico(disco) {
+    const titulo = disco.nombre || 'Disco físico';
+    const insignias = [
+        insigniaDisco('', disco.mediaType),
+        insigniaDisco('Bus', disco.busType),
+        insigniaDisco('Salud', disco.healthStatus, claseSaludDisco(disco.healthStatus)),
+        insigniaDisco('', disco.totalParticiones ? `${disco.totalParticiones} particiones` : '')
+    ].filter(Boolean).join(' ');
+
+    const datos = [
+        disco.deviceId ? `<span class="ver-disco-dato">Device ID <code>${escaparHTML(disco.deviceId)}</code></span>` : '',
+        disco.serie ? `<span class="ver-disco-dato">Serie <code>${escaparHTML(disco.serie)}</code></span>` : '',
+        disco.cantidad > 1 ? `<span class="ver-disco-dato">Discos idénticos: <strong>${escaparHTML(disco.cantidad)}</strong></span>` : ''
+    ].filter(Boolean).join('');
+
+    return `
+        <div class="ver-disco">
+            <div class="ver-disco-cabecera">
+                <div class="ver-disco-identidad">
+                    <span class="ver-disco-indice">Disco ${disco.indice}</span>
+                    <span class="ver-disco-nombre">${escaparHTML(titulo)}</span>
+                </div>
+                <div class="ver-disco-resumen">
+                    ${insignias}
+                    <span class="ver-disco-capacidad" title="Capacidad física del disco">
+                        ${escaparHTML(disco.capacidad || 'Sin capacidad informada')}
+                    </span>
+                </div>
+            </div>
+            ${datos ? `<div class="ver-disco-datos">${datos}</div>` : ''}
+            ${tablaParticionesDisco(disco)}
+        </div>`;
+}
+
 function seccionAlmacenamiento(resPiezas, almacenamientoCatalogo) {
     const componentes = Array.isArray(resPiezas && resPiezas.componentes) ? resPiezas.componentes : [];
-    const discos = componentes.filter(p =>
-        String(p.TipoComponente || '').toUpperCase() === 'DISCO');
+    const discos = Almacenamiento.discosDeComponentes(componentes);
 
     if (!discos.length) {
         return `
-            <div class="ver-seccion">
+            <div class="ver-seccion ver-seccion-wide">
                 <div class="ver-seccion-titulo">Almacenamiento</div>
                 <div class="ver-grid">${rowVerValor('Capacidad registrada en el activo', almacenamientoCatalogo)}</div>
                 <div class="ver-tenue">No hay discos físicos vigentes visibles en los componentes detectados.</div>
             </div>`;
     }
 
-    const cabeceras = [
-        { titulo: 'Marca' }, { titulo: 'Modelo' }, { titulo: 'Serie' },
-        { titulo: 'Capacidad por disco' }, { titulo: 'Tipo de medio' },
-        { titulo: 'Interfaz' }, { titulo: 'Estado de salud' }, { titulo: 'Cantidad' }
-    ];
-    const filas = discos.map(p => {
-        const cantidad = Number(p.Cantidad) > 0 ? Number(p.Cantidad) : 1;
-        const capacidadGB = valorComponente(p, ['CapacidadGB', 'CapacidadGBTotal', 'TamanoGB', 'SizeGB', 'SizeGb']);
-        let capacidad = valorComponente(p, ['Capacidad', 'Size', 'Tamaño', 'Capacity']);
-        if (!capacidad && capacidadGB !== null) capacidad = `${capacidadGB} GB`;
-        const medio = valorComponente(p, ['TipoMedio', 'MediaType']);
-        const interfaz = valorComponente(p, ['Interfaz', 'Interface', 'BusType']);
-        const salud = valorComponente(p, ['EstadoSalud', 'Salud', 'Health', 'HealthStatus']);
-        return `<tr>
-            ${celdaVer(p.Marca)}
-            ${celdaVer(p.Modelo)}
-            ${celdaVer(p.Serie, 'mono')}
-            ${celdaVer(capacidad, 'mono')}
-            ${celdaVer(medio)}
-            ${celdaVer(interfaz)}
-            ${celdaVer(salud)}
-            ${celdaVer(cantidad, 'num')}
-        </tr>`;
-    }).join('');
-
-    const unidades = [];
-    for (const disco of discos) {
-        const detalles = detallesComponente(disco);
-        const visibles = valorComponente(disco, ['UnidadLogica', 'Unidad', 'Drive', 'Letra']);
-        const particion = valorComponente(disco, ['Particion', 'Partition', 'Volume']);
-        if (visibles) unidades.push({ unidad: visibles, particion, modelo: disco.Modelo, serie: disco.Serie });
-        if (Array.isArray(detalles.UnidadesLogicas)) {
-            for (const item of detalles.UnidadesLogicas) {
-                unidades.push({
-                    unidad: typeof item === 'object' ? item.Unidad || item.Letra || item.Nombre : item,
-                    particion: typeof item === 'object' ? item.Particion || item.Partition || item.Volumen : null,
-                    modelo: disco.Modelo,
-                    serie: disco.Serie
-                });
-            }
-        }
-    }
-    const seccionUnidades = unidades.length ? `
-        <div class="ver-seccion">
-            <div class="ver-seccion-titulo">Unidades o particiones lógicas visibles</div>
-            ${tablaVer([
-                { titulo: 'Unidad / volumen' }, { titulo: 'Partición' },
-                { titulo: 'Modelo físico' }, { titulo: 'Serie física' }
-            ], unidades.map(u => `<tr>${celdaVer(u.unidad, 'mono')}${celdaVer(u.particion, 'mono')}${celdaVer(u.modelo)}${celdaVer(u.serie, 'mono')}</tr>`).join(''))}
-        </div>` : '';
+    const bloques = discos.map(bloqueDiscoFisico).join('');
+    const notaTotal = `<div class="ver-nota">
+        Un renglón por <strong>disco físico</strong> con su capacidad legible; debajo se anidan sus particiones.
+        La capacidad del equipo es la de cada disco, nunca la suma de particiones (ni de discos distintos)
+        y el espacio libre no se persiste.
+    </div>`;
 
     return `
-        <div class="ver-seccion">
+        <div class="ver-seccion ver-seccion-wide">
             <div class="ver-seccion-titulo">Discos físicos (${totalPiezas(discos)})</div>
-            ${tablaVer(cabeceras, filas)}
-            <div class="ver-nota">
-                Las filas con cantidad mayor a 1 representan discos idénticos agrupados;
-                la capacidad mostrada corresponde a cada disco físico, no al total multiplicado.
-            </div>
+            <div class="ver-discos">${bloques}</div>
+            ${notaTotal}
         </div>
-        ${seccionUnidades}
-        <div class="ver-seccion">
+        <div class="ver-seccion ver-seccion-wide">
             <div class="ver-seccion-titulo">Capacidad registrada en el activo</div>
             <div class="ver-grid">${rowVerValor('Valor del catálogo del activo', almacenamientoCatalogo)}</div>
+            <div class="ver-tenue">
+                Dato del registro del activo. La capacidad real la reporta el colector
+                disco por disco y es la que se muestra arriba.
+            </div>
         </div>`;
 }
 
@@ -1239,39 +1331,29 @@ function seccionAdvertencias(a, resPiezas) {
     if (vacios.length) advertencias.push(`Campos vacíos o no detectados: ${vacios.join(', ')}.`);
 
     const componentes = Array.isArray(resPiezas && resPiezas.componentes) ? resPiezas.componentes : [];
-    const discos = componentes.filter(p => String(p.TipoComponente || '').toUpperCase() === 'DISCO');
+    const discos = Almacenamiento.discosDeComponentes(componentes);
     if (!discos.length) advertencias.push('No se detectaron discos físicos vigentes en componentes.');
 
-    let sumaIndividualGB = 0;
-    let capacidadesDisponibles = 0;
     for (const disco of discos) {
-        const cantidad = Number(disco.Cantidad) > 0 ? Number(disco.Cantidad) : 1;
-        const capacidadGB = valorComponente(disco, ['CapacidadGB', 'TamanoGB', 'SizeGB', 'SizeGb']);
-        const capacidadTexto = valorComponente(disco, ['Capacidad', 'Size', 'Tamaño', 'Capacity']);
-        let gb = capacidadGB !== null ? Number(capacidadGB) : null;
-        if (gb === null && capacidadTexto) {
-            const coincidencia = String(capacidadTexto).match(/([0-9]+(?:[.,][0-9]+)?)\s*(TB|GB|MB)/i);
-            if (coincidencia) {
-                const numero = Number(coincidencia[1].replace(',', '.'));
-                const unidad = coincidencia[2].toUpperCase();
-                gb = unidad === 'TB' ? numero * 1024 : unidad === 'MB' ? numero / 1024 : numero;
-            }
+        const nombre = disco.serie ? `${disco.nombre || 'Disco'} (serie ${disco.serie})` : (disco.nombre || 'Disco físico');
+        if (disco.sinCapacidad) {
+            advertencias.push(`${nombre}: el colector no informó la capacidad física del disco.`);
         }
-        if (gb !== null && Number.isFinite(gb)) {
-            sumaIndividualGB += gb * cantidad;
-            capacidadesDisponibles += cantidad;
+        if (disco.sinParticiones) {
+            advertencias.push(`${nombre}: el colector no informó particiones. Se muestra sólo el disco, sin inventar volúmenes.`);
         }
     }
-    if (capacidadesDisponibles) {
-        const declarado = String(a.Almacenamiento || '').trim();
-        const declaradoCoincidencia = declarado.match(/([0-9]+(?:[.,][0-9]+)?)\s*(TB|GB|MB)/i);
-        if (declaradoCoincidencia) {
-            const numero = Number(declaradoCoincidencia[1].replace(',', '.'));
-            const unidad = declaradoCoincidencia[2].toUpperCase();
-            const declaradoGB = unidad === 'TB' ? numero * 1024 : unidad === 'MB' ? numero / 1024 : numero;
-            if (Math.abs(declaradoGB - sumaIndividualGB) > 0.1) {
-                advertencias.push(`El campo Almacenamiento del registro del activo indica ${declarado}; el colector reporta ${Math.round(sumaIndividualGB * 10) / 10} GB al sumar la capacidad por disco y cantidad. Se muestran ambos valores por separado, sin sustituir uno por otro.`);
-            }
+
+    /* El campo del catálogo es texto libre ("SSD 512 GB"). Se compara contra
+       la capacidad FÍSICA de cada disco, nunca contra una suma de particiones. */
+    const declarado = String(a.Almacenamiento || '').trim();
+    const declaradoGB = declarado ? Almacenamiento.gbDesdeTexto(declarado) : null;
+    if (declarado && declaradoGB !== null && discos.length) {
+        const coincide = discos.some(d => Number.isFinite(d.gb)
+            && Math.abs(d.gb - declaradoGB) <= Math.max(1, declaradoGB * 0.01));
+        if (!coincide) {
+            const fisicas = discos.map(d => d.capacidad || 'sin capacidad').join(', ');
+            advertencias.push(`El campo Almacenamiento del registro del activo indica "${declarado}" y no coincide con la capacidad física informada por disco (${fisicas}). Se muestran ambos datos por separado, sin sustituir uno por otro.`);
         }
     }
 
@@ -1362,11 +1444,14 @@ function columnasPieza(piezas) {
     ];
 
     if (esDisco) {
-        columnas.push(texto('Tamaño', p => {
-            const gb = valorComponente(p, ['CapacidadGB', 'CapacidadGBTotal', 'TamanoGB', 'SizeGB', 'SizeGb']);
-            return gb !== null ? `${gb} GB` : valorComponente(p, ['Capacidad', 'Size', 'Tamaño', 'Capacity']);
-        }, 'mono'));
+        /* La capacidad es la del DISCO FÍSICO (Detalles.sizeGb), formateada
+           con la regla única; nunca la suma de sus particiones ni "3548 GB". */
         columnas.push(
+            texto('Capacidad', p => Almacenamiento.normalizarDisco(p).capacidad, 'mono'),
+            texto('Particiones', p => {
+                const disco = Almacenamiento.normalizarDisco(p);
+                return disco.sinParticiones ? null : disco.totalParticiones;
+            }, 'num'),
             texto('Medio', p => valorComponente(p, ['TipoMedio', 'MediaType'])),
             texto('Interfaz', p => valorComponente(p, ['Interfaz', 'Interface', 'BusType'])),
             texto('Salud', p => valorComponente(p, ['EstadoSalud', 'Salud', 'Health', 'HealthStatus']))
@@ -1377,7 +1462,8 @@ function columnasPieza(piezas) {
             texto('Batería', p => {
                 const bateria = valorComponente(p, ['Bateria']);
                 return bateria === null ? null : `${bateria}%`;
-            })
+            }),
+            texto('Conexión', p => valorComponente(p, ['EstadoConexion', 'ConectadoA']))
         ];
         columnas.push(...opcionales.filter(columna =>
             piezas.some(p => columna.obtener(p) !== null && columna.obtener(p) !== undefined && columna.obtener(p) !== '')));
@@ -1385,7 +1471,8 @@ function columnasPieza(piezas) {
 
     columnas.push(confianza, cantidad);
     return columnas.filter(columna =>
-        columna.titulo === 'Tamaño'
+        columna.titulo === 'Capacidad'
+        || columna.titulo === 'Particiones'
         || columna.titulo === 'Cant.'
         || columna.titulo === 'Confianza'
         || piezas.some(p => {
@@ -1423,14 +1510,14 @@ function seccionPiezas(resPiezas, noSerie) {
     const usados = new Set();
 
     const bloque = (titulo, lista) => {
+        /* Misma función que el resto de la ficha (tablaVer): la tabla queda
+           dentro de su contenedor con scroll, así una familia con muchas
+           columnas nunca desborda el modal. */
         const columnas = columnasPieza(lista);
         return `
             <div class="ver-piezas-grupo">
                 <div class="ver-piezas-subtitulo">${escaparHTML(titulo)} <span class="pill-mini">${totalPiezas(lista)} conectados</span></div>
-                <table class="ver-piezas-tabla">
-                    <thead><tr>${columnas.map(c => `<th${c.clase ? ` class="${c.clase}"` : ''}>${escaparHTML(c.titulo)}</th>`).join('')}</tr></thead>
-                    <tbody>${lista.map(p => filaPieza(p, columnas)).join('')}</tbody>
-                </table>
+                ${tablaVer(columnas, lista.map(p => filaPieza(p, columnas)).join(''))}
             </div>`;
     };
 
@@ -1492,12 +1579,22 @@ function celdaSiNo(valor, textoSi, textoNo, claseSi) {
     return `<td><span class="pill-mini pill-mini-tenue">${escaparHTML(textoNo)}</span></td>`;
 }
 
-/** Tabla con scroll horizontal: nunca rompe las proporciones del modal. */
+/** Tabla con scroll horizontal: nunca rompe las proporciones del modal.
+    Acepta cabeceras `{ titulo, num }` o `{ titulo, clase }` (las que arma
+    columnasPieza), para que una fila y su encabezado siempre se alineen. */
+function claseCabecera(c) {
+    if (c && c.clase) return String(c.clase);
+    return c && c.num ? 'num' : '';
+}
+
 function tablaVer(cabeceras, filasHtml) {
     return `
         <div class="ver-tabla-scroll">
             <table class="ver-piezas-tabla">
-                <thead><tr>${cabeceras.map(c => `<th${c.num ? ' class="num"' : ''}>${escaparHTML(c.titulo)}</th>`).join('')}</tr></thead>
+                <thead><tr>${cabeceras.map(c => {
+                    const clase = claseCabecera(c);
+                    return `<th${clase ? ` class="${clase}"` : ''}>${escaparHTML(c.titulo)}</th>`;
+                }).join('')}</tr></thead>
                 <tbody>${filasHtml}</tbody>
             </table>
         </div>`;

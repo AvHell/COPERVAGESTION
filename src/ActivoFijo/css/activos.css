@@ -1288,8 +1288,8 @@ body {
 /* "Ver": la ficha ya no se siente como una caja apretada. El resumen usa
    un ancho cómodo de lectura y el modo con tablas (red, cuentas, programas,
    piezas) aprovecha casi toda la ventana, sin desbordarla nunca. */
-.swal2-popup.cl-ver      { width: min(980px, 94vw) !important; }
-.swal2-popup.cl-ver.cl-ver-datos { width: min(1300px, 95vw) !important; }
+.swal2-popup.cl-ver      { width: min(1060px, 95vw) !important; }
+.swal2-popup.cl-ver.cl-ver-datos { width: min(1560px, 97vw) !important; }
 .swal2-popup.cl-historico{ width: 980px !important; }
 
 .swal2-popup.cl-confirm::before,
@@ -1746,7 +1746,7 @@ body {
 
 /* El scroll vive aquí: la ficha respira más alto antes de pedir scroll. */
 .ver-paginas {
-    max-height: min(62vh, 640px);
+    max-height: min(70vh, 760px);
     min-height: 240px;
     overflow-y: auto;
     overflow-x: hidden;
@@ -1939,6 +1939,132 @@ body {
     color: var(--gray-600);
     border: 1px solid var(--gray-200);
     font-weight: 600;
+}
+
+/* Salud del disco (SMART): ámbar para advertencia, rojo para riesgo. */
+.pill-mini.pill-mini-alerta {
+    background: #fdf1d8;
+    color: #8a5a12;
+}
+.pill-mini.pill-mini-peligro {
+    background: var(--rojo-soft);
+    color: var(--rojo-text);
+}
+
+/* ---------------------------------------------------------
+   ALMACENAMIENTO — UN BLOQUE POR DISCO FÍSICO
+   ---------------------------------------------------------
+   El colector separa discos físicos de particiones: el disco manda
+   (con su capacidad legible) y debajo se anidan SUS particiones.
+   Nunca se suman particiones de discos distintos como si fueran la
+   capacidad del equipo.
+   --------------------------------------------------------- */
+.ver-discos {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.ver-disco {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px 14px;
+    background: #fff;
+    border: 1px solid var(--gray-200);
+    border-radius: 12px;
+}
+
+.ver-disco-cabecera {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+}
+
+.ver-disco-identidad {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ver-disco-indice {
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--tierra-crema);
+    border: 1px solid var(--gray-200);
+    color: var(--tierra-oliva);
+    font-family: var(--font-display);
+    font-size: 0.62rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+}
+
+.ver-disco-nombre {
+    font-family: var(--font-display);
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--gray-900);
+    word-break: break-word;
+}
+
+.ver-disco-resumen {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+/* La capacidad del DISCO es el dato principal del bloque. */
+.ver-disco-capacidad {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 11px;
+    border-radius: 999px;
+    background: var(--tierra-carbon);
+    color: var(--tierra-crema);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.ver-disco-datos {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    font-size: 0.72rem;
+    color: var(--gray-500);
+}
+.ver-disco-dato code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--gray-100);
+    color: var(--gray-700);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    word-break: break-all;
+}
+
+/* Dentro del bloque el scroll lo pone la página, no la tabla. */
+.ver-disco .ver-tabla-scroll { max-height: none; }
+
+/* Secciones que ocupan las dos columnas del resumen. */
+.ver-seccion-wide { grid-column: 1 / -1; }
+
+/* Aviso suave: el disco sin particiones informadas. No es un error. */
+.ver-aviso-suave {
+    margin-bottom: 0;
+    background: var(--gray-50);
+    border-left-color: var(--gray-300);
+    color: var(--gray-500);
+    font-style: italic;
 }
 
 /* ---------------------------------------------------------

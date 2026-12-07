@@ -10,6 +10,13 @@ const fs = require('fs');
 const { dialog } = require('electron');
 const catalogosDB = require('./catalogos');
 
+/* Regla única de capacidades y lectura de discos/particiones: es la MISMA
+   que usa la ficha del inventario (src/js/formato-almacenamiento.js), así
+   el Excel no puede imprimir "3548 GB" ni sumar particiones de discos
+   distintos como si fueran la capacidad del equipo. */
+const Almacenamiento = require('../../js/formato-almacenamiento');
+
+
 /* Campos que en la tabla eran texto y ahora son FK al catálogo:
    [campo del formulario, clave de catálogo, columna FK, longitud del texto] */
 const CAMPOS_CATALOGO_ESPECIFICACIONES = [
@@ -141,7 +148,7 @@ async function piezasPorActivo(pool) {
            una base atrasada no puede tumbar el listado. */
         const cols = await catalogosDB.columnasExistentes('ActivoFijoEquiposComponentes',
             ['TipoComponente', 'Clave', 'Marca', 'Modelo', 'Serie',
-             'Identificador', 'IdentificadorTipo', 'Cantidad']);
+             'Identificador', 'IdentificadorTipo', 'Cantidad', 'Detalles']);
         const col = (nombre, tipo = 'NVARCHAR(300)') =>
             cols.has(nombre) ? `cp.${nombre}` : `CAST(NULL AS ${tipo}) AS ${nombre}`;
 
@@ -158,6 +165,7 @@ async function piezasPorActivo(pool) {
                    ${col('Serie', 'NVARCHAR(150)')},
                    ${col('Identificador')},
                    ${col('IdentificadorTipo', 'VARCHAR(40)')},
+                   ${col('Detalles', 'NVARCHAR(MAX)')},
                    ${cols.has('Cantidad') ? 'ISNULL(cp.Cantidad, 1)' : '1'} AS Cantidad
             FROM dbo.ActivoFijoEquiposComponentes cp
             WHERE cp.Vigente = 1
@@ -179,7 +187,11 @@ async function piezasPorActivo(pool) {
                 Modelo: f.Modelo || null,
                 Serie: f.Serie || null,
                 Identificador: f.Identificador || null,
-                IdentificadorTipo: f.IdentificadorTipo || null
+                IdentificadorTipo: f.IdentificadorTipo || null,
+                /* El JSON del colector (mediaType, busType, sizeGb,
+                   particiones[]) viaja también al listado: así el maestro
+                   puede decir "WD Blue · 3.64 TB" igual que el detalle. */
+                Detalles: f.Detalles || null
             });
 
             /* Un solo renglón por tipo en el desglose ("2 discos duros"),
@@ -1427,12 +1439,28 @@ async function piezasDetalladas(pool) {
                         THEN 0 ELSE 1 END AS Existe`);
         if (!(ex.recordset && ex.recordset[0] && ex.recordset[0].Existe)) return mapa;
 
+        /* `Detalles` es el JSON del colector con la capacidad FÍSICA del
+           disco y sus particiones. Se pide sólo si la columna existe: una
+           base atrasada sigue exportando (sin desglose) en vez de fallar. */
+        const cols = await catalogosDB.columnasExistentes('ActivoFijoEquiposComponentes',
+            ['TipoComponente', 'Marca', 'Modelo', 'Serie', 'Identificador',
+             'Clave', 'Cantidad', 'Detalles']);
+        const col = (nombre, tipo = 'NVARCHAR(300)') =>
+            cols.has(nombre) ? `cp.${nombre}` : `CAST(NULL AS ${tipo}) AS ${nombre}`;
+
         const r = await pool.request().query(`
-            SELECT IdActivoFijoEQ, TipoComponente, Marca, Modelo, Serie,
-                   Identificador, Cantidad
-            FROM dbo.ActivoFijoEquiposComponentes
-            WHERE Vigente = 1
-            ORDER BY IdActivoFijoEQ, TipoComponente, Marca, Modelo, IdEquipoComponente`);
+            SELECT cp.IdActivoFijoEQ,
+                   ${col('TipoComponente', 'VARCHAR(40)')},
+                   ${col('Marca', 'NVARCHAR(150)')},
+                   ${col('Modelo', 'NVARCHAR(150)')},
+                   ${col('Serie', 'NVARCHAR(150)')},
+                   ${col('Identificador')},
+                   ${col('Clave')},
+                   ${col('Detalles', 'NVARCHAR(MAX)')},
+                   ${cols.has('Cantidad') ? 'ISNULL(cp.Cantidad, 1)' : '1'} AS Cantidad
+            FROM dbo.ActivoFijoEquiposComponentes cp
+            WHERE cp.Vigente = 1
+            ORDER BY cp.IdActivoFijoEQ, cp.TipoComponente, cp.Marca, cp.Modelo, cp.IdEquipoComponente`);
 
         for (const f of r.recordset || []) {
             const id = Number(f.IdActivoFijoEQ) || 0;
@@ -1459,7 +1487,12 @@ const COLUMNAS_EXCEL_INVENTARIO = [
     { header: 'Estatus',            key: 'Estatus',          width: 14 },
     { header: 'Sitio',              key: 'Sitio',            width: 14 },
     { header: 'Usuario Asignado',   key: 'UsuarioAsignado',  width: 26 },
-    { header: 'Piezas conectadas',  key: 'PiezasTexto',      width: 32 }
+    { header: 'Piezas conectadas',  key: 'PiezasTexto',      width: 32 },
+    /* La capacidad SIEMPRE es la del disco físico, con la regla única de
+       formato ("3.64 TB", "443 GB", "500 MB"). El equipo no la suma: cada
+       disco y cada partición van en su propio renglón. */
+    { header: 'Capacidad',                 key: 'Capacidad',             width: 14 },
+    { header: 'Almacenamiento (detalle)',  key: 'DetalleAlmacenamiento', width: 52 }
 ];
 
 const COLUMNAS_EXCEL_RESUMEN = [
@@ -1485,11 +1518,69 @@ function nombreHojaExcel(cartera, usados) {
     return nombre;
 }
 
+/* "2 discos físicos: 476 GB · 3.64 TB": capacidad por DISCO, nunca sumada.
+   Es lo único que el renglón del equipo dice de su almacenamiento. */
+function detalleAlmacenamientoActivo(piezas) {
+    const discos = Almacenamiento.discosDeComponentes(piezas);
+    if (!discos.length) return '';
+    const unidades = discos.reduce((n, d) => n + (Number(d.cantidad) || 1), 0);
+    const capacidades = discos.map(d => d.capacidad || 'sin capacidad informada');
+    return `${unidades} ${unidades === 1 ? 'disco físico' : 'discos físicos'}: ${capacidades.join(' · ')}`;
+}
+
+/* Renglones de un DISCO FÍSICO: el disco con su capacidad legible y, debajo,
+   una fila por cada partición INFORMADA (si el colector no las mandó, no se
+   inventan). El espacio libre no viaja al Excel: cambia a diario. */
+function filasDiscoExcel(pieza, veces, filaBase) {
+    const filas = [];
+    for (let i = 0; i < veces; i++) {
+        const disco = Almacenamiento.normalizarDisco(pieza, i);
+        const identidad = Almacenamiento.descripcionDisco(disco);
+        filas.push({
+            ...filaBase,
+            NoSerie: pieza.Serie || '',
+            Tipo: nombreTipoPieza('DISCO'),
+            Elemento: 'Disco',
+            Capacidad: disco.capacidad || '',
+            DetalleAlmacenamiento: [
+                identidad,
+                disco.mediaType,
+                disco.busType,
+                disco.healthStatus,
+                disco.totalParticiones ? `${disco.totalParticiones} particiones` : 'sin particiones informadas'
+            ].filter(Boolean).join(' · ')
+        });
+
+        for (const particion of disco.particiones) {
+            const rol = [particion.arranque ? 'arranque' : '', particion.sistema ? 'sistema' : '']
+                .filter(Boolean).join('/');
+            filas.push({
+                ...filaBase,
+                Tipo: 'Partición',
+                Elemento: 'Partición',
+                Capacidad: particion.capacidad || '',
+                DetalleAlmacenamiento: [
+                    `Del disco ${identidad}`,
+                    Almacenamiento.descripcionParticion(particion),
+                    particion.fs,
+                    particion.tipo,
+                    rol
+                ].filter(Boolean).join(' · ')
+            });
+        }
+    }
+    return filas;
+}
+
 /* Filas de una cartera: primero el equipo, después una fila por pieza
-   física colgada de él (referenciando hostname o serie del padre). */
+   física colgada de él (referenciando hostname o serie del padre).
+   Un disco suma su renglón y los de sus particiones, siempre bajo el
+   disco al que pertenecen. */
 function filasExcelDeCartera(lista, piezas) {
     const filas = [];
     for (const a of lista) {
+        const delEquipo = piezas.get(Number(a.IdActivoFijoEQ)) || [];
+
         filas.push({
             NoSerie: a.NoSerie || '',
             Hostname: a.Hostname || '',
@@ -1503,33 +1594,54 @@ function filasExcelDeCartera(lista, piezas) {
             Estatus: a.Estatus || '',
             Sitio: a.Sitio || '',
             UsuarioAsignado: a.UsuarioAsignado || '',
-            PiezasTexto: textoPiezasActivo(a)
+            PiezasTexto: textoPiezasActivo(a),
+            /* El equipo NO tiene una capacidad única: se listan las de sus
+               discos físicos, sin sumarlas. */
+            Capacidad: '',
+            DetalleAlmacenamiento: detalleAlmacenamientoActivo(delEquipo)
         });
 
-        const delEquipo = piezas.get(Number(a.IdActivoFijoEQ)) || [];
         if (delEquipo.length === 0) continue;
 
         /* El hostname manda porque es lo que se busca en el Excel; si el
            equipo no lo tiene, la referencia es su número de serie. */
         const referencia = String(a.Hostname || '').trim() || String(a.NoSerie || '').trim();
 
+        /* Lo que comparten todos los renglones de una pieza: el equipo al
+           que cuelga y el sitio donde está. */
+        const filaBase = {
+            NoSerie: '',
+            Hostname: a.Hostname || '',
+            Dominio: a.Dominio || '',
+            Marca: '',
+            Modelo: '',
+            Tipo: '',
+            Elemento: 'Pieza',
+            ActivoPadre: referencia,
+            Estado: '',
+            Estatus: '',
+            Sitio: a.Sitio || '',
+            UsuarioAsignado: '',
+            PiezasTexto: '',
+            Capacidad: '',
+            DetalleAlmacenamiento: ''
+        };
+
         for (const p of delEquipo) {
             const veces = Math.min(Math.max(Number(p.Cantidad) || 1, 1), 50);
+
+            if (String(p.TipoComponente || '').toUpperCase() === 'DISCO') {
+                filas.push(...filasDiscoExcel(p, veces, filaBase));
+                continue;
+            }
+
             for (let i = 0; i < veces; i++) {
                 filas.push({
+                    ...filaBase,
                     NoSerie: p.Serie || '',
-                    Hostname: a.Hostname || '',
-                    Dominio: a.Dominio || '',
                     Marca: p.Marca || '',
                     Modelo: p.Modelo || '',
-                    Tipo: nombreTipoPieza(p.TipoComponente),
-                    Elemento: 'Pieza',
-                    ActivoPadre: referencia,
-                    Estado: '',
-                    Estatus: '',
-                    Sitio: a.Sitio || '',
-                    UsuarioAsignado: '',
-                    PiezasTexto: ''
+                    Tipo: nombreTipoPieza(p.TipoComponente)
                 });
             }
         }
@@ -1644,7 +1756,9 @@ async function exportarInventario() {
     for (const cartera of carteras) {
         const lista = grupos.get(cartera);
         const filas = filasExcelDeCartera(lista, piezas);
-        const nPiezas = filas.filter(f => f.Elemento === 'Pieza').length;
+        /* Todo renglón que cuelga de un activo (pieza, disco o partición)
+           cuenta como fila de pieza en el resumen. */
+        const nPiezas = filas.filter(f => f.ActivoPadre).length;
 
         resumen.push({
             Cartera: cartera,

@@ -53,6 +53,8 @@ Ejecuta en este orden (todos son idempotentes y aditivos):
 3. `scripts/activo-vivo-vistas.sql` — crea las vistas de sólo lectura `vw_InventarioIPUnificado` y `vw_ActivoFijoPiezasUnificadas`, que evitan duplicar IP/hostname/MAC y series.
 4. `scripts/activo-vivo-verificar.sql` — comprobación final: revisa columnas, `CHECK` y vistas, prueba la regla de procedencia y una diadema completa dentro de una transacción con `ROLLBACK` (no deja datos).
 
+5. `scripts/activo-fijo-discos.sql` — reescribe `dbo.vw_ActivoFijoEquipoInline` **sin perder ninguna columna** y le agrega `Discos`: un renglón por **disco físico** con su capacidad legible (`3.64 TB`, nunca la suma de particiones) y sus particiones anidadas. Es aditivo e idempotente; sin él la app funciona igual, sólo que el maestro no muestra el desglose. El contrato con el colector (una fila por disco en `TipoComponente = 'DISCO'`, capacidad física en `Detalles.sizeGb` y `particiones[]` **sin** espacio libre, deduplicación por `NoSerie` intacta) y la regla única de formato están en `docs/colector-discos.md`.
+
 Regla de la IP: lo **estático** es inventario duro (`Manual`/confiable). Lo que entregue **DHCP** o un **controlador WiFi** es volátil (`EsConfiable = 0`) y la interfaz lo oculta por defecto tras la casilla *Incluir volátiles*. Detalles de diseño en `docs/control-general-unificado.md`; el prompt para que el colector reporte diademas y los campos nuevos está en `docs/colector-diademas.md`.
 
 

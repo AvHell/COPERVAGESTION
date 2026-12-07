@@ -237,7 +237,13 @@ function like(valor) {
 const CAMPOS_MAESTRO = [
     'NoSerie', 'Hostname', 'Dominio', 'DominioDNS',
     'IP', 'MAC', 'Mascara', 'PuertaEnlace', 'DNS1', 'DNS2',
-    'Adaptador', 'EsPrincipal', 'UltimaDeteccion'
+    'Adaptador', 'EsPrincipal', 'UltimaDeteccion',
+    /* Desglose de DISCO FÍSICO que proyecta la vista (un renglón por disco con
+       su capacidad legible y sus particiones anidadas). Lo crea
+       scripts/activo-fijo-discos.sql; si la vista es de una corrida anterior
+       llega NULL y el maestro simplemente no muestra el desglose: nunca se
+       rearma sumando particiones ni se inventan volúmenes. */
+    'Discos'
 ];
 
 /* Los cuatro conteos: se toman de la vista si los trae y, si no,
@@ -306,10 +312,16 @@ async function piezasMaestro() {
         conteo[campo] = `ISNULL(${alias}.T, 0)`;
     }
 
+    /* El desglose de discos no se puede recalcular aquí (vive en el
+       Detalles JSON de cada pieza): si la vista no lo proyecta, el maestro
+       se queda sin él y hay que avisarlo por separado. */
+    if (!tiene('Discos')) sinVista.push('Discos (desglose de discos)');
+
     if (sinVista.length && !avisadoVistaIncompleta) {
         avisadoVistaIncompleta = true;
         console.warn(`[Detalle AF] dbo.${VISTA_MAESTRO} no expone ${sinVista.join(', ')}: ` +
-                     `se calculan contra las tablas puente. Vuelve a ejecutar ${SCRIPT} para alinear la vista.`);
+                     `los conteos se calculan contra las tablas puente y el desglose de discos queda vacío. ` +
+                     `Vuelve a ejecutar ${SCRIPT} para alinear la vista.`);
     }
 
     return { tiene, seleccion, aplicaciones, conteo };

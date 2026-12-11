@@ -1,0 +1,46 @@
+CARPETA "Extras" — archivos que viajan DENTRO del instalador
+============================================================
+
+Esta carpeta se copia tal cual dentro del paquete de la aplicación
+(build.extraResources en package.json) y, ya instalada, queda en:
+
+    <carpeta de instalación>\resources\Extras\
+
+La aplicación busca ahí los binarios de ADB ANTES de revisar
+ANDROID_HOME, %LOCALAPPDATA%\Android\Sdk o C:\platform-tools, de modo
+que el equipo donde se instala NO necesita tener Android Platform Tools.
+
+ESTRUCTURA (la que ya está en el repositorio)
+---------------------------------------------
+Los binarios viven en la subcarpeta "platform-tools", tal como los
+distribuye Google:
+
+    Extras\platform-tools\adb.exe
+    Extras\platform-tools\AdbWinApi.dll
+    Extras\platform-tools\AdbWinUsbApi.dll
+    Extras\platform-tools\fastboot.exe        (opcional)
+    ... (el resto de utilidades de Google: no se usan, se empaquetan igual)
+
+La aplicación revisa PRIMERO "Extras\platform-tools" y DESPUÉS "Extras"
+directamente, así que las dos formas funcionan: la subcarpeta del ZIP
+oficial o los cuatro archivos sueltos en esta misma carpeta.
+
+Qué archivos son indispensables
+-------------------------------
+    adb.exe            (obligatorio — detección normal por USB)
+    AdbWinApi.dll      (obligatorio — sin esta DLL adb.exe no arranca)
+    AdbWinUsbApi.dll   (obligatorio — sin esta DLL adb.exe no arranca)
+    fastboot.exe       (opcional — lectura de equipos en modo bootloader)
+
+Notas
+-----
+* Si falta alguna de las dos DLL, la interfaz lo dice (campo
+  "dllsFaltantes") en lugar de mostrar un error críptico de Windows.
+* No se necesita nada más (no hace falta el SDK completo de Android).
+* Si Windows marca los .exe como bloqueados, ejecutar una vez
+  "Unblock-File .\*.exe" en PowerShell dentro de la subcarpeta.
+* Mientras esta carpeta no tenga adb.exe, el módulo sigue funcionando con
+  un ADB instalado en el equipo (ADB_PATH, ANDROID_HOME,
+  %LOCALAPPDATA%\Android\Sdk\platform-tools, C:\platform-tools o el PATH).
+* Si el proyecto se publica en Git y el repositorio no debe cargar con
+  binarios de ~10 MB, ver la nota correspondiente en .gitignore.

@@ -419,3 +419,87 @@ html body table tbody tr:hover > td,
 html body table tbody tr:hover > th {
     background-color: #bfdbfe !important;
 }
+
+/* =====================================================================
+   ADAPTACIÓN A PANTALLAS (responsive de todo el proyecto)
+   =====================================================================
+   Reglas mínimas y de bajo riesgo que se aplican a TODOS los módulos, para
+   que ninguna pantalla obligue a desplazar la ventana completa ni rompa el
+   diseño en laptops chicas (1366×768), ventanas a media pantalla o tablets.
+
+   1. Los contenedores de tabla desplazan sólo la tabla, no la página.
+   2. Ninguna tabla ni imagen se sale de su caja.
+   3. El texto largo se parte en vez de estirar la columna.
+   4. En pantallas angostas la tabla reduce tipografía y relleno. */
+
+/* 1. Contenedores de tabla con desplazamiento propio.
+      Se listan los que ya existen en el proyecto (card-tabla, cel-tabla-scroll,
+      tabla-scroll, permisos-tabla-wrap, card-table) y, por si un módulo futuro
+      trae otro nombre, cualquier bloque que envuelva directamente una tabla. */
+html body .card-tabla,
+html body .card-tabla-preview,
+html body .card-table,
+html body .cel-tabla-scroll,
+html body .tabla-scroll,
+html body .permisos-tabla-wrap,
+html body :has(> table) {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: visible;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* 2. Ni tablas ni imágenes desbordan su contenedor. */
+html body table {
+    max-width: 100%;
+}
+
+html body img,
+html body canvas,
+html body svg {
+    max-width: 100%;
+}
+
+/* 3. Celdas: el texto se parte antes que empujar la tabla fuera de la ventana.
+      `anywhere` además reduce el ancho mínimo de la tabla, que es lo que la
+      hace encogerse en pantallas chicas. */
+html body table th,
+html body table td {
+    overflow-wrap: anywhere;
+}
+
+/* 4. Ajustes por ancho. Se usa !important porque cada módulo fija su propio
+      relleno y tamaño con clases (mayor especificidad) y se quiere un criterio
+      único para todo el proyecto. */
+@media (max-width: 1366px) {
+    html body table th,
+    html body table td {
+        padding-inline: 8px !important;
+    }
+    html body .swal2-popup {
+        max-width: calc(100vw - 24px);
+    }
+}
+
+@media (max-width: 1100px) {
+    html body table th,
+    html body table td {
+        padding: 6px 7px !important;
+        font-size: .8rem !important;
+    }
+    html body table th {
+        font-size: .72rem !important;
+    }
+}
+
+@media (max-width: 900px) {
+    html body table th,
+    html body table td {
+        padding: 5px 6px !important;
+        font-size: .76rem !important;
+    }
+    html body .swal2-popup {
+        width: calc(100vw - 16px) !important;
+        margin: 8px auto !important;
+    }
+}

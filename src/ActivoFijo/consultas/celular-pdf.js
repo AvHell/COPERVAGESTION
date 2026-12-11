@@ -86,7 +86,10 @@ function esJPEG(bytes) {
     return bytes?.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 }
 
-async function incrustarLogo(pdf, pagina, logo, caja) {
+/* Mete una imagen (logo o firma) centrada en la caja, conservando su
+   proporción. Devuelve false si el archivo no es un PNG/JPG legible, para que
+   quien llama dibuje un respaldo en su lugar. */
+async function incrustarImagen(pdf, pagina, logo, caja) {
     if (!(logo instanceof Uint8Array) || (!esPNG(logo) && !esJPEG(logo))) return false;
     try {
         const imagen = esPNG(logo) ? await pdf.embedPng(logo) : await pdf.embedJpg(logo);
@@ -106,8 +109,26 @@ async function incrustarLogo(pdf, pagina, logo, caja) {
     }
 }
 
+/* La firma viaja como el mismo PNG en base64 que se guardó al firmar en el
+   teléfono ("data:image/png;base64,..."). Aquí se acepta ese texto, el base64
+   pelado o los bytes ya decodificados. */
+function imagenDe(valor) {
+    if (valor instanceof Uint8Array) return valor;
+    const crudo = String(valor ?? '').trim();
+    if (!crudo) return null;
+    const base64 = crudo.replace(/^data:image\/[a-z+]+;base64,/i, '');
+    try {
+        return Buffer.from(base64, 'base64');
+    } catch (error) {
+        return null;
+    }
+}
+
 async function generarPDFResponsivaCelular(datos) {
-    const { equipo = {}, logo = null } = datos || {};
+    const {
+        equipo = {}, logo = null, firma = null,
+        fechaRecibe = null, fechaEntrega = null
+    } = datos || {};
     if (!equipo.IdUsuarioAsignado) {
         throw new Error('No se puede generar una responsiva para un teléfono Disponible.');
     }
@@ -193,7 +214,7 @@ async function generarPDFResponsivaCelular(datos) {
     };
 
     const cajaLogo = { x: A4.ancho - MARGEN - 82, y: y - 49, width: 82, height: 49 };
-    if (!(await incrustarLogo(pdf, pagina, logo, cajaLogo))) {
+    if (!(await incrustarImagen(pdf, pagina, logo, cajaLogo))) {
         pagina.drawRectangle({
             ...cajaLogo, borderColor: COLOR.linea, borderWidth: 1, color: COLOR.blanco
         });
@@ -267,33 +288,80 @@ async function generarPDFResponsivaCelular(datos) {
 
     filaCompleta('Observaciones', equipo.Observaciones);
 
+    /* FIRMAS
+       ------
+       Antes los dos cuadros salían con el mismo molde: una línea de firma
+       vacía y la fecha en blanco ("____ / ____ / ______"). El resultado era
+       una responsiva que nunca quedaba firmada, porque el PDF se arma ANTES
+       de que el responsable firme en su teléfono.
+
+       Ahora:
+         · RECIBE lleva la firma capturada en el teléfono (el PNG en base64
+           que quedó en CelularesFirmas.FirmaTexto).
+         · ENTREGA no lleva firma: quien entrega es un usuario del sistema y
+           lo único que se imprime es su nombre, tal como se pidió.
+         · Las dos fechas se llenan solas: entrega con la fecha de asignación
+           del teléfono y recibe con la de la firma (o la de emisión si el
+           documento todavía está pendiente). */
     tituloSeccion('FIRMAS DE ENTREGA Y RECEPCIÓN');
-    const altoFirma = 76;
+    /* 86 pt dejaban apenas 29 pt de alto para el trazo: la firma se escalaba
+       por la altura y salía diminuta (unos 69 pt de ancho en una caja de
+       231). Con 100 pt el trazo dispone de 38 pt de alto y la firma se ve
+       del tamaño de una firma de puño y letra. */
+    const altoFirma = 100;
     const espacioFirma = 10;
     const anchoFirma = (anchoUtil - espacioFirma) / 2;
     if (y - altoFirma < MARGEN + 12) {
         throw new Error('Los datos de la responsiva exceden el espacio disponible en una página.');
     }
-    const dibujarFirma = (x, etiqueta, nombre) => {
+
+    const trazo = imagenDe(firma);
+    const fechaRecibeTexto = fecha(fechaRecibe || new Date());
+    const fechaEntregaTexto = fecha(fechaEntrega || equipo.FechaAsignacion || new Date());
+
+    /* Marco común: filete de acento, título, línea de firma, nombre y fecha.
+       La nota bajo la línea sólo se imprime cuando hay algo que aclarar
+       (en RECIBE, "Firma"); en ENTREGA ya no se escribe "Sin firma". */
+    const dibujarMarco = (x, etiqueta, nombre, fechaTexto, nota) => {
         pagina.drawRectangle({
             x, y: y - altoFirma, width: anchoFirma, height: altoFirma,
             color: COLOR.blanco, borderColor: COLOR.linea, borderWidth: 0.65
         });
         pagina.drawRectangle({
-            x, y: y - 3, width: anchoFirma, height: 3, color: COLOR.acento
+            x, y: y - 3.5, width: anchoFirma, height: 3.5, color: COLOR.acento
         });
         textoPDF(etiqueta, x + 8, y - 14, { size: 8, font: negrita, color: COLOR.primario });
         pagina.drawLine({
-            start: { x: x + 8, y: y - 34 }, end: { x: x + anchoFirma - 8, y: y - 34 },
+            start: { x: x + 8, y: y - 58 }, end: { x: x + anchoFirma - 8, y: y - 58 },
             thickness: 0.7, color: COLOR.suave
         });
-        textoPDF('Firma', x + 8, y - 44, { size: 7, color: COLOR.suave });
+        if (nota) {
+            textoPDF(nota, x + 8, y - 68, { size: 6.8, color: COLOR.suave });
+        }
         textoPDF(`Nombre: ${recortar(nombre, negrita, 8, anchoFirma - 16)}`,
-            x + 8, y - 57, { size: 8, font: negrita });
-        textoPDF('Fecha: ____ / ____ / ______', x + 8, y - 69, { size: 7.5, color: COLOR.suave });
+            x + 8, y - 80, { size: 8, font: negrita });
+        textoPDF(`Fecha: ${fechaTexto}`, x + 8, y - 91, { size: 7.5, color: COLOR.suave });
     };
-    dibujarFirma(MARGEN, 'RECIBE', equipo.UsuarioAsignado);
-    dibujarFirma(MARGEN + anchoFirma + espacioFirma, 'ENTREGA', equipo.Asigno);
+
+    dibujarMarco(MARGEN, 'RECIBE', equipo.UsuarioAsignado, fechaRecibeTexto, 'Firma');
+    /* El trazo se apoya SOBRE la línea: la caja termina donde empieza el
+       filete para que la firma quede encima y no flotando en el aire. */
+    const firmado = await incrustarImagen(pdf, pagina, trazo, {
+        x: MARGEN + 8, y: y - 56, width: anchoFirma - 16, height: 38
+    });
+    if (!firmado) {
+        textoPDF('Pendiente de firma', MARGEN + 8, y - 36, { size: 7.5, color: COLOR.suave });
+    }
+
+    const xEntrega = MARGEN + anchoFirma + espacioFirma;
+    dibujarMarco(xEntrega, 'ENTREGA', equipo.Asigno, fechaEntregaTexto, null);
+    /* En ENTREGA no hay firma: en el espacio donde iría el trazo se imprime
+       el nombre del usuario del sistema que entregó (antes decía "Entrega
+       registrada en el sistema", texto que se quitó a petición). */
+    if (equipo.Asigno) {
+        textoPDF(recortar(equipo.Asigno, negrita, 11, anchoFirma - 16),
+            xEntrega + 8, y - 44, { size: 11, font: negrita, color: COLOR.primario });
+    }
 
     pagina.drawLine({
         start: { x: MARGEN, y: MARGEN - 8 },

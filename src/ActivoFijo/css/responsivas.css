@@ -1290,6 +1290,19 @@ body {
     color: var(--gray-800);
     font: 400 0.82rem var(--font-sans);
 }
+/* Selector de marca del catálogo de modelos: comparte alto y tipografía con
+   el input de al lado pero no crece, para que el nombre conserve el espacio. */
+.crud-catalogo-alta .crud-catalogo-marca {
+    flex: 0 0 auto;
+    max-width: 170px;
+    height: 36px;
+    padding: 6px 8px;
+    border: 1px solid var(--gray-300);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--gray-800);
+    font: 400 0.82rem var(--font-sans);
+}
 .crud-catalogo-alta .btn-primary,
 .crud-catalogo-fila .btn-primary,
 .crud-catalogo-fila .btn-ghost {

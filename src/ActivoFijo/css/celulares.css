@@ -332,6 +332,46 @@
     overflow-wrap: anywhere;
 }
 
+/* ---------- Ficha técnica (USB / ADB) en el modal de detalle ----------
+   Se agrupa por secciones porque son muchos datos: identificación,
+   capacidad, batería, SIM, cuentas y compilación. */
+.cel-tec-seccion {
+    margin-bottom: 18px;
+}
+
+.cel-tec-seccion:last-child {
+    margin-bottom: 0;
+}
+
+.cel-tec-titulo {
+    margin: 0 0 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--gray-200);
+    color: var(--gray-700);
+    font: 700 0.74rem var(--font-display);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.cel-tec-nota {
+    margin: 0 0 10px;
+    color: var(--gray-500);
+    font-size: 0.8rem;
+    line-height: 1.5;
+}
+
+.cel-tec-aviso {
+    margin-bottom: 16px;
+    padding: 10px 12px;
+    border: 1px solid #f5d08a;
+    border-left: 3px solid #e0a02a;
+    border-radius: var(--radius-md);
+    background: #fffaef;
+    color: #7a5410;
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
 /* ============================================================
    STOCK DE NÚMEROS — líneas disponibles, asignadas y dadas de baja.
    ============================================================ */
@@ -446,6 +486,15 @@
     padding: 16px;
     color: var(--gray-500);
     font-size: 0.84rem;
+    text-align: center;
+}
+
+/* Aviso de tabla sin renglones (p. ej. Eliminados vacío): se pinta como una
+   fila más para que la vista nunca quede en blanco. */
+.cel-tabla-vacia {
+    padding: 18px 16px;
+    color: var(--gray-500);
+    font-size: 0.86rem;
     text-align: center;
 }
 
@@ -1076,15 +1125,88 @@
     line-height: 1.5;
 }
 
+/* Modelo del catálogo que todavía no tiene marca asignada: se marca como
+   pendiente sin confundirlo con un error (la columna es opcional). */
+.cel-catalogo-sin-marca {
+    color: var(--gray-400);
+    font-size: 0.76rem;
+    font-style: italic;
+}
+
+/* Panel "Gerente y coordinador por cartera": un select por responsable y
+   un aviso aparte cuando falta correr el script de la tabla puente. */
+.cel-resp-select {
+    width: 100%;
+    min-width: 160px;
+    max-width: 260px;
+    padding: 6px 8px;
+    border: 1px solid var(--gray-200);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--gray-700);
+    font-size: 0.8rem;
+}
+
+.cel-resp-aviso {
+    padding: 8px 12px;
+    border: 1px solid #f0d8a8;
+    border-radius: 6px;
+    background: #fff5df;
+    color: #8a5c14;
+}
+
+.cel-resp-aviso code {
+    font-size: 0.74rem;
+}
+
+
+/* MODAL "VERSIONES DE RESPONSIVA FIRMADA"
+   ---------------------------------------------------------
+   La tabla lleva siete columnas (versión, archivo, fecha, gestor, quién
+   cargó, estado y acciones), así que necesita ancho. El diálogo se quedaba
+   en los 540 px genéricos de `.swal2-popup.cl-confirm` —que gana por
+   especificidad aunque esta regla también lleve !important— y la tabla
+   tenía que desplazarse dentro de una caja apretada. Por eso el ancho se
+   declara con las MISMAS clases que la regla que se quiere vencer. */
+.swal2-popup.cl-confirm.cel-modal-versiones {
+    width: min(1360px, 96vw) !important;
+}
+
 .cel-responsivas-versiones {
-    max-width: min(1100px, 78vw);
-    max-height: 60vh;
+    width: 100%;
+    max-height: 68vh;
     overflow: auto;
     text-align: left;
 }
 
 .cel-responsivas-versiones .data-table {
-    min-width: 780px;
+    min-width: 1040px;
+}
+
+/* Encabezado fijo: al bajar por la lista larga no se pierde qué columna es
+   cuál. El fondo repite el del `thead` para que no se transparente el texto
+   de las filas que pasan por debajo. */
+.cel-responsivas-versiones .data-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--tierra-crema);
+}
+
+/* La columna de acciones se queda a la vista al desplazar en horizontal:
+   es la que se usa. */
+.cel-responsivas-versiones .data-table td:last-child,
+.cel-responsivas-versiones .data-table th:last-child {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: #fff;
+    white-space: nowrap;
+}
+
+.cel-responsivas-versiones .data-table thead th:last-child {
+    z-index: 3;
+    background: var(--tierra-crema);
 }
 
 .cel-responsivas-versiones .btn-primary {
@@ -1097,16 +1219,836 @@
     text-align: center;
 }
 
-.cel-modal-versiones {
-    width: min(1160px, 94vw) !important;
-}
+/* En ventanas angostas se aprovecha todo el ancho posible. */
+@media (max-width: 900px) {
+    .swal2-popup.cl-confirm.cel-modal-versiones {
+        width: calc(100% - 20px) !important;
+    }
 
-@media (max-width: 720px) {
     .cel-responsivas-versiones {
-        max-width: 84vw;
+        max-height: 62vh;
     }
 
     .cel-responsivas-versiones .data-table {
-        min-width: 760px;
+        min-width: 940px;
+    }
+}
+
+/* =========================================================
+   LÍNEAS MÚLTIPLES POR TELÉFONO
+   ---------------------------------------------------------
+   Un teléfono puede tener varias líneas (WhatsApp normal y
+   Business). La cabecera y cada fila comparten la misma rejilla
+   para que las columnas queden alineadas.
+   ========================================================= */
+/* Selector múltiple de accesorios: con "size=3" se veían dos o tres
+   accesorios y el resto quedaba escondido. Se le da altura de sobra para
+   que se lea la lista completa sin desplazarse a ciegas. */
+.cel-multiselect {
+    width: 100%;
+    min-height: 176px;
+    padding: 6px;
+    border: 1px solid var(--gray-200);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--gray-700);
+    font-size: 0.86rem;
+    line-height: 1.35;
+}
+
+.cel-multiselect option {
+    padding: 6px 8px;
+    border-radius: 6px;
+}
+
+.cel-multiselect option:checked {
+    background: linear-gradient(0deg, rgba(37, 99, 235, 0.16), rgba(37, 99, 235, 0.16));
+    color: var(--primary, #2563eb);
+    font-weight: 600;
+}
+
+.cel-multiselect:focus {
+    border-color: var(--primary, #2563eb);
+    outline: 2px solid rgba(37, 99, 235, 0.16);
+    outline-offset: 0;
+}
+
+.cel-lineas-tabla {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--gray-200);
+    border-radius: 8px;
+    background: #fff;
+}
+
+/* Área donde se apilan las filas de líneas. Con altura mínima el bloque no
+   se "aplasta" cuando todavía no hay ninguna capturada. */
+.cel-lineas-cuerpo {
+    min-height: 66px;
+}
+
+.cel-lineas-cabecera,
+.cel-linea-fila {
+    display: grid;
+    grid-template-columns: minmax(140px, 1.15fr) minmax(150px, 1fr) minmax(160px, 1fr) 96px 40px;
+    gap: 10px;
+    align-items: center;
+    min-width: 620px;
+    padding: 10px 12px;
+}
+
+.cel-lineas-cabecera {
+    border-bottom: 1px solid var(--gray-200);
+    background: var(--gray-100);
+    color: var(--gray-500);
+    font: 700 0.68rem var(--font-display);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.cel-linea-fila + .cel-linea-fila {
+    border-top: 1px solid var(--gray-100);
+}
+
+.cel-linea-fila:only-child {
+    border-top: 0;
+}
+
+.cel-linea-numero,
+.cel-linea-compania,
+.cel-linea-whatsapp {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--gray-200);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--gray-700);
+    font-size: 0.86rem;
+}
+
+.cel-linea-numero {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+}
+
+.cel-linea-numero:focus,
+.cel-linea-compania:focus,
+.cel-linea-whatsapp:focus {
+    border-color: var(--primary, #2563eb);
+    outline: 2px solid rgba(37, 99, 235, 0.16);
+    outline-offset: 0;
+}
+
+/* Radio de "línea principal": se centra en su columna. */
+.cel-linea-principal {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.cel-linea-principal input[type="radio"] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--primary, #2563eb);
+    cursor: pointer;
+}
+
+.cel-linea-quitar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--gray-500);
+    cursor: pointer;
+}
+
+.cel-linea-quitar:hover {
+    border-color: #f3c9c9;
+    background: #fdf2f2;
+    color: #b42318;
+}
+
+.cel-linea-quitar:focus-visible {
+    outline: 2px solid rgba(180, 35, 24, 0.4);
+    outline-offset: 1px;
+}
+
+/* Aviso de "sin líneas": mismo tono tenue que los estados vacíos. */
+.cel-lineas-vacio {
+    margin: 8px 0 0;
+    padding: 14px 16px;
+    border: 1px dashed var(--gray-200);
+    border-radius: 8px;
+    background: var(--gray-100);
+    color: var(--gray-500);
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+/* =========================================================
+   FIRMA DIGITAL (SECCIÓN DEL MODAL DE EDICIÓN)
+   ========================================================= */
+.cel-firma-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.cel-firma-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--gray-200);
+    border-radius: 8px;
+    background: #fff;
+}
+
+.cel-firma-datos {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.cel-firma-meta {
+    color: var(--gray-600);
+    font-size: 0.76rem;
+    line-height: 1.4;
+}
+
+.cel-firma-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.cel-firma-estado {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font: 700 0.68rem var(--font-display);
+    white-space: nowrap;
+}
+
+.cel-firma-estado.cel-firma-pendiente {
+    border-color: rgba(187, 133, 52, 0.3);
+    background: #fff5df;
+    color: #8a5c14;
+}
+
+.cel-firma-estado.cel-firma-firmada {
+    border-color: rgba(82, 116, 73, 0.24);
+    background: #eef5eb;
+    color: #42633b;
+}
+
+.cel-firma-estado.cel-firma-cancelada,
+.cel-firma-estado.cel-firma-expirada {
+    border-color: var(--gray-200);
+    background: var(--gray-100);
+    color: var(--gray-600);
+}
+
+/* La fila de la firma lleva dos botones (Solicitar firma y Correo saliente):
+   en pantallas angostas se acomodan en dos renglones en vez de apretarse. */
+#cel-firma-wrap .campo-etiqueta {
+    flex-wrap: wrap;
+    row-gap: 6px;
+}
+
+/* Aviso de la contraseña de aplicación dentro del formulario del correo. */
+.cel-correo-ayuda {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border: 1px solid rgba(187, 133, 52, 0.28);
+    border-radius: 10px;
+    background: #fff5df;
+    color: #8a5c14;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    text-align: left;
+}
+
+/* Casilla "conexión cifrada" del mismo formulario. */
+.cel-stock-form .cel-correo-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 14px;
+    color: var(--gray-700);
+    font-size: 0.82rem;
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+}
+
+.cel-stock-form .cel-correo-check input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--tierra-oro);
+    cursor: pointer;
+}
+
+/* Formulario de la ruta de la página de firma: botón para comprobarla y
+   recuadro con el resultado (se piden la página y firma.aspx con un token
+   que no existe, así que no se firma nada). */
+.cel-firma-prueba {
+    display: block;
+    width: 100%;
+    margin: 0 0 12px;
+    padding: 9px 12px;
+    border: 1px solid rgba(187, 133, 52, 0.4);
+    border-radius: 10px;
+    background: #fff5df;
+    color: #7a5211;
+    font: 700 0.8rem var(--font-display);
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: background 0.12s ease;
+}
+
+.cel-firma-prueba:hover:not(:disabled) {
+    background: #fde9c6;
+}
+
+.cel-firma-prueba:disabled {
+    opacity: 0.65;
+    cursor: default;
+}
+
+.cel-firma-prueba-resultado {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--gray-200);
+    border-radius: 10px;
+    background: var(--gray-100);
+    color: var(--gray-700);
+    font-size: 0.78rem;
+    line-height: 1.5;
+    text-align: left;
+    white-space: pre-line;
+    word-break: break-word;
+}
+
+.cel-firma-prueba-resultado.ok {
+    border-color: #a6d5b4;
+    background: #f0f9f2;
+    color: #17603a;
+}
+
+.cel-firma-prueba-resultado.falla {
+    border-color: #f0c4bf;
+    background: #fdf3f2;
+    color: #8a2018;
+}
+
+/* =========================================================
+   CAMPANITA DE PENDIENTES DE FIRMA (SÓLO CELULARES)
+   ========================================================= */
+.cel-bell-wrap {
+    position: relative;
+    display: inline-flex;
+}
+
+.cel-bell {
+    position: relative;
+}
+
+/* Contador sobre el icono; se oculta con .oculto cuando no hay
+   pendientes para no dejar un "0" colgado. */
+.cel-bell-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #b42318;
+    color: #fff;
+    font: 700 0.62rem/17px var(--font-display);
+    text-align: center;
+    box-shadow: 0 0 0 2px #fff;
+    pointer-events: none;
+}
+
+.cel-bell-panel {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 60;
+    width: min(380px, 88vw);
+    max-height: 60vh;
+    overflow: auto;
+    border: 1px solid var(--gray-200);
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+}
+
+.cel-bell-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--gray-200);
+    background: var(--gray-100);
+    border-radius: 10px 10px 0 0;
+    font-size: 0.82rem;
+    color: var(--gray-700);
+}
+
+.cel-bell-lista {
+    display: flex;
+    flex-direction: column;
+}
+
+.cel-bell-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--gray-100);
+}
+
+.cel-bell-item:last-child {
+    border-bottom: 0;
+}
+
+.cel-bell-item-datos {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.cel-bell-item-datos strong {
+    font-size: 0.82rem;
+    color: var(--gray-800);
+}
+
+.cel-bell-item-meta {
+    color: var(--gray-500);
+    font-size: 0.74rem;
+    line-height: 1.4;
+}
+
+.cel-bell-item-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.cel-bell-vacio {
+    margin: 0;
+    padding: 16px 12px;
+    color: var(--gray-500);
+    font-size: 0.78rem;
+    text-align: center;
+}
+
+/* =========================================================
+   BITÁCORA DE CARGA (pestaña de control diario)
+   Un renglón por teléfono y día. El estado se elige desde la
+   propia fila, por eso el select lleva el color del estado.
+   ========================================================= */
+.cel-vista-banner--bitacora {
+    border-color: rgba(61, 123, 115, 0.24);
+    background: linear-gradient(120deg, #fff 0%, #f0f7f5 100%);
+}
+
+.cel-vista-banner--bitacora .cel-vista-kicker {
+    color: #28645c;
+}
+
+/* Franja del día: deja explícito que el control es DIARIO, que la lista
+   se reinicia sola al cambiar la fecha y que lo anterior queda como
+   histórico consultable (nada se borra). */
+.cel-bitacora-dia {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 14px;
+    padding: 12px 16px;
+    border: 1px solid rgba(61, 123, 115, 0.22);
+    border-left: 3px solid #3d7b73;
+    border-radius: var(--radius-lg);
+    background: linear-gradient(120deg, #fff 0%, #f4faf8 100%);
+    box-shadow: var(--shadow-sm);
+}
+
+.cel-bitacora-dia-cabecera {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+}
+
+.cel-bitacora-dia-kicker {
+    color: #28645c;
+    font: 700 0.66rem var(--font-display);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.cel-bitacora-dia-cabecera strong {
+    color: var(--gray-800);
+    font: 800 0.95rem var(--font-display);
+    font-variant-numeric: tabular-nums;
+}
+
+.cel-bitacora-dia-chip {
+    padding: 3px 10px;
+    border: 1px solid var(--gray-200);
+    border-radius: 999px;
+    background: var(--gray-100);
+    color: var(--gray-600);
+    font: 700 0.68rem var(--font-display);
+    white-space: nowrap;
+}
+
+.cel-bitacora-dia-chip--ok {
+    border-color: rgba(82, 116, 73, 0.26);
+    background: #eef5eb;
+    color: #42633b;
+}
+
+.cel-bitacora-dia-chip--parcial {
+    border-color: rgba(187, 133, 52, 0.3);
+    background: #fff5df;
+    color: #8a5c14;
+}
+
+.cel-bitacora-dia-chip--vacio {
+    border-color: rgba(178, 93, 72, 0.25);
+    background: #fbf1ed;
+    color: #9c5847;
+}
+
+.cel-bitacora-dia-refresco {
+    margin-left: auto;
+    color: var(--gray-500);
+    font: 600 0.68rem var(--font-display);
+    font-variant-numeric: tabular-nums;
+}
+
+.cel-bitacora-dia-aviso {
+    margin: 0;
+    color: var(--gray-600);
+    font-size: 0.78rem;
+    line-height: 1.45;
+}
+
+.cel-bitacora-dia-aviso b {
+    color: #28645c;
+}
+
+.cel-bitacora-acciones {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.cel-bitacora-acciones label {
+    color: var(--gray-500);
+    font: 700 0.66rem var(--font-display);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.cel-bitacora-acciones input[type="date"] {
+    padding: 7px 9px;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius-md);
+    background: #fff;
+    color: var(--gray-700);
+    font: 600 0.8rem var(--font-display);
+    font-variant-numeric: tabular-nums;
+}
+
+.cel-bitacora-acciones input[type="date"]:focus {
+    border-color: var(--tierra-oliva);
+    outline: none;
+}
+
+/* Métricas del día: se cuentan sobre el día completo, no sobre el
+   filtro, para que el pase de turno no dependa de lo que se esté
+   mirando en la tabla. */
+.cel-bitacora-metricas {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.cel-bitacora-metrica {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 13px 16px;
+    border: 1px solid var(--gray-200);
+    border-left: 3px solid var(--gray-300);
+    border-radius: var(--radius-lg);
+    background: #fff;
+    box-shadow: var(--shadow-sm);
+}
+
+.cel-bitacora-metrica > span {
+    color: var(--gray-500);
+    font: 700 0.68rem var(--font-display);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.cel-bitacora-metrica strong {
+    color: var(--gray-800);
+    font: 800 1.6rem var(--font-display);
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+.cel-bitacora-metrica--ok {
+    border-left-color: #527449;
+}
+
+.cel-bitacora-metrica--ok strong {
+    color: #42633b;
+}
+
+.cel-bitacora-metrica--cargando {
+    border-left-color: #bb8534;
+}
+
+.cel-bitacora-metrica--cargando strong {
+    color: #8a5c14;
+}
+
+.cel-bitacora-metrica--sin {
+    border-left-color: #b25d48;
+}
+
+.cel-bitacora-metrica--sin strong {
+    color: #9c5847;
+}
+
+.cel-bitacora-filtros {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px 12px;
+    margin-bottom: 12px;
+}
+
+.cel-bitacora-filtros .filtro-group select {
+    min-width: 170px;
+}
+
+.cel-bitacora-nombre {
+    color: var(--gray-800);
+    font-weight: 600;
+}
+
+.cel-bitacora-notas {
+    color: var(--gray-600);
+    font-size: 0.78rem;
+    line-height: 1.4;
+}
+
+.cel-bitacora-registro {
+    color: var(--gray-600);
+    font-size: 0.78rem;
+    line-height: 1.35;
+}
+
+.cel-bitacora-registro > span {
+    color: var(--gray-500);
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cel-bitacora-celda-acciones {
+    white-space: nowrap;
+}
+
+/* El select es el control principal de la fila: se ve como un chip y
+   cambia de color con el estado, igual que los badges del listado. */
+.cel-bitacora-select {
+    width: 100%;
+    max-width: 150px;
+    padding: 5px 8px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: var(--gray-100);
+    color: var(--gray-600);
+    font: 700 0.7rem var(--font-display);
+    line-height: 1.3;
+    cursor: pointer;
+}
+
+.cel-bitacora-select:focus {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+.cel-bitacora-select--ok {
+    border-color: rgba(82, 116, 73, 0.24);
+    background: #eef5eb;
+    color: #42633b;
+}
+
+.cel-bitacora-select--cargando {
+    border-color: rgba(187, 133, 52, 0.3);
+    background: #fff5df;
+    color: #8a5c14;
+}
+
+.cel-bitacora-select--sin {
+    border-color: rgba(178, 93, 72, 0.25);
+    background: #fbf1ed;
+    color: #9c5847;
+}
+
+.cel-bitacora-select--falta {
+    border-color: var(--gray-200);
+    background: var(--gray-100);
+    color: var(--gray-500);
+}
+
+/* Ficha del teléfono dentro del modal de estado y notas. */
+.cel-bitacora-swal-ficha {
+    margin: 0 0 10px;
+    color: var(--gray-600);
+    font: 700 0.84rem var(--font-display);
+    overflow-wrap: anywhere;
+}
+
+/* En escritorio la tabla reparte el ancho entre columnas (misma regla
+   que el listado): sin esto, la barra horizontal aparece por 1-2 px. */
+@media (min-width: 769px) {
+    #card-bitacora .data-table {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        table-layout: fixed;
+        box-sizing: border-box;
+        border-spacing: 0;
+    }
+
+    #card-bitacora .data-table th,
+    #card-bitacora .data-table td {
+        padding: 11px 9px;
+        vertical-align: middle;
+        overflow-wrap: anywhere;
+    }
+
+    #card-bitacora .data-table .cel-col-acciones {
+        width: 96px;
+        text-align: right;
+    }
+}
+
+@media (max-width: 1100px) {
+    .cel-bitacora-metricas {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    .cel-bitacora-acciones {
+        width: 100%;
+    }
+
+    .cel-bitacora-dia-refresco {
+        margin-left: 0;
+    }
+
+    .cel-bitacora-acciones input[type="date"] {
+        flex: 1 1 140px;
+        min-width: 0;
+    }
+
+    .cel-bitacora-filtros .filtro-group,
+    .cel-bitacora-filtros .filtro-group select {
+        width: 100%;
+        min-width: 0;
+    }
+
+    #card-bitacora {
+        overflow: visible;
+    }
+
+    #card-bitacora .data-table {
+        min-width: 0;
+    }
+
+    /* Apilada como tarjetas, la fila no necesita el ancho fijo de la
+       columna de acciones. */
+    #card-bitacora .data-table .cel-col-acciones {
+        width: auto;
+    }
+
+    .cel-bitacora-select {
+        max-width: 100%;
+    }
+}
+
+@media (max-width: 560px) {
+    .cel-bitacora-metrica {
+        padding: 11px 13px;
+    }
+
+    .cel-bitacora-metrica strong {
+        font-size: 1.35rem;
+    }
+}
+
+@media (max-width: 720px) {
+    .cel-firma-item {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .cel-firma-acciones > button {
+        flex: 1 1 auto;
+    }
+
+    .cel-bell-panel {
+        right: -8px;
+        width: min(320px, 92vw);
+    }
+
+    /* En pantalla chica la lista de accesorios y la tabla de líneas se
+       desplazan en horizontal dentro de su propio recuadro. */
+    .cel-multiselect {
+        min-height: 144px;
+        font-size: 0.82rem;
+    }
+
+    .cel-lineas-cuerpo {
+        min-height: 56px;
     }
 }

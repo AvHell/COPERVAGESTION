@@ -126,12 +126,21 @@ const CATALOGO = {
   'cel:inventario:exportar':       { grupo: 'Activo Fijo',  etiqueta: 'Exportar inventario de números' },
   'cel:stock:ver':                 { grupo: 'Activo Fijo',  etiqueta: 'Ver stock de números (chips) y sus movimientos' },
   'cel:stock:crear':               { grupo: 'Activo Fijo',  etiqueta: 'Agregar números al stock' },
+  'cel:stock:editar':              { grupo: 'Activo Fijo',  etiqueta: 'Editar un número del stock (número, compañía y observaciones)' },
   'cel:stock:cambiar':             { grupo: 'Activo Fijo',  etiqueta: 'Cambiar el número de un teléfono' },
   'cel:stock:baja':                { grupo: 'Activo Fijo',  etiqueta: 'Dar de baja definitiva un número del stock' },
   'cel:cat:ver':                   { grupo: 'Activo Fijo',  etiqueta: 'Ver catálogos de celulares' },
   'cel:cat:crear':                 { grupo: 'Activo Fijo',  etiqueta: 'Crear registro en catálogos de celulares' },
   'cel:cat:editar':                { grupo: 'Activo Fijo',  etiqueta: 'Editar registro en catálogos de celulares' },
-  'cel:cat:eliminar':              { grupo: 'Activo Fijo',  etiqueta: 'Eliminar registro en catálogos de celulares' }
+  'cel:cat:eliminar':              { grupo: 'Activo Fijo',  etiqueta: 'Eliminar registro en catálogos de celulares' },
+  'cel:firma:gestionar':           { grupo: 'Activo Fijo',  etiqueta: 'Solicitar / cancelar la firma digital de la responsiva' },
+
+  /* Bitácora de carga: control diario del turno (un renglón por teléfono
+     y día). Las siembra scripts/celulares-bitacora.sql y las exige el
+     bloque IPC cel-bitacora-* de src/js/main.js. */
+  'cel:bitacora:ver':              { grupo: 'Activo Fijo',  etiqueta: 'Ver la bitácora de carga (estado del día)' },
+  'cel:bitacora:editar':           { grupo: 'Activo Fijo',  etiqueta: 'Capturar el estado de carga y las notas del día' },
+  'cel:bitacora:exportar':         { grupo: 'Activo Fijo',  etiqueta: 'Exportar la bitácora de carga a Excel' }
 };
 
 const CLAVES = Object.keys(CATALOGO);

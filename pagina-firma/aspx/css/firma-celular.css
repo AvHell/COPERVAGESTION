@@ -1,0 +1,453 @@
+/* =========================================================================
+   FIRMA DIGITAL DE LA RESPONSIVA · estilos
+   -------------------------------------------------------------------------
+   Hoja de estilos propia de la página publicada en el hosting. No depende de
+   los CSS de la aplicación de escritorio: así la página se ve igual aunque
+   se suba sola. Paleta alineada al sistema (azul #2563eb y grises neutros).
+   ========================================================================= */
+
+:root {
+    --fc-azul: #2563eb;
+    --fc-azul-oscuro: #1d4ed8;
+    --fc-gris-900: #111827;
+    --fc-gris-700: #374151;
+    --fc-gris-500: #6b7280;
+    --fc-gris-300: #d1d5db;
+    --fc-gris-200: #e5e7eb;
+    --fc-gris-100: #f3f4f6;
+    --fc-verde: #047857;
+    --fc-verde-fondo: #ecfdf5;
+    --fc-rojo: #b42318;
+    --fc-rojo-fondo: #fef3f2;
+    --fc-radio: 12px;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+.fc-body {
+    margin: 0;
+    padding: 24px 16px 48px;
+    background: linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
+    color: var(--fc-gris-900);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+}
+
+.fc-card {
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 24px 22px 28px;
+    border: 1px solid var(--fc-gris-200);
+    border-radius: var(--fc-radio);
+    background: #fff;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+}
+
+/* ---------- encabezado ---------- */
+
+.fc-head {
+    margin-bottom: 18px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--fc-gris-200);
+}
+
+.fc-title {
+    margin: 0;
+    font-size: 1.32rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.fc-sub {
+    margin: 4px 0 0;
+    color: var(--fc-gris-500);
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.fc-h2 {
+    margin: 0 0 10px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--fc-gris-500);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+/* ---------- datos del equipo ---------- */
+
+.fc-resumen {
+    margin-bottom: 18px;
+    padding: 14px 16px;
+    border: 1px solid var(--fc-gris-200);
+    border-radius: var(--fc-radio);
+    background: var(--fc-gris-100);
+}
+
+.fc-datos {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px 18px;
+    margin: 0;
+}
+
+.fc-dato dt {
+    color: var(--fc-gris-500);
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.fc-dato dd {
+    margin: 2px 0 0;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--fc-gris-700);
+    overflow-wrap: anywhere;
+}
+
+.fc-pdf {
+    margin: 12px 0 0;
+    padding-top: 12px;
+    border-top: 1px dashed var(--fc-gris-300);
+}
+
+.fc-link {
+    color: var(--fc-azul);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.fc-link:hover,
+.fc-link:focus {
+    text-decoration: underline;
+}
+
+.fc-hint {
+    display: block;
+    margin: 4px 0 0;
+    color: var(--fc-gris-500);
+    font-size: 0.76rem;
+    font-weight: 400;
+}
+
+.fc-obs {
+    margin: 0 0 16px;
+    padding: 10px 14px;
+    border-left: 3px solid var(--fc-azul);
+    border-radius: 0 8px 8px 0;
+    background: #eff6ff;
+    color: var(--fc-gris-700);
+    font-size: 0.84rem;
+}
+
+/* ---------- formulario ---------- */
+
+.fc-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.fc-campo {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.fc-campo > label,
+.fc-campo-head label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--fc-gris-500);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.fc-req {
+    color: var(--fc-rojo);
+}
+
+.fc-campo input[type="text"],
+.fc-campo input[type="email"] {
+    width: 100%;
+    padding: 11px 13px;
+    border: 1px solid var(--fc-gris-300);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--fc-gris-900);
+    font-size: 0.95rem;
+    font-family: inherit;
+}
+
+.fc-campo input:focus {
+    border-color: var(--fc-azul);
+    outline: 3px solid rgba(37, 99, 235, 0.16);
+    outline-offset: 0;
+}
+
+/* Nombre y correo: dato del sistema, NO editable. Se ve como ficha, no como
+   campo de captura, para que nadie intente escribirlo. */
+.fc-campo input[readonly],
+.fc-campo input.fc-fijo {
+    border-color: var(--fc-gris-200);
+    background: var(--fc-gris-100);
+    color: var(--fc-gris-700);
+    font-weight: 600;
+    cursor: default;
+}
+
+.fc-campo input[readonly]:focus,
+.fc-campo input.fc-fijo:focus {
+    border-color: var(--fc-gris-300);
+    outline: none;
+}
+
+.fc-campo-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.fc-btn-limpiar {
+    padding: 5px 12px;
+    border: 1px solid var(--fc-gris-300);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--fc-gris-700);
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.fc-btn-limpiar:hover {
+    border-color: var(--fc-gris-500);
+    background: var(--fc-gris-100);
+}
+
+/* Recuadro para firmar: el ANCHO lo pone el contenedor (100%) y el ALTO lo
+   calcula el JavaScript según ese ancho (140-260 px), así sirve igual en un
+   teléfono vertical que en un monitor.
+   - touch-action: none  -> el dedo dibuja; la página no se desplaza.
+   - cursor: crosshair   -> en escritorio se ve dónde va a caer el trazo.
+   - user-select: none   -> dibujar con el ratón no selecciona el texto de
+                            la página al arrastrar. */
+.fc-canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-height: 140px;
+    border: 2px dashed var(--fc-gris-300);
+    border-radius: var(--fc-radio);
+    background: #fff;
+    cursor: crosshair;
+    touch-action: none;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-user-drag: none;
+}
+
+.fc-canvas:focus {
+    border-color: var(--fc-azul);
+    outline: 3px solid rgba(37, 99, 235, 0.14);
+}
+
+.fc-acepto {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 12px 14px;
+    border: 1px solid var(--fc-gris-200);
+    border-radius: 10px;
+    background: var(--fc-gris-100);
+    color: var(--fc-gris-700);
+    font-size: 0.84rem;
+    cursor: pointer;
+}
+
+.fc-acepto input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    margin: 2px 0 0;
+    accent-color: var(--fc-azul);
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+
+.fc-btn {
+    width: 100%;
+    padding: 14px 18px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--fc-azul);
+    color: #fff;
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.fc-btn:hover:not(:disabled) {
+    background: var(--fc-azul-oscuro);
+}
+
+.fc-btn:disabled {
+    background: #93b4f5;
+    cursor: progress;
+}
+
+.fc-pie {
+    margin: 0;
+    color: var(--fc-gris-500);
+    font-size: 0.72rem;
+    text-align: center;
+}
+
+/* ---------- mensajes ---------- */
+
+.fc-msg {
+    margin: 0;
+    font-size: 0.84rem;
+    font-weight: 600;
+    min-height: 0;
+}
+
+.fc-msg:empty {
+    display: none;
+}
+
+.fc-msg-error {
+    padding: 10px 12px;
+    border: 1px solid #f5c2bd;
+    border-radius: 8px;
+    background: var(--fc-rojo-fondo);
+    color: var(--fc-rojo);
+}
+
+.fc-msg-ok {
+    padding: 10px 12px;
+    border: 1px solid #b7e4c7;
+    border-radius: 8px;
+    background: var(--fc-verde-fondo);
+    color: var(--fc-verde);
+}
+
+.fc-alert {
+    padding: 16px 18px;
+    border-radius: var(--fc-radio);
+    border: 1px solid;
+}
+
+.fc-card > .fc-alert {
+    margin-bottom: 16px;
+}
+
+.fc-alert strong {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 0.95rem;
+}
+
+.fc-alert p {
+    margin: 0;
+    font-size: 0.88rem;
+    overflow-wrap: anywhere;
+}
+
+.fc-alert-error {
+    border-color: #f5c2bd;
+    background: var(--fc-rojo-fondo);
+    color: var(--fc-rojo);
+}
+
+.fc-alert-ok {
+    border-color: #b7e4c7;
+    background: var(--fc-verde-fondo);
+    color: var(--fc-verde);
+}
+
+/* ---------- estados de la página ---------- */
+
+/* Lo que no toca mostrarse se oculta con esta clase (la pone y la quita el
+   JavaScript, así que no debe chocar con nada del navegador). */
+.fc-oculto {
+    display: none !important;
+}
+
+.fc-cargando {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 28px 16px;
+    color: var(--fc-gris-500);
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+
+.fc-cargando p {
+    margin: 0;
+}
+
+/* Aro girando sin imágenes: sólo CSS. */
+.fc-spinner {
+    width: 30px;
+    height: 30px;
+    border: 3px solid var(--fc-gris-200);
+    border-top-color: var(--fc-azul);
+    border-radius: 50%;
+    animation: fc-girar 0.9s linear infinite;
+}
+
+@keyframes fc-girar {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fc-spinner {
+        animation-duration: 2.4s;
+    }
+}
+
+.fc-firmable {
+    display: block;
+}
+
+/* ---------- pantallas chicas ---------- */
+
+@media (max-width: 560px) {
+    .fc-body {
+        padding: 12px 10px 32px;
+    }
+
+    .fc-card {
+        padding: 18px 14px 22px;
+        border-radius: 10px;
+    }
+
+    .fc-title {
+        font-size: 1.14rem;
+    }
+
+    .fc-datos {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .fc-btn {
+        padding: 15px 16px;
+        font-size: 1.02rem;
+    }
+}

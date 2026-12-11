@@ -31,6 +31,12 @@
    ========================================================= */
 const { getPool, sql } = require('../../js/db/conexion');
 const catalogosDB = require('./catalogos');
+/* Generador del PDF de la responsiva. Se usa aquí (y no sólo en main.js)
+   porque la responsiva se genera al pedir la firma: ya no se sube a mano. */
+const celularPDF = require('./celular-pdf');
+/* Dónde vive la página pública de firma (raíz del sitio o carpeta).
+   Se lee en cada llamada, así cambiarla no exige reiniciar la app. */
+const firmapagina = require('./celulares-firma-pagina');
 
 const TABLA       = 'CelularesEquipos';
 const TABLA_HIST  = 'CelularesHistorial';
@@ -61,9 +67,12 @@ const CATALOGOS = {
         tabla: 'CelularesGerentes', pk: 'IdGerenteCelular', etiqueta: 'Gerente',
         campoEquipo: 'IdGerenteCelular'
     },
+    /* `marca: true` = el catálogo puede llevar IdMarcaCelular (columna
+       opcional que agrega scripts/celulares-catalogos.sql para que el alta
+       por USB filtre los modelos por la marca que reporta el teléfono). */
     modelos: {
         tabla: 'CelularesModelos', pk: 'IdModeloCelular', etiqueta: 'Modelo',
-        campoEquipo: 'IdModeloCelular'
+        campoEquipo: 'IdModeloCelular', marca: true
     },
     sistemasOperativos: {
         tabla: 'CelularesSistemasOperativos', pk: 'IdSistemaOperativoCelular',
@@ -107,9 +116,35 @@ function nombreUsuarioSql(alias) {
     return `COALESCE(NULLIF(LTRIM(RTRIM(CONCAT(${alias}.Nombres, ' ', ${alias}.Apellidos))), ''), ${alias}.NombreUsuario)`;
 }
 
+/* Estado de la responsiva de un teléfono.
+   ---------------------------------------------------------
+   La responsiva que el sistema GENERA nace sin firmar; la que se sube a
+   mano ya viene firmada. Se distinguen por la solicitud de firma ligada a
+   ESA MISMA versión del PDF:
+     · existe solicitud 'Pendiente' → falta firmar
+     · existe solicitud 'Firmada'   → ya quedó firmada (digital o a mano)
+     · no hay solicitud             → la versión llegó firmada en papel
+   Cuando la tabla de firmas todavía no está instalada se conserva el
+   criterio anterior (versión ≠ NULL = firmada) para no romper nada. */
+function caseEstadoResponsiva() {
+    const base = `CASE WHEN e.IdUsuarioAsignado IS NULL THEN N'No requerida'
+             WHEN e.IdGestorCelular IS NULL THEN N'Pendiente de gestor'
+             WHEN rv.IdVersionResponsiva IS NULL THEN N'Pendiente de firma'`;
+    if (_firmasInstaladas !== true) {
+        return `${base}
+             ELSE N'Firmada' END`;
+    }
+    return `${base}
+             WHEN EXISTS (SELECT 1 FROM dbo.${TABLA_FIRMAS} fx
+                          WHERE fx.IdCelular = e.IdCelular
+                            AND fx.IdResponsivaVersion = rv.IdVersionResponsiva
+                            AND fx.Estado = N'Firmada') THEN N'Firmada'
+             ELSE N'Pendiente de firma' END`;
+}
+
 /* Columnas del modelo de lectura (una sola definición para todas las
    consultas del módulo). Los datos del teléfono salen de su propia ficha. */
-function columnasEquipo() {
+function columnasEquipo(conLineas = false) {
     return `
         e.IdCelular,
         e.NombreTelefono,
@@ -156,14 +191,53 @@ function columnasEquipo() {
         CONVERT(varchar(19), e.FechaBaja,         120) AS FechaBaja,
         e.MotivoBaja,
         CASE WHEN e.IdUsuarioAsignado IS NULL THEN N'Disponible' ELSE N'Asignado' END AS EstadoAsignacion,
-        CASE WHEN e.IdUsuarioAsignado IS NULL THEN N'No requerida'
-             WHEN e.IdGestorCelular IS NULL THEN N'Pendiente de gestor'
-             WHEN rv.IdVersionResponsiva IS NULL THEN N'Pendiente de firma'
-             ELSE N'Firmada' END AS EstadoResponsiva,
+        ${caseEstadoResponsiva()} AS EstadoResponsiva,
         rv.IdVersionResponsiva,
         rv.NumeroVersion AS VersionResponsiva,
         CONVERT(varchar(19), rv.FechaCarga, 120) AS FechaResponsiva,
-        totalResp.Total AS TotalResponsivas`;
+        totalResp.Total AS TotalResponsivas${conLineas ? LINEAS_COLUMNAS : ''}`;
+}
+
+/* =========================================================
+   LÍNEAS DEL TELÉFONO (scripts/celulares-lineas-firmas.sql)
+   ---------------------------------------------------------
+   Un teléfono puede traer varias líneas y cada una dice qué WhatsApp
+   tiene. La línea principal sigue siendo CelularesEquipos.NoTelefono,
+   así que el listado, el stock, el PDF y el alta por USB no cambian.
+
+   Las columnas extra se agregan SÓLO si la tabla existe: las
+   instalaciones que todavía no corren el script siguen funcionando.
+   ========================================================= */
+const LINEAS_COLUMNAS = `,
+        (SELECT COUNT(*)
+         FROM dbo.CelularesEquiposLineas lc
+         WHERE lc.IdCelular = e.IdCelular AND lc.Activo = 1) AS TotalLineas,
+        (SELECT STUFF((
+            SELECT N'; ' + ll.NoTelefono
+                   + CASE WHEN ll.TipoWhatsapp = N'Ninguno' THEN N''
+                          ELSE N' · ' + ll.TipoWhatsapp END
+            FROM dbo.CelularesEquiposLineas ll
+            WHERE ll.IdCelular = e.IdCelular AND ll.Activo = 1
+            ORDER BY ll.EsPrincipal DESC, ll.Orden, ll.NoTelefono
+            FOR XML PATH(''), TYPE
+         ).value('.', 'nvarchar(max)'), 1, 2, N'')) AS LineasResumen`;
+
+/* ¿Ya está aplicada la migración de líneas? Se pregunta una vez por proceso;
+   mientras la respuesta sea "no" se vuelve a preguntar, para que baste con
+   correr el script y refrescar la pantalla. */
+let _lineasInstaladas = false;
+async function lineasDisponibles(pool) {
+    if (_lineasInstaladas) return true;
+    try {
+        const r = await (pool || await getPool()).request().query(
+            `SELECT CASE WHEN OBJECT_ID(N'dbo.CelularesEquiposLineas', N'U') IS NULL
+                         THEN 0 ELSE 1 END AS Existe`
+        );
+        _lineasInstaladas = Boolean(r.recordset[0] && r.recordset[0].Existe);
+    } catch (err) {
+        _lineasInstaladas = false;
+    }
+    return _lineasInstaladas;
 }
 
 const JOINS = `
@@ -244,6 +318,11 @@ async function requerirEsquema() {
             'La base de datos de Celulares requiere la migración scripts/celulares-flujo-responsiva.sql.'
         );
     }
+
+    /* Se deja cacheado si existe la tabla de firmas: las consultas de
+       lectura lo necesitan para saber si la responsiva ya se firmó. La
+       primera vez cuesta una consulta; después sale de la caché. */
+    await firmasDisponibles(pool);
 }
 
 /* =========================================================
@@ -254,6 +333,10 @@ async function listar(filtros = {}) {
     await requerirEsquema();
     const pool = await getPool();
     const request = pool.request();
+
+    /* Con la migración de líneas aplicada se puede buscar por CUALQUIER
+       número del teléfono, no sólo por el principal. */
+    const conLineas = await lineasDisponibles(pool);
 
     const where = [filtros.soloEliminados ? 'e.Activo = 0' : 'e.Activo = 1'];
 
@@ -266,12 +349,17 @@ async function listar(filtros = {}) {
             OR ua.Nombre LIKE @Q OR pue.Nombre LIKE @Q
             OR car.Nombre LIKE @Q OR ma.Nombre LIKE @Q OR co.Nombre LIKE @Q
             OR crd.Nombre LIKE @Q OR ger.Nombre LIKE @Q
+            ${conLineas ? `OR EXISTS (
+                SELECT 1 FROM dbo.CelularesEquiposLineas lb
+                WHERE lb.IdCelular = e.IdCelular AND lb.Activo = 1
+                  AND lb.NoTelefono LIKE @Q
+            )` : ''}
         )`);
         request.input('Q', sql.NVarChar(160), `%${busqueda}%`);
     }
 
     const r = await request.query(`
-        SELECT ${columnasEquipo()}
+        SELECT ${columnasEquipo(conLineas)}
         FROM dbo.${TABLA} e
         ${JOINS}
         WHERE ${where.join(' AND ')}
@@ -286,10 +374,11 @@ async function listar(filtros = {}) {
 async function obtener(id) {
     await requerirEsquema();
     const pool = await getPool();
+    const conLineas = await lineasDisponibles(pool);
     const r = await pool.request()
         .input('Id', sql.Int, id)
         .query(`
-            SELECT ${columnasEquipo()}
+            SELECT ${columnasEquipo(conLineas)}
             FROM dbo.${TABLA} e
             ${JOINS}
             WHERE e.IdCelular = @Id
@@ -300,7 +389,152 @@ async function obtener(id) {
     equipo.IdAccesorios = equipo.IdAccesorios
         ? equipo.IdAccesorios.split(',').map(Number).filter(Number.isInteger)
         : [];
+
+    /* Líneas del teléfono (número + WhatsApp de cada una). */
+    equipo.Lineas = conLineas ? await lineasDeCelular(id, pool) : [];
     return equipo;
+}
+
+/* =========================================================
+   DETALLE TÉCNICO (lo que el teléfono reportó por USB/ADB)
+   ---------------------------------------------------------
+   El listado sólo conoce las columnas de CelularesEquipos. Todo lo que el
+   teléfono publicó al darse de alta por USB vive en la tabla aditiva
+   CelularesEquiposAdb, y la vista vw_CelularesEquiposAdbFicha devuelve UNA
+   fila por teléfono con su lectura MÁS RECIENTE (MAX(IdEquipoAdb)). Esa es
+   la fuente del detalle: nunca se mezclan lecturas viejas de otro equipo.
+
+   La consulta se hace por IdCelular (la llave del listado) y no por número
+   de serie: el mismo teléfono puede reingresar y cambiar de serie, y buscar
+   por serie devolvería la ficha de otro renglón.
+
+   Si el script scripts/celulares-adb.sql no está aplicado, la vista o la
+   tabla no existen: se devuelve `disponible: false` con el motivo, y el
+   detalle del teléfono se sigue mostrando igual.
+   ========================================================= */
+const TABLA_ADB = 'CelularesEquiposAdb';
+const VISTA_ADB = 'vw_CelularesEquiposAdbFicha';
+
+/* Columnas de la vista que se devuelven al detalle. Lista explícita (no
+   SELECT *) para que un cambio futuro de la vista no rompa la interfaz. */
+const CAMPOS_FICHA_ADB = [
+    'IdEquipoAdb', 'NumeroSerie', 'MarcaDetectada', 'ModeloDetectado',
+    'VersionAndroid', 'VersionSdk', 'NombreDispositivo', 'Producto', 'ModoLectura',
+    'EstadoSim', 'OperadorSim', 'OperadorCodigoSim', 'PaisSim', 'IccidSim', 'CompaniaSim',
+    'RamTotalMb', 'RamDisponibleMb', 'AlmacenamientoTotalMb', 'AlmacenamientoLibreMb',
+    'CpuModelo', 'CpuNucleos', 'PantallaResolucion', 'PantallaDensidad',
+    'BateriaNivel', 'BateriaSalud', 'BateriaEstado', 'BateriaTemperatura',
+    'AppsUsuario', 'AppsTotales', 'CuentasTotal', 'CuentasGoogle', 'CuentasTipos', 'CuentaGoogle',
+    'AndroidId', 'BuildId', 'BuildDisplay', 'BuildFingerprint', 'BuildFecha',
+    'BuildTipo', 'BuildTags', 'ParcheSeguridad', 'Arquitectura', 'Plataforma',
+    'Hardware', 'Cifrado', 'Root', 'FechaLectura'
+];
+
+/* Campos del historial de lecturas (las 5 más recientes del mismo teléfono). */
+const CAMPOS_HISTORIAL_ADB = [
+    'ModoLectura', 'NumeroSerie', 'MarcaDetectada', 'ModeloDetectado',
+    'VersionAndroid', 'EstadoSim', 'OperadorSim', 'RamTotalMb',
+    'AlmacenamientoTotalMb', 'CpuNucleos', 'AppsTotales', 'CuentasTotal'
+];
+
+/* Columnas que existen hoy en la bitácora. Se consulta una sola vez por
+   proceso; si la tabla no existe, el detalle lo informa y no falla. */
+let columnasAdb = null;
+
+async function columnasDeBitacora(pool) {
+    if (columnasAdb) return columnasAdb;
+    const r = await pool.request().query(`
+        SELECT COLUMN_NAME
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = '${TABLA_ADB}'
+    `);
+    columnasAdb = new Set(r.recordset.map(f => f.COLUMN_NAME));
+    return columnasAdb;
+}
+
+async function obtenerDetalleTecnico(id) {
+    const idCelular = Number(id);
+    if (!Number.isInteger(idCelular) || idCelular <= 0) {
+        return { ok: false, mensaje: 'El identificador del teléfono no es válido.' };
+    }
+
+    /* El equipo sale del mismo SELECT del listado: así el detalle y la tabla
+       muestran exactamente los mismos datos (mismos JOINs, mismos nombres). */
+    const equipo = await obtener(idCelular);
+    if (!equipo) {
+        return { ok: false, mensaje: 'El teléfono ya no existe o fue eliminado definitivamente.' };
+    }
+
+    const pool = await getPool();
+    const resultado = {
+        ok: true,
+        equipo,
+        ficha: null,
+        lecturas: [],
+        disponible: true,
+        mensaje: null
+    };
+
+    try {
+        const disponibles = await columnasDeBitacora(pool);
+        if (!disponibles.size) {
+            resultado.disponible = false;
+            resultado.mensaje = `La tabla ${TABLA_ADB} no existe todavía: ejecuta scripts/celulares-adb.sql para guardar y consultar la ficha técnica.`;
+            return resultado;
+        }
+
+        /* Ficha: última lectura del teléfono, según la vista. */
+        const camposFicha = CAMPOS_FICHA_ADB.filter(c => disponibles.has(c));
+        if (camposFicha.length) {
+            try {
+                const ficha = await pool.request()
+                    .input('IdCelular', sql.Int, idCelular)
+                    .query(`
+                        SELECT TOP (1) ${camposFicha.map(c => `[${c}]`).join(', ')}
+                        FROM dbo.${VISTA_ADB}
+                        WHERE IdCelular = @IdCelular
+                    `);
+                resultado.ficha = ficha.recordset[0] ?? null;
+            } catch (err) {
+                /* La vista puede faltar aunque la tabla exista (script viejo):
+                   se cae a leer la tabla, sin romper el detalle. */
+                const ficha = await pool.request()
+                    .input('IdCelular', sql.Int, idCelular)
+                    .query(`
+                        SELECT TOP (1) ${camposFicha.map(c => `[${c}]`).join(', ')},
+                               CONVERT(varchar(19), FechaAlta, 120) AS FechaLectura
+                        FROM dbo.${TABLA_ADB}
+                        WHERE IdCelular = @IdCelular
+                        ORDER BY IdEquipoAdb DESC
+                    `);
+                resultado.ficha = ficha.recordset[0] ?? null;
+                resultado.mensaje = 'La vista de la ficha no está creada: se leyó directamente la bitácora.';
+            }
+        }
+
+        /* Historial: las últimas lecturas del mismo IdCelular, para ver si el
+           teléfono cambió de SIM, de versión o de capacidad. */
+        const camposHistorial = CAMPOS_HISTORIAL_ADB.filter(c => disponibles.has(c));
+        if (camposHistorial.length) {
+            const historial = await pool.request()
+                .input('IdCelular', sql.Int, idCelular)
+                .query(`
+                    SELECT TOP (5)
+                           IdEquipoAdb,
+                           ${camposHistorial.map(c => `[${c}]`).join(', ')},
+                           CONVERT(varchar(19), FechaAlta, 120) AS FechaLectura
+                    FROM dbo.${TABLA_ADB}
+                    WHERE IdCelular = @IdCelular
+                    ORDER BY IdEquipoAdb DESC
+                `);
+            resultado.lecturas = historial.recordset;
+        }
+    } catch (err) {
+        resultado.disponible = false;
+        resultado.mensaje = 'No se pudo leer la ficha técnica: ' + err.message;
+    }
+
+    return resultado;
 }
 
 /* =========================================================
@@ -326,9 +560,67 @@ function bitNullable(valor) {
     return null;
 }
 
+/* Distancia, en horas, entre dos marcas 'aaaa-mm-dd hh:mm:ss' (como las
+   entrega SQL Server con CONVERT 120). Se interpretan como UTC las dos para
+   que el resultado no dependa de la zona del equipo. Si alguna no se puede
+   leer devuelve Infinity, que nunca se toma como "ya está hecho". */
+function horasDeDiferencia(a, b) {
+    const leer = valor => {
+        const m = String(valor ?? '').match(
+            /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+        if (!m) return null;
+        return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]),
+            Number(m[4]), Number(m[5]), Number(m[6] || 0));
+    };
+    const fa = leer(a);
+    const fb = leer(b);
+    if (fa === null || fb === null) return Infinity;
+    return Math.abs(fa - fb) / 3600000;
+}
+
 function normalizarIds(ids) {
     if (!Array.isArray(ids)) return [];
     return [...new Set(ids.map(Number).filter(id => Number.isInteger(id) && id > 0))].sort((a, b) => a - b);
+}
+
+/* =========================================================
+   LÍNEAS DEL TELÉFONO (número + WhatsApp de cada una)
+   ---------------------------------------------------------
+   Una línea es un número que vive en el teléfono. La PRINCIPAL es la que
+   se sigue guardando en CelularesEquipos.NoTelefono, para no partir en dos
+   el listado, el stock, el PDF ni el alta por USB.
+   ========================================================= */
+const TIPOS_WHATSAPP = ['Ninguno', 'WhatsApp', 'WhatsApp Business'];
+
+/* Devuelve null cuando el cliente NO manda líneas (formularios viejos): así
+   no se borra lo ya capturado. Un arreglo —aunque venga vacío— significa
+   "estas son mis líneas" y reemplaza lo anterior. */
+function normalizarLineas(lista) {
+    if (!Array.isArray(lista)) return null;
+
+    const vistas = new Set();
+    const limpias = [];
+    for (const item of lista) {
+        const bruto = (item && typeof item === 'object')
+            ? (item.NoTelefono ?? item.Numero)
+            : item;
+        const numero = numeroTelefono(bruto);
+        if (!numero || vistas.has(numero)) continue;
+        vistas.add(numero);
+
+        const whatsapp = TIPOS_WHATSAPP.includes(item?.TipoWhatsapp)
+            ? item.TipoWhatsapp
+            : 'Ninguno';
+
+        limpias.push({
+            NoTelefono:        numero,
+            IdCompaniaCelular: Number(item?.IdCompaniaCelular) || null,
+            TipoWhatsapp:      whatsapp,
+            EsPrincipal:       Boolean(item?.EsPrincipal),
+            Observaciones:     texto(item?.Observaciones) || null
+        });
+    }
+    return limpias;
 }
 
 /* Copia de los datos con los números ya normalizados: así la validación,
@@ -342,6 +634,7 @@ function normalizarDatos(datos = {}) {
         IdSistemaOperativoCelular: Number(datos.IdSistemaOperativoCelular) || null,
         IdGestorCelular: Number(datos.IdGestorCelular) || null,
         IdAccesorios: normalizarIds(datos.IdAccesorios),
+        Lineas: normalizarLineas(datos.Lineas),
         LineaNueva: bitNullable(datos.LineaNueva)
     };
 }
@@ -421,6 +714,110 @@ async function guardarAccesorios(tx, idCelular, ids) {
             .query(`
                 INSERT INTO dbo.${TABLA_ACCESORIOS} (IdCelular, IdAccesorioCelular)
                 VALUES (@IdCelular, @IdAccesorio)
+            `);
+    }
+}
+
+/* Líneas activas de un teléfono, en el mismo formato que manda el
+   formulario (para poder editarlas sin conversiones). */
+async function lineasDeCelular(idCelular, pool) {
+    if (!(await lineasDisponibles(pool))) return [];
+    try {
+        const r = await (pool || await getPool()).request()
+            .input('IdCelular', sql.Int, idCelular)
+            .query(`
+                SELECT l.IdLineaCelular,
+                       l.NoTelefono,
+                       l.IdCompaniaCelular,
+                       co.Nombre AS Compania,
+                       l.TipoWhatsapp,
+                       l.EsPrincipal,
+                       l.Orden,
+                       l.Observaciones
+                FROM dbo.CelularesEquiposLineas l
+                LEFT JOIN dbo.CelularesCompanias co
+                       ON co.IdCompaniaCelular = l.IdCompaniaCelular
+                WHERE l.IdCelular = @IdCelular AND l.Activo = 1
+                ORDER BY l.EsPrincipal DESC, l.Orden, l.NoTelefono
+            `);
+        return r.recordset;
+    } catch (err) {
+        /* Si la migración no está aplicada la ficha se sigue mostrando. */
+        return [];
+    }
+}
+
+/* Un número no puede estar activo en dos teléfonos (ni como línea
+   secundaria ni como número principal del equipo). Se revisa ANTES de
+   abrir la transacción para poder devolver un mensaje entendible. */
+async function validarLineasUnicas(pool, lineas, idExcluir = null) {
+    if (!Array.isArray(lineas) || lineas.length === 0) return null;
+    if (!(await lineasDisponibles(pool))) return null;
+
+    for (const linea of lineas) {
+        const numero = linea.NoTelefono;
+        if (!numero) continue;
+        const dup = await pool.request()
+            .input('Numero',    sql.NVarChar(30), numero)
+            .input('IdExcluir', sql.Int, idExcluir)
+            .query(`
+                SELECT TOP 1 Nombre FROM (
+                    SELECT e.NombreTelefono AS Nombre
+                    FROM dbo.CelularesEquiposLineas l
+                    INNER JOIN dbo.CelularesEquipos e ON e.IdCelular = l.IdCelular
+                    WHERE l.NoTelefono = @Numero AND l.Activo = 1
+                      AND (@IdExcluir IS NULL OR l.IdCelular <> @IdExcluir)
+                    UNION ALL
+                    SELECT e.NombreTelefono
+                    FROM dbo.CelularesEquipos e
+                    WHERE e.NoTelefono = @Numero AND e.Activo = 1
+                      AND (@IdExcluir IS NULL OR e.IdCelular <> @IdExcluir)
+                ) x
+            `);
+        if (dup.recordset.length > 0) {
+            return `El número ${numero} ya está registrado en el teléfono "${dup.recordset[0].Nombre}".`;
+        }
+    }
+    return null;
+}
+
+/* Reemplaza las líneas del teléfono dentro de la transacción del alta o
+   de la edición. Se borra y se vuelve a insertar (misma estrategia que
+   guardarAccesorios): la tabla es un puente sin dependientes y así no
+   quedan renglones huérfanos ni duplicados. */
+async function guardarLineas(tx, idCelular, lineas, numeroPrincipal = null) {
+    await new sql.Request(tx)
+        .input('IdCelular', sql.Int, idCelular)
+        .query(`DELETE FROM dbo.CelularesEquiposLineas WHERE IdCelular = @IdCelular`);
+
+    const lista = Array.isArray(lineas) ? lineas.filter(l => l && l.NoTelefono) : [];
+    if (lista.length === 0) return;
+
+    /* La línea principal es la que coincide con el número del equipo (la
+       que usan el listado, el stock y el PDF). Si ninguna coincide se
+       respeta la marcada en pantalla y, en último caso, la primera. */
+    const principal = numeroTelefono(numeroPrincipal);
+    let indicePrincipal = principal ? lista.findIndex(l => l.NoTelefono === principal) : -1;
+    if (indicePrincipal < 0) indicePrincipal = lista.findIndex(l => l.EsPrincipal);
+    if (indicePrincipal < 0) indicePrincipal = 0;
+
+    for (let i = 0; i < lista.length; i++) {
+        const linea = lista[i];
+        await new sql.Request(tx)
+            .input('IdCelular',         sql.Int,          idCelular)
+            .input('NoTelefono',        sql.NVarChar(30),  linea.NoTelefono)
+            .input('IdCompaniaCelular', sql.Int,          linea.IdCompaniaCelular || null)
+            .input('TipoWhatsapp',      sql.NVarChar(20),  TIPOS_WHATSAPP.includes(linea.TipoWhatsapp)
+                                                            ? linea.TipoWhatsapp : 'Ninguno')
+            .input('EsPrincipal',       sql.Bit,          i === indicePrincipal ? 1 : 0)
+            .input('Orden',             sql.Int,          i)
+            .input('Observaciones',     sql.NVarChar(300), texto(linea.Observaciones))
+            .query(`
+                INSERT INTO dbo.CelularesEquiposLineas
+                    (IdCelular, NoTelefono, IdCompaniaCelular, TipoWhatsapp,
+                     EsPrincipal, Orden, Activo, FechaAlta, Observaciones)
+                VALUES (@IdCelular, @NoTelefono, @IdCompaniaCelular, @TipoWhatsapp,
+                        @EsPrincipal, @Orden, 1, ${AHORA_MEXICO}, @Observaciones)
             `);
     }
 }
@@ -518,6 +915,11 @@ async function crear(datos = {}, idUsuario) {
         const duplicado = await validarDuplicados(pool, limpios);
         if (duplicado) return { ok: false, mensaje: duplicado };
 
+        /* Líneas múltiples (scripts/celulares-lineas-firmas.sql). */
+        const conLineas = await lineasDisponibles(pool);
+        const lineaDuplicada = await validarLineasUnicas(pool, limpios.Lineas);
+        if (lineaDuplicada) return { ok: false, mensaje: lineaDuplicada };
+
         const tx = new sql.Transaction(pool);
         await tx.begin();
         let idCelular;
@@ -539,9 +941,16 @@ async function crear(datos = {}, idUsuario) {
                 .input('IdGerenteCelular',   sql.Int,            limpios.IdGerenteCelular || null)
                 .input('IdGestorCelular',    sql.Int,            limpios.IdGestorCelular)
                 .input('NoTelefonoAnterior', sql.NVarChar(30),   limpios.NoTelefonoAnterior)
-                .input('IdUsuarioAsigno',    sql.Int,            idUsuario ?? null)
+                /* Quién asignó: por omisión el usuario de la sesión, pero el
+                   alta por USB permite indicar explícitamente a otra persona. */
+                .input('IdUsuarioAsigno',    sql.Int,            limpios.IdUsuarioAsigno || idUsuario || null)
                 .input('FechaAsignacion',    sql.Date,           limpios.FechaAsignacion || null)
                 .input('LineaNueva',         sql.Bit,            limpios.LineaNueva ? 1 : 0)
+                /* Respaldo de WhatsApp y revisión de responsiva: el alta por
+                   USB los captura; el formulario tradicional usa los valores
+                   por omisión (sin respaldo / revisión 1). */
+                .input('RespaldoWA',         sql.Bit,            limpios.RespaldoWA ? 1 : 0)
+                .input('RevisionResponsiva', sql.Int,            Number(limpios.RevisionResponsiva) || 1)
                 .input('Observaciones',      sql.NVarChar(1000), texto(limpios.Observaciones))
                 .input('IdUsuarioAlta',      sql.Int,            idUsuario ?? null)
                 .query(`
@@ -551,20 +960,25 @@ async function crear(datos = {}, idUsuario) {
                         IdCompaniaCelular, IdUsuarioAsignado, IdPuesto, CorreoAsignado, IdCartera,
                         IdCoordinadorCelular, IdGerenteCelular, IdGestorCelular, NoTelefonoAnterior,
                         IdUsuarioAsigno, FechaAsignacion, LineaNueva, RevisionResponsiva,
-                        Observaciones, Activo, IdUsuarioAlta, FechaAlta
+                        RespaldoWA, Observaciones, Activo, IdUsuarioAlta, FechaAlta
                     ) VALUES (
                         @NombreTelefono, @IdMarcaCelular, @IdModeloCelular, @IdSistemaOperativoCelular,
                         @IMEI1, @IMEI2, @NoTelefono,
                         @IdCompaniaCelular, @IdUsuarioAsignado, @IdPuesto, @CorreoAsignado, @IdCartera,
                         @IdCoordinadorCelular, @IdGerenteCelular, @IdGestorCelular, @NoTelefonoAnterior,
-                        @IdUsuarioAsigno, @FechaAsignacion, @LineaNueva, 1,
-                        @Observaciones, 1, @IdUsuarioAlta, ${AHORA_MEXICO}
+                        @IdUsuarioAsigno, @FechaAsignacion, @LineaNueva, @RevisionResponsiva,
+                        @RespaldoWA, @Observaciones, 1, @IdUsuarioAlta, ${AHORA_MEXICO}
                     );
                     SELECT CAST(SCOPE_IDENTITY() AS INT) AS IdCelular;
                 `);
 
             idCelular = r.recordset[0].IdCelular;
             await guardarAccesorios(tx, idCelular, limpios.IdAccesorios);
+            /* `null` = el cliente no manda líneas (formularios viejos): no se
+               toca nada. Un arreglo, aunque venga vacío, reemplaza lo previo. */
+            if (conLineas && limpios.Lineas) {
+                await guardarLineas(tx, idCelular, limpios.Lineas, limpios.NoTelefono);
+            }
             await tx.commit();
         } catch (error) {
             await tx.rollback();
@@ -629,6 +1043,12 @@ async function actualizar(id, datos, idUsuario) {
         const pool = await getPool();
         const dup = await validarDuplicados(pool, limpios, id);
         if (dup) return { ok: false, mensaje: dup };
+
+        /* Líneas múltiples: se valida el número de cada línea contra los
+           demás teléfonos antes de abrir la transacción. */
+        const conLineas = await lineasDisponibles(pool);
+        const lineaDuplicada = await validarLineasUnicas(pool, limpios.Lineas, id);
+        if (lineaDuplicada) return { ok: false, mensaje: lineaDuplicada };
 
         /* ¿Cambió el responsable? Sólo en la reasignación se reescribe
            quién asignó; el resto de las ediciones conserva al autor
@@ -723,6 +1143,9 @@ async function actualizar(id, datos, idUsuario) {
             `);
             if (r.rowsAffected[0] > 0) {
                 await guardarAccesorios(tx, id, accesoriosDespues);
+                if (conLineas && limpios.Lineas) {
+                    await guardarLineas(tx, id, limpios.Lineas, limpios.NoTelefono);
+                }
             }
             await tx.commit();
         } catch (error) {
@@ -1471,6 +1894,142 @@ async function bajaNumero(datos = {}, idUsuario) {
 }
 
 /* =========================================================
+   STOCK: EDITAR UN NÚMERO
+   ---------------------------------------------------------
+   datos: { idStockNumero, NoTelefono, IdCompaniaCelular, Observaciones, motivo }
+
+   Sólo se edita un número DISPONIBLE:
+     · asignado  → el número vive en un teléfono; para moverlo existe
+                   "Cambiar número", que deja traza en los dos lados.
+     · de baja   → se reingresa desde "Agregar números"; editarlo aquí
+                   lo reviviría sin control.
+   Cada edición deja un movimiento 'Edicion' con el detalle del cambio.
+   ========================================================= */
+async function actualizarStockNumero(datos = {}, idUsuario) {
+    try {
+        await requerirEsquemaStock();
+        const idStockNumero = Number(datos.idStockNumero);
+        if (!idStockNumero) return { ok: false, mensaje: 'No se indicó el número de stock.' };
+
+        const pool = await getPool();
+        const encontrado = await pool.request()
+            .input('Id', sql.Int, idStockNumero)
+            .query(`SELECT TOP 1 s.IdStockNumero, s.NoTelefono, s.IdCompaniaCelular,
+                           s.Estado, s.IdCelular, s.Observaciones
+                    FROM dbo.${TABLA_STOCK} s
+                    WHERE s.IdStockNumero = @Id`);
+        const actual = encontrado.recordset[0];
+        if (!actual) return { ok: false, mensaje: 'El número ya no está en el stock.' };
+        if (actual.Estado === ESTADOS_STOCK.BAJA) {
+            return {
+                ok: false,
+                mensaje: `El número ${actual.NoTelefono} está dado de baja. ` +
+                         'Para usarlo otra vez, vuelve a darlo de alta con "Agregar números".'
+            };
+        }
+        if (actual.Estado === ESTADOS_STOCK.ASIGNADO) {
+            return {
+                ok: false,
+                mensaje: `El número ${actual.NoTelefono} está asignado a un teléfono. ` +
+                         'Usa "Cambiar número" en el teléfono; aquí sólo se editan los disponibles.'
+            };
+        }
+
+        /* Los campos que no llegan conservan lo que ya tenían: así se puede
+           editar sólo la compañía sin reescribir el número. */
+        const numero = datos.NoTelefono === undefined
+            ? actual.NoTelefono
+            : numeroTelefono(datos.NoTelefono);
+        if (!numero) return { ok: false, mensaje: 'Captura el número de 10 dígitos.' };
+        if (!RE_TELEFONO.test(numero)) {
+            return { ok: false, mensaje: 'El número debe tener 10 dígitos.' };
+        }
+
+        const idCompania = datos.IdCompaniaCelular === undefined
+            ? idOpcional(actual.IdCompaniaCelular)
+            : idOpcional(datos.IdCompaniaCelular);
+        if (!idCompania) return { ok: false, mensaje: 'Selecciona la compañía del número.' };
+
+        const observaciones = datos.Observaciones === undefined
+            ? texto(actual.Observaciones)
+            : texto(datos.Observaciones);
+
+        const cambioNumero   = numero !== actual.NoTelefono;
+        const cambioCompania = Number(idCompania) !== Number(actual.IdCompaniaCelular ?? 0);
+        const cambioObs      = (observaciones ?? '') !== (actual.Observaciones ?? '');
+        if (!cambioNumero && !cambioCompania && !cambioObs) {
+            return { ok: true, mensaje: 'No hubo cambios que guardar.' };
+        }
+
+        if (cambioNumero) {
+            /* El número es físico: no puede repetirse en el stock ni existir
+               ya en un teléfono (activo o eliminado, da igual). */
+            const enStock = await pool.request()
+                .input('Numero', sql.NVarChar(30), numero)
+                .input('Id',     sql.Int,          idStockNumero)
+                .query(`SELECT TOP 1 IdStockNumero FROM dbo.${TABLA_STOCK}
+                        WHERE NoTelefono = @Numero AND IdStockNumero <> @Id`);
+            if (enStock.recordset.length > 0) {
+                return { ok: false, mensaje: `El número ${numero} ya existe en el stock.` };
+            }
+            const enEquipo = await pool.request()
+                .input('Numero', sql.NVarChar(30), numero)
+                .query(`SELECT TOP 1 NombreTelefono FROM dbo.${TABLA} WHERE NoTelefono = @Numero`);
+            if (enEquipo.recordset.length > 0) {
+                return {
+                    ok: false,
+                    mensaje: `El número ${numero} ya está en el teléfono ` +
+                             `"${enEquipo.recordset[0].NombreTelefono}".`
+                };
+            }
+        }
+
+        const nombreUsuario = await nombreUsuarioSistema(pool, idUsuario);
+        await pool.request()
+            .input('Id',            sql.Int,            idStockNumero)
+            .input('Numero',        sql.NVarChar(30),   numero)
+            .input('IdCompania',    sql.Int,            idCompania)
+            .input('Observaciones', sql.NVarChar(1000), observaciones)
+            .input('IdUsuario',     sql.Int,            idUsuario ?? null)
+            .query(`
+                UPDATE dbo.${TABLA_STOCK}
+                SET NoTelefono = @Numero,
+                    IdCompaniaCelular = @IdCompania,
+                    Observaciones = @Observaciones,
+                    IdUsuarioModificacion = @IdUsuario,
+                    FechaModificacion = ${AHORA_MEXICO}
+                WHERE IdStockNumero = @Id
+            `);
+
+        const cambios = [];
+        if (cambioNumero)   cambios.push(`número ${actual.NoTelefono} → ${numero}`);
+        if (cambioCompania) cambios.push('compañía');
+        if (cambioObs)      cambios.push('observaciones');
+
+        await registrarMovimiento(pool, {
+            IdStockNumero: idStockNumero,
+            NoTelefono:    numero,
+            Accion:        'Edicion',
+            Motivo:        texto(datos.motivo) || ('Se editó el ' + cambios.join(', ')),
+            IdUsuario:     idUsuario ?? null,
+            Usuario:       nombreUsuario
+        });
+
+        return {
+            ok: true,
+            mensaje: cambioNumero
+                ? `Número actualizado: ${actual.NoTelefono} → ${numero}.`
+                : `Número ${numero} actualizado.`
+        };
+    } catch (err) {
+        if (err.number === 2601 || err.number === 2627) {
+            return { ok: false, mensaje: 'Ese número ya está registrado en el stock.' };
+        }
+        return { ok: false, mensaje: 'Error al actualizar el número: ' + err.message };
+    }
+}
+
+/* =========================================================
    CAMBIO DE NÚMERO
    ---------------------------------------------------------
    datos: { idCelular, idStockNumero, destino: 'stock'|'baja', motivo }
@@ -1771,7 +2330,19 @@ async function obtenerResponsivaVersion(idCelular, idVersion) {
     return r.recordset[0] ?? null;
 }
 
-async function guardarResponsiva(idCelular, archivo, idUsuario) {
+/* Inserta una versión inmutable del PDF de la responsiva.
+   ---------------------------------------------------------
+   La usan dos rutas:
+     · GENERADA: al solicitar la firma el sistema arma el PDF con los datos
+       actuales del teléfono. Nace SIN firmar (no marca firmada ninguna
+       solicitud) y es el documento que se estampa.
+     · MANUAL: el responsable devuelve la responsiva firmada en papel y se
+       sube el PDF escaneado. Ahí sí se cierra como 'Firmada' la solicitud
+       pendiente y queda el rastro de quién recibió la firma.
+   `origen` sólo cambia el texto que se anota en el historial. */
+async function insertarVersionResponsiva(idCelular, archivo, idUsuario, opciones = {}) {
+    const origen = texto(opciones.origen) || 'Responsiva firmada';
+    const marcarFirmada = opciones.marcarFirmada === true;
     await requerirEsquema();
     const contenido = Buffer.isBuffer(archivo?.contenido)
         ? archivo.contenido
@@ -1788,6 +2359,9 @@ async function guardarResponsiva(idCelular, archivo, idUsuario) {
     }
 
     const pool = await getPool();
+    /* Sin la migración de firmas no hay nada que cerrar: la carga manual se
+       guarda igual, sólo no toca CelularesFirmas. */
+    const cerrarFirmas = marcarFirmada && (await firmasDisponibles(pool));
     const hashContenido = require('crypto').createHash('sha256').update(contenido).digest('hex');
     const nombreCarga = await nombreUsuarioSistema(pool, idUsuario);
     const tx = new sql.Transaction(pool);
@@ -1827,7 +2401,7 @@ async function guardarResponsiva(idCelular, archivo, idUsuario) {
                 WHERE IdCelular = @IdCelular
             `);
         const numeroVersion = numeroResult.recordset[0].NumeroVersion;
-        await new sql.Request(tx)
+        const insertada = await new sql.Request(tx)
             .input('IdCelular', sql.Int, idCelular)
             .input('NumeroVersion', sql.Int, numeroVersion)
             .input('RevisionResponsiva', sql.Int, equipo.RevisionResponsiva)
@@ -1849,7 +2423,9 @@ async function guardarResponsiva(idCelular, archivo, idUsuario) {
                     IdGestorCelular, NombreGestor,
                     IdUsuarioCarga, NombreUsuarioCarga, NombreOriginal,
                     MimeType, TamanoBytes, HashContenido, Contenido, FechaCarga
-                ) VALUES (
+                )
+                OUTPUT INSERTED.IdVersionResponsiva
+                VALUES (
                     @IdCelular, @NumeroVersion, @RevisionResponsiva,
                     @IdUsuarioAsignado, @NombreUsuarioAsignado,
                     @IdGestorCelular, @NombreGestor,
@@ -1857,24 +2433,822 @@ async function guardarResponsiva(idCelular, archivo, idUsuario) {
                     @MimeType, @TamanoBytes, @HashContenido, @Contenido, ${AHORA_MEXICO}
                 )
             `);
+        const idVersion = insertada.recordset[0].IdVersionResponsiva;
+
         await new sql.Request(tx)
             .input('IdCelular', sql.Int, idCelular)
             .input('IdUsuario', sql.Int, idUsuario ?? null)
             .input('Usuario', sql.NVarChar(150), nombreCarga)
+            .input('Campo', sql.NVarChar(100), origen)
             .input('Valor', sql.NVarChar(400), `Versión ${numeroVersion}: ${nombreOriginal}`)
             .query(`
                 INSERT INTO dbo.${TABLA_HIST}
                     (IdCelular, Fecha, IdUsuario, Usuario, Campo, ValorDespues)
                 VALUES (
                     @IdCelular, ${AHORA_MEXICO}, @IdUsuario, @Usuario,
-                    N'Responsiva firmada', @Valor
+                    @Campo, @Valor
                 )
             `);
+
+        /* Firma recibida a mano: la responsiva llegó firmada en papel, así
+           que la solicitud pendiente se cierra apuntando a esta versión. */
+        let firmasCerradas = 0;
+        if (cerrarFirmas) {
+            const cerradas = await new sql.Request(tx)
+                .input('IdCelular', sql.Int, idCelular)
+                .input('IdVersion', sql.Int, idVersion)
+                .input('Nombre', sql.NVarChar(200), equipo.NombreUsuarioAsignado || null)
+                .input('Hash', sql.VarChar(128), hashContenido)
+                .query(`
+                    UPDATE dbo.${TABLA_FIRMAS}
+                       SET Estado = N'Firmada',
+                           FechaFirma = ${AHORA_MEXICO},
+                           NombreFirmante = COALESCE(NULLIF(LTRIM(RTRIM(NombreFirmante)), N''), @Nombre),
+                           IdResponsivaVersion = @IdVersion,
+                           HashDocumento = @Hash,
+                           Observaciones = N'Firma recibida en papel (responsiva cargada al sistema).'
+                     WHERE IdCelular = @IdCelular
+                       AND Estado = N'Pendiente'
+                `);
+            firmasCerradas = cerradas.rowsAffected[0] || 0;
+        }
+
+        /* Si no había ninguna solicitud (o no existía la tabla) se deja el
+           registro de la firma recibida para que el listado muestre
+           "Firmada" y se sepa de dónde salió. */
+        if (marcarFirmada && firmasCerradas === 0) {
+            await new sql.Request(tx)
+                .input('IdCelular', sql.Int, idCelular)
+                .input('IdVersion', sql.Int, idVersion)
+                .input('Nombre', sql.NVarChar(200), equipo.NombreUsuarioAsignado || null)
+                .input('Hash', sql.VarChar(128), hashContenido)
+                .input('IdUsuario', sql.Int, idUsuario ?? null)
+                .query(`
+                    INSERT INTO dbo.${TABLA_FIRMAS}
+                        (IdCelular, Estado, IdResponsivaVersion, NombreFirmante,
+                         HashDocumento, Observaciones, IdUsuarioSolicita,
+                         FechaSolicitud, FechaFirma)
+                    VALUES (@IdCelular, N'Firmada', @IdVersion, @Nombre,
+                            @Hash, N'Firma recibida en papel (responsiva cargada al sistema).',
+                            @IdUsuario, ${AHORA_MEXICO}, ${AHORA_MEXICO})
+                `);
+        }
+
         await tx.commit();
-        return { ok: true, mensaje: `Responsiva firmada guardada como versión ${numeroVersion}.` };
+        return {
+            ok: true,
+            idVersion,
+            numeroVersion,
+            firmasCerradas,
+            origen,
+            mensaje: marcarFirmada
+                ? `Responsiva firmada guardada como versión ${numeroVersion}.`
+                : `Responsiva generada (versión ${numeroVersion}), lista para firmar.`
+        };
     } catch (error) {
         await tx.rollback();
         throw error;
+    }
+}
+
+/* Carga manual del PDF ya firmado (botón "Subir responsiva"). */
+async function guardarResponsiva(idCelular, archivo, idUsuario) {
+    const res = await insertarVersionResponsiva(idCelular, archivo, idUsuario, {
+        origen: 'Responsiva firmada',
+        marcarFirmada: true
+    });
+    if (!res.ok) return res;
+    return {
+        ...res,
+        mensaje: res.firmasCerradas > 0
+            ? `${res.mensaje} Se marcó la solicitud de firma pendiente como firmada.`
+            : res.mensaje
+    };
+}
+
+/* Genera el PDF de la responsiva con los datos actuales del teléfono y lo
+   guarda como versión nueva. Así "Solicitar firma" ya no depende de que
+   alguien suba el archivo: la responsiva nace aquí, sin firmar. */
+async function generarVersionResponsiva(idCelular, idUsuario, datos = {}) {
+    const id = Number(idCelular);
+    if (!Number.isInteger(id) || id <= 0) {
+        return { ok: false, mensaje: 'El identificador del teléfono no es válido.' };
+    }
+    const pool = await getPool();
+    const generadoPor = await nombreUsuarioSistema(pool, idUsuario);
+    const base = await obtenerParaPDF(id, generadoPor);
+    if (!base) return { ok: false, mensaje: 'El teléfono ya no existe.' };
+
+    let pdf;
+    try {
+        pdf = await celularPDF.generarPDFResponsivaCelular({
+            ...base,
+            logo: datos.logo || null
+        });
+    } catch (error) {
+        return { ok: false, mensaje: 'No se pudo generar el PDF de la responsiva: ' + error.message };
+    }
+
+    return insertarVersionResponsiva(id, {
+        nombre: pdf.nombreArchivo || `Responsiva-${id}.pdf`,
+        contenido: pdf.bytes
+    }, idUsuario, { origen: 'Responsiva generada', marcarFirmada: false });
+}
+
+/* =========================================================
+   ESTAMPAR LA FIRMA EN LA RESPONSIVA
+   ---------------------------------------------------------
+   La responsiva se genera ANTES de firmar, así que su PDF nace con la línea
+   de "RECIBE" en blanco. Cuando el responsable firma en su teléfono, la firma
+   (un PNG en base64) se guarda en CelularesFirmas.FirmaTexto, pero el
+   documento que quedaba en el sistema seguía sin ella: se abría la responsiva
+   "firmada" y no había firma.
+
+   Aquí se arma una VERSIÓN NUEVA del mismo documento con la firma estampada
+   en RECIBE y las dos fechas puestas, y la solicitud pasa a apuntar a esa
+   versión (CelularesFirmas.IdResponsivaVersion). El PDF que se descarga,
+   el que se abre y el que entrega la liga (?a=pdf) quedan firmados.
+
+   Es idempotente y sin tabla nueva: si la versión ligada se guardó DESPUÉS de
+   la firma (es decir, ya está sellada o alguien subió a mano el escaneado),
+   no se toca nada. */
+async function sellarResponsivaFirmada(idCelular, idUsuario, datos = {}) {
+    const id = Number(idCelular);
+    if (!Number.isInteger(id) || id <= 0) {
+        return { ok: false, mensaje: 'El identificador del teléfono no es válido.' };
+    }
+    await requerirEsquema();
+    const pool = await getPool();
+    if (!(await firmasDisponibles(pool))) {
+        return { ok: false, mensaje: 'Falta aplicar scripts/celulares-lineas-firmas.sql.' };
+    }
+
+    const lectura = await pool.request()
+        .input('IdCelular', sql.Int, id)
+        .query(`
+            SELECT TOP (1)
+                   f.IdFirmaCelular, f.IdResponsivaVersion, f.FirmaTexto,
+                   f.HashDocumento,
+                   CONVERT(varchar(19), f.FechaFirma, 120)   AS FechaFirma,
+                   CONVERT(varchar(19), v.FechaCarga, 120)   AS FechaCargaVersion,
+                   v.HashContenido                           AS HashVersion
+            FROM dbo.${TABLA_FIRMAS} f
+            LEFT JOIN dbo.${TABLA_RESPONSIVAS} v
+                   ON v.IdVersionResponsiva = f.IdResponsivaVersion
+            WHERE f.IdCelular = @IdCelular
+              AND f.Estado = N'Firmada'
+              AND f.FirmaTexto IS NOT NULL
+            ORDER BY f.IdFirmaCelular DESC
+        `);
+    const firma = lectura.recordset[0];
+    if (!firma) {
+        return { ok: false, mensaje: 'Este teléfono no tiene una firma digital registrada.' };
+    }
+    if (!texto(firma.FirmaTexto)) {
+        return { ok: false, mensaje: 'La firma registrada no tiene el trazo guardado.' };
+    }
+
+    /* ¿YA ESTABA SELLADA?
+       -------------------
+       Este es el punto que llenaba la tabla de versiones: cada lectura
+       (listar versiones, abrir, descargar) volvía a sellar porque la
+       comparación de fechas no podía ganar nunca. `FechaFirma` la escribe la
+       página de firma con GETDATE() del servidor (UTC) y `FechaCarga` con
+       DATEADD(HOUR,-6,SYSUTCDATETIME()) (hora de México): la versión recién
+       creada SIEMPRE parecía 6 h más vieja que la firma, así que se creaba
+       otra y otra vez.
+
+       Ahora manda el contenido, no el reloj:
+         · si el hash del PDF ligado a la firma es el mismo que se guardó en
+           la firma (HashDocumento), ya está sellada;
+         · y como respaldo para los registros viejos (que no guardaban el
+           hash), se aceptan fechas dentro de un día, que cubre el desfase. */
+    const fechaFirma = texto(firma.FechaFirma);
+    const fechaVersion = texto(firma.FechaCargaVersion);
+    const hashFirma = texto(firma.HashDocumento);
+    const hashVersion = texto(firma.HashVersion);
+    const yaSellada = Boolean(firma.IdResponsivaVersion) &&
+        ((hashFirma && hashVersion && hashFirma === hashVersion) ||
+         (fechaVersion && fechaFirma && horasDeDiferencia(fechaVersion, fechaFirma) <= 24));
+    if (yaSellada) {
+        return {
+            ok: true,
+            omitido: true,
+            idVersion: firma.IdResponsivaVersion,
+            mensaje: 'La responsiva firmada ya estaba guardada.'
+        };
+    }
+
+    const generadoPor = await nombreUsuarioSistema(pool, idUsuario);
+    const base = await obtenerParaPDF(id, generadoPor);
+    if (!base) return { ok: false, mensaje: 'El teléfono ya no existe.' };
+
+    let pdf;
+    try {
+        pdf = await celularPDF.generarPDFResponsivaCelular({
+            ...base,
+            logo: datos.logo || null,
+            firma: firma.FirmaTexto,
+            /* La fecha de RECIBE es la de la firma; la de ENTREGA la resuelve
+               el generador con la fecha de asignación del teléfono. */
+            fechaRecibe: fechaFirma || null
+        });
+    } catch (error) {
+        return { ok: false, mensaje: 'No se pudo armar la responsiva firmada: ' + error.message };
+    }
+
+    const insertada = await insertarVersionResponsiva(id, {
+        nombre: pdf.nombreArchivo || `Responsiva-${id}.pdf`,
+        contenido: pdf.bytes
+    }, idUsuario, { origen: 'Firma digital estampada', marcarFirmada: false });
+    if (!insertada || !insertada.ok) return insertada;
+
+    const hashSellado = require('crypto').createHash('sha256').update(pdf.bytes).digest('hex');
+
+    /* Se guarda también el hash del PDF sellado: es lo que permite
+       reconocer, sin mirar el reloj, que esta firma ya tiene su versión. */
+    await pool.request()
+        .input('IdFirma', sql.Int, firma.IdFirmaCelular)
+        .input('IdVersion', sql.Int, insertada.idVersion)
+        .input('Hash', sql.VarChar(128), hashSellado)
+        .query(`
+            UPDATE dbo.${TABLA_FIRMAS}
+               SET IdResponsivaVersion = @IdVersion,
+                   HashDocumento       = @Hash
+             WHERE IdFirmaCelular = @IdFirma
+        `);
+
+    return {
+        ok: true,
+        idVersion: insertada.idVersion,
+        numeroVersion: insertada.numeroVersion,
+        mensaje: `La firma del responsable quedó estampada en la responsiva (versión ${insertada.numeroVersion}).`
+    };
+}
+
+/* Firma vigente de un teléfono, para estamparla al generar el PDF.
+   ---------------------------------------------------------
+   "Ver PDF" y "Guardar PDF" rearman el documento en cada clic. Antes lo
+   armaban SIEMPRE sin firma, así que quien imprimía desde esos botones
+   obtenía la responsiva en blanco aunque el responsable ya hubiera firmado.
+
+   Aquí sólo se devuelve la firma cuando pertenece a la versión VIGENTE
+   (la que el listado marca como correspondiente a la asignación y revisión
+   actuales). Si el teléfono cambió de responsable o de especificación, la
+   responsiva nueva nace sin firmar y esta función no devuelve nada: no se
+   arrastra una firma vieja a un documento distinto. */
+async function firmaVigente(idCelular) {
+    const id = Number(idCelular);
+    if (!Number.isInteger(id) || id <= 0) return null;
+    await requerirEsquema();
+    const pool = await getPool();
+    if (!(await firmasDisponibles(pool))) return null;
+
+    const equipo = await obtener(id);
+    const idVersion = Number(equipo?.IdVersionResponsiva) || 0;
+    if (!equipo || !idVersion) return null;
+
+    const r = await pool.request()
+        .input('IdCelular', sql.Int, id)
+        .input('IdVersion', sql.Int, idVersion)
+        .query(`
+            SELECT TOP (1) FirmaTexto,
+                   CONVERT(varchar(19), FechaFirma, 120) AS FechaFirma
+            FROM dbo.${TABLA_FIRMAS}
+            WHERE IdCelular = @IdCelular
+              AND IdResponsivaVersion = @IdVersion
+              AND Estado = N'Firmada'
+              AND FirmaTexto IS NOT NULL
+            ORDER BY IdFirmaCelular DESC
+        `);
+    const fila = r.recordset[0];
+    if (!fila || !texto(fila.FirmaTexto)) return null;
+    return { firma: fila.FirmaTexto, fechaFirma: texto(fila.FechaFirma) || null };
+}
+
+/* RESPONSIVA CON LA FIRMA ESTAMPADA, ARMADA AL MOMENTO (sin escribir nada)
+   ------------------------------------------------------------------------
+   Abrir o descargar una versión del modal de versiones NO debe crear una
+   versión nueva: antes cada clic sellaba otra vez y la tabla crecía sola.
+   Ahora, si la versión que se pide es la que tiene firma digital, el PDF se
+   rearma EN MEMORIA con el trazo y la fecha, y eso es lo que se abre o se
+   guarda. La base no se toca.
+
+   Devuelve null cuando no hay firma para esa versión: el llamador entrega
+   entonces el PDF tal como está guardado. */
+async function responsivaFirmadaEnMemoria(idCelular, idVersion, datos = {}) {
+    const id = Number(idCelular);
+    const version = Number(idVersion);
+    if (!Number.isInteger(id) || id <= 0) return null;
+    if (!Number.isInteger(version) || version <= 0) return null;
+    await requerirEsquema();
+    const pool = await getPool();
+    if (!(await firmasDisponibles(pool))) return null;
+
+    const r = await pool.request()
+        .input('IdCelular', sql.Int, id)
+        .input('IdVersion', sql.Int, version)
+        .query(`
+            SELECT TOP (1) FirmaTexto,
+                   CONVERT(varchar(19), FechaFirma, 120) AS FechaFirma
+            FROM dbo.${TABLA_FIRMAS}
+            WHERE IdCelular = @IdCelular
+              AND IdResponsivaVersion = @IdVersion
+              AND Estado = N'Firmada'
+              AND FirmaTexto IS NOT NULL
+            ORDER BY IdFirmaCelular DESC
+        `);
+    const fila = r.recordset[0];
+    if (!fila || !texto(fila.FirmaTexto)) return null;
+
+    const generadoPor = await nombreUsuarioSistema(pool, datos.idUsuario ?? null);
+    const base = await obtenerParaPDF(id, generadoPor);
+    if (!base) return null;
+
+    try {
+        const pdf = await celularPDF.generarPDFResponsivaCelular({
+            ...base,
+            logo: datos.logo || null,
+            firma: fila.FirmaTexto,
+            fechaRecibe: texto(fila.FechaFirma) || null
+        });
+        return { bytes: pdf.bytes, nombreArchivo: pdf.nombreArchivo };
+    } catch (_) {
+        /* Si el trazo no se puede leer, se entrega el PDF guardado. */
+        return null;
+    }
+}
+
+/* =========================================================
+   FIRMA DIGITAL DE LA RESPONSIVA (scripts/celulares-lineas-firmas.sql)
+   ---------------------------------------------------------
+   La firma se captura FUERA de esta app (página HTML+JS del cliente), pero
+   contra ESTA misma base de datos: aquí se crea la solicitud con un token
+   único, aquí vive el estado y aquí se lee lo que firmó el usuario.
+
+   Contrato con la página externa (sólo dos operaciones, nunca INSERT). La
+   liga abre FirmaCelular.html: HTML y JavaScript puros, sin código de
+   servidor. Esa página le habla a firma.aspx, una página de un solo
+   archivo (sin .cs, sin bin/, sin Web.config ni compilación manual) que
+   ejecuta ella misma:
+       SELECT * FROM dbo.CelularesFirmas WHERE Token = @Token
+       UPDATE dbo.CelularesFirmas SET Estado='Firmada', ... WHERE Token = @Token
+   ========================================================= */
+const TABLA_FIRMAS = 'CelularesFirmas';
+const ESTADOS_FIRMA = ['Pendiente', 'Firmada', 'Cancelada', 'Expirada'];
+
+/* Página del cliente que captura la firma. Vive en un hosting y todo se
+   publica en LA RAÍZ del sitio: el .zip se descomprime ahí y quedan
+   /FirmaCelular.html, /css/firma-celular.css, /js/firma-celular.js y
+   /firma.aspx. La ruta no está fija en el código ni exige reiniciar la app:
+   se lee en CADA llamada desde firmapagina.leer(), que resuelve, en este
+   orden:
+       1. CELULARES_FIRMA_BASE / CELULARES_FIRMA_PAGINA (entorno)
+       2. %APPDATA%\proyectoequipos\firma-pagina.json (botón del módulo)
+       3. la raíz del sitio, que es donde se publica hoy
+   La API (firma.aspx) se busca con ruta ABSOLUTA desde la raíz del
+   sitio (firmapagina.RUTA_HANDLER, hoy «firma.aspx»), así que no depende de
+   la carpeta de la página. */
+function configPaginaFirma() {
+    return firmapagina.leer();
+}
+
+/** Ruta pública de la página, sin token (para mostrarla y probarla). */
+function urlPaginaFirma() {
+    return firmapagina.componerPagina(configPaginaFirma());
+}
+
+/** Página y handler, ya probados de verdad.
+    `datos` (opcional) permite probar una ruta del formulario sin guardarla. */
+function probarPaginaFirma(datos) {
+    return firmapagina.probar(datos || null);
+}
+
+/** Guarda la ruta desde el botón «Página de firma». */
+function guardarPaginaFirma(datos) {
+    const config = firmapagina.guardar(datos || {});
+    return {
+        ok: true,
+        mensaje: 'Ruta de la página de firma guardada.',
+        estado: { ...config, origen: 'archivo' }
+    };
+}
+
+let _firmasInstaladas = false;
+async function firmasDisponibles(pool) {
+    if (_firmasInstaladas) return true;
+    try {
+        const r = await (pool || await getPool()).request().query(
+            `SELECT CASE WHEN OBJECT_ID(N'dbo.${TABLA_FIRMAS}', N'U') IS NULL
+                         THEN 0 ELSE 1 END AS Existe`
+        );
+        _firmasInstaladas = Boolean(r.recordset[0] && r.recordset[0].Existe);
+    } catch (err) {
+        _firmasInstaladas = false;
+    }
+    return _firmasInstaladas;
+}
+
+/* ¿Ya existe el seguimiento del correo (scripts/celulares-correo-firma.sql)?
+   Mismo criterio que firmasDisponibles: mientras la respuesta sea "no" se
+   vuelve a preguntar, para que baste con correr el script. */
+let _firmasConCorreo = null;
+async function columnasCorreoFirma(pool) {
+    if (_firmasConCorreo === true) return true;
+    try {
+        const r = await (pool || await getPool()).request().query(
+            `SELECT CASE WHEN COL_LENGTH(N'dbo.${TABLA_FIRMAS}', N'CorreoEnvio') IS NULL
+                         THEN 0 ELSE 1 END AS Tiene`
+        );
+        _firmasConCorreo = Boolean(r.recordset[0] && r.recordset[0].Tiene);
+    } catch (_) {
+        _firmasConCorreo = false;
+    }
+    return _firmasConCorreo;
+}
+
+/* Arma la liga que se comparte con quien debe firmar. La ruta sale de
+   configPaginaFirma(), así que respeta las tres formas en que se puede
+   configurar (raíz + archivo, la página completa, o una carpeta):
+     1. https://sitio            + FirmaCelular.html      (lo normal)
+     2. https://sitio/FirmaCelular.html      (ruta directa)
+     3. https://sitio            + <carpeta>/FirmaCelular.html
+   El parámetro `base` se conserva para los llamadores que ya lo pasaban;
+   si llega, manda sobre lo configurado. Nunca se duplica ni se pierde la
+   diagonal. */
+function ligaFirma(token, base) {
+    const config = configPaginaFirma();
+    const vigente = base
+        ? { base: String(base).trim(), pagina: config.pagina }
+        : config;
+    try {
+        return firmapagina.ligaConToken(token, vigente);
+    } catch (_) {
+        /* Nunca se queda sin liga por una ruta mal escrita. */
+        return firmapagina.ligaConToken(token, firmapagina.DEFECTOS);
+    }
+}
+
+function soloGuid(valor) {
+    const v = String(valor || '').trim();
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v : null;
+}
+
+/* Solicita la firma de la responsiva de un teléfono. Si ya hay una solicitud
+   pendiente para la MISMA versión del PDF se reutiliza (no se llena la tabla
+   de ligas repetidas); si el PDF cambió (nueva versión) se crea otra. */
+async function solicitarFirma(idCelular, datos = {}, idUsuario) {
+    const id = Number(idCelular);
+    if (!Number.isInteger(id) || id <= 0) {
+        return { ok: false, mensaje: 'El identificador del teléfono no es válido.' };
+    }
+    try {
+        await requerirEsquema();
+        const pool = await getPool();
+        if (!(await firmasDisponibles(pool))) {
+            return {
+                ok: false,
+                faltaMigracion: true,
+                mensaje: 'Falta aplicar scripts/celulares-lineas-firmas.sql para usar la firma digital.'
+            };
+        }
+
+        const equipoResult = await pool.request()
+            .input('IdCelular', sql.Int, id)
+            .query(`
+                SELECT e.IdCelular, e.NombreTelefono, e.NoTelefono, e.Activo,
+                       e.IdUsuarioAsignado, e.IdGestorCelular,
+                       ua.Nombre AS NombreUsuarioAsignado,
+                       /* El correo vive en el teléfono, no en el catálogo de
+                          usuarios asignados (esa tabla sólo tiene Id, Nombre
+                          y Activo). Pedirlo a "ua" rompía el INSERT con
+                          "Invalid column name 'Correo'". */
+                       e.CorreoAsignado AS CorreoUsuarioAsignado
+                FROM dbo.${TABLA} e
+                LEFT JOIN dbo.ActivoFijoUsuariosAsignados ua
+                       ON ua.IdUsuarioAsignado = e.IdUsuarioAsignado
+                WHERE e.IdCelular = @IdCelular
+            `);
+        const equipo = equipoResult.recordset[0];
+        if (!equipo) return { ok: false, mensaje: 'El teléfono ya no existe.' };
+        if (!equipo.Activo) return { ok: false, mensaje: 'El teléfono está dado de baja.' };
+        if (!equipo.IdUsuarioAsignado) {
+            return { ok: false, mensaje: 'No se puede pedir firma de un teléfono sin responsable asignado.' };
+        }
+        if (!equipo.IdGestorCelular) {
+            return { ok: false, mensaje: 'Asigna primero un gestor de responsiva al teléfono.' };
+        }
+
+        const versionResult = await pool.request()
+            .input('IdCelular', sql.Int, id)
+            .query(`
+                SELECT TOP (1) IdVersionResponsiva, NumeroVersion
+                FROM dbo.${TABLA_RESPONSIVAS}
+                WHERE IdCelular = @IdCelular
+                ORDER BY NumeroVersion DESC
+            `);
+        let version = versionResult.recordset[0] || null;
+
+        /* La responsiva ya no se sube a mano. Si el teléfono todavía no tiene
+           ninguna versión, se genera aquí mismo con los datos actuales y se
+           guarda SIN firmar: quien firma lo hace después, por la liga o
+           devolviendo el PDF firmado. Antes este punto abortaba con "Sube
+           primero el PDF", que nunca llegaba a pasar. */
+        let versionGenerada = false;
+        if (!version) {
+            /* Si ya hay una liga pendiente (de una versión anterior o de un
+               alta sin PDF) se reutiliza: no tiene sentido generar otro PDF
+               para una firma que aún no ocurre. */
+            const pendiente = await pool.request()
+                .input('IdCelular', sql.Int, id)
+                .query(`
+                    SELECT TOP (1) IdFirmaCelular, Token, Estado,
+                           CONVERT(varchar(19), FechaSolicitud, 120) AS FechaSolicitud,
+                           UrlFirma
+                    FROM dbo.${TABLA_FIRMAS}
+                    WHERE IdCelular = @IdCelular AND Estado = N'Pendiente'
+                    ORDER BY IdFirmaCelular DESC
+                `);
+            if (pendiente.recordset.length > 0) {
+                const fila = pendiente.recordset[0];
+                /* Las ligas creadas antes de mover la página apuntan a la
+                   carpeta vieja (/aspx/). Aquí se corrige la fila guardada
+                   para que el correo y la campanita manden la ruta nueva. */
+                await alinearLigasFirma(pool, [fila]);
+                return {
+                    ok: true,
+                    reutilizada: true,
+                    mensaje: 'Ya había una solicitud pendiente: se reutiliza la misma liga.',
+                    firma: fila
+                };
+            }
+
+            const generada = await generarVersionResponsiva(id, idUsuario, {
+                logo: datos.logo || null
+            });
+            if (!generada || !generada.ok) {
+                return {
+                    ok: false,
+                    mensaje: 'No se pudo generar la responsiva del teléfono: '
+                        + ((generada && generada.mensaje) || 'intenta de nuevo.')
+                };
+            }
+            version = {
+                IdVersionResponsiva: generada.idVersion,
+                NumeroVersion: generada.numeroVersion
+            };
+            versionGenerada = true;
+        }
+
+        const idVersion = version ? version.IdVersionResponsiva : null;
+        const existente = await pool.request()
+            .input('IdCelular', sql.Int, id)
+            .input('IdVersion', sql.Int, idVersion)
+            .query(`
+                SELECT TOP (1) IdFirmaCelular, Token, Estado,
+                       CONVERT(varchar(19), FechaSolicitud, 120) AS FechaSolicitud
+                FROM dbo.${TABLA_FIRMAS}
+                WHERE IdCelular = @IdCelular
+                  AND Estado = N'Pendiente'
+                  AND (@IdVersion IS NULL OR IdResponsivaVersion = @IdVersion)
+                ORDER BY IdFirmaCelular DESC
+            `);
+        if (existente.recordset.length > 0) {
+            const fila = existente.recordset[0];
+            /* Antes esta rama devolvía la liga nueva a la pantalla pero NO
+               corregía la fila, así que la campanita y el correo seguían
+               mandando la URL vieja. Ahora se guarda igual que arriba. */
+            await alinearLigasFirma(pool, [fila]);
+            return {
+                ok: true,
+                reutilizada: true,
+                mensaje: 'Ya había una solicitud pendiente: se reutiliza la misma liga.',
+                firma: fila
+            };
+        }
+
+        const correo = texto(datos.CorreoFirmante) || texto(equipo.CorreoUsuarioAsignado);
+        const observaciones = texto(datos.Observaciones);
+        const nombreCarga = await nombreUsuarioSistema(pool, idUsuario);
+
+        const tx = new sql.Transaction(pool);
+        await tx.begin();
+        try {
+            const r = await new sql.Request(tx)
+                .input('IdCelular',        sql.Int,           id)
+                .input('IdVersion',        sql.Int,           idVersion)
+                .input('CorreoFirmante',   sql.NVarChar(200), correo)
+                .input('TelefonoFirmante', sql.NVarChar(30),  texto(equipo.NoTelefono))
+                .input('Observaciones',    sql.NVarChar(600), observaciones)
+                .input('IdUsuario',        sql.Int,           idUsuario ?? null)
+                .query(`
+                    INSERT INTO dbo.${TABLA_FIRMAS}
+                        (IdCelular, Estado, IdResponsivaVersion, CorreoFirmante,
+                         TelefonoFirmante, Observaciones, IdUsuarioSolicita, FechaSolicitud)
+                    OUTPUT INSERTED.IdFirmaCelular, INSERTED.Token, INSERTED.Estado
+                    VALUES (@IdCelular, N'Pendiente', @IdVersion, @CorreoFirmante,
+                            @TelefonoFirmante, @Observaciones, @IdUsuario, ${AHORA_MEXICO})
+                `);
+            const nueva = r.recordset[0];
+            const url = ligaFirma(nueva.Token);
+
+            await new sql.Request(tx)
+                .input('IdFirma', sql.Int, nueva.IdFirmaCelular)
+                .input('Url',     sql.NVarChar(600), url)
+                .query(`UPDATE dbo.${TABLA_FIRMAS} SET UrlFirma = @Url WHERE IdFirmaCelular = @IdFirma`);
+
+            await new sql.Request(tx)
+                .input('IdCelular', sql.Int, id)
+                .input('IdUsuario', sql.Int, idUsuario ?? null)
+                .input('Usuario',   sql.NVarChar(150), nombreCarga)
+                .input('Valor',     sql.NVarChar(400), version
+                    ? `Versión ${version.NumeroVersion} · ${url}`
+                    : url)
+                .query(`
+                    INSERT INTO dbo.${TABLA_HIST}
+                        (IdCelular, Fecha, IdUsuario, Usuario, Campo, ValorDespues)
+                    VALUES (@IdCelular, ${AHORA_MEXICO}, @IdUsuario, @Usuario,
+                            N'Solicitud de firma', @Valor)
+                `);
+
+            await tx.commit();
+            return {
+                ok: true,
+                versionGenerada,
+                idVersionResponsiva: idVersion,
+                mensaje: versionGenerada
+                    ? `Se generó la responsiva (versión ${version.NumeroVersion}) y la solicitud de firma quedó lista.`
+                    : 'Solicitud de firma creada.',
+                firma: { ...nueva, UrlFirma: url }
+            };
+        } catch (error) {
+            await tx.rollback();
+            throw error;
+        }
+    } catch (err) {
+        return { ok: false, mensaje: 'No se pudo crear la solicitud de firma: ' + err.message };
+    }
+}
+
+/* Las ligas guardadas antes de mover la página apuntan a la carpeta vieja
+   (/aspx/) y al abrirlas el teléfono recibe un 404. Aquí se recalculan con la
+   ruta vigente y se corrige la fila. Se hace sobre las PENDIENTES, que son las
+   únicas que alguien va a abrir; de una firmada o cancelada ya no sirve la liga.
+   Sólo escribe cuando la URL cambió, así que en el caso normal (nada que
+   corregir) no ejecuta ningún UPDATE: esto corre con la campanita cada minuto. */
+async function alinearLigasFirma(pool, filas) {
+    for (const fila of filas || []) {
+        if (!fila || !fila.Token) continue;
+        if (String(fila.Estado || '').trim() !== 'Pendiente') continue;
+        const url = ligaFirma(fila.Token);
+        if (!url || String(fila.UrlFirma || '').trim() === url) continue;
+        try {
+            await pool.request()
+                .input('IdFirmaCelular', sql.Int,           fila.IdFirmaCelular)
+                .input('UrlFirma',       sql.NVarChar(600), url)
+                .query(`
+                    UPDATE dbo.${TABLA_FIRMAS}
+                       SET UrlFirma = @UrlFirma
+                     WHERE IdFirmaCelular = @IdFirmaCelular
+                `);
+        } catch (_) {
+            /* Si la columna no admitiera ese largo, la liga que se devuelve a
+               la pantalla igual es la correcta: sólo se queda vieja la fila. */
+        }
+        /* La pantalla usa lo que se devuelve, no lo que quedó en la base. */
+        fila.UrlFirma = url;
+    }
+    return filas;
+}
+
+/* Todas las solicitudes de un teléfono (la más reciente primero). */
+async function listarFirmas(idCelular) {
+    const id = Number(idCelular);
+    if (!Number.isInteger(id) || id <= 0) return [];
+    const pool = await getPool();
+    if (!(await firmasDisponibles(pool))) return [];
+    /* El seguimiento del correo sólo aparece si la migración está aplicada. */
+    const extra = (await columnasCorreoFirma(pool))
+        ? `, f.CorreoEnvio, f.EnviosCorreo,
+             CONVERT(varchar(19), f.FechaEnvio, 120) AS FechaEnvio`
+        : '';
+    const r = await pool.request()
+        .input('IdCelular', sql.Int, id)
+        .query(`
+            SELECT f.IdFirmaCelular, CONVERT(varchar(36), f.Token) AS Token, f.Estado,
+                   f.IdResponsivaVersion, rv.NumeroVersion,
+                   f.NombreFirmante, f.CorreoFirmante, f.TelefonoFirmante,
+                   f.UrlFirma, f.HashDocumento, f.IpCliente${extra},
+                   CONVERT(varchar(19), f.FechaSolicitud,  120) AS FechaSolicitud,
+                   CONVERT(varchar(19), f.FechaFirma,      120) AS FechaFirma,
+                   CONVERT(varchar(19), f.FechaCancelacion,120) AS FechaCancelacion,
+                   f.Observaciones, ${nombreUsuarioSql('us')} AS NombreSolicita
+            FROM dbo.${TABLA_FIRMAS} f
+            LEFT JOIN dbo.${TABLA_RESPONSIVAS} rv
+                   ON rv.IdVersionResponsiva = f.IdResponsivaVersion
+            LEFT JOIN dbo.Usuarios us ON us.IdUsuario = f.IdUsuarioSolicita
+            WHERE f.IdCelular = @IdCelular
+            ORDER BY f.IdFirmaCelular DESC
+        `);
+    return alinearLigasFirma(pool, r.recordset);
+}
+
+/* Lo que alimenta la campanita del módulo: solicitudes 'Pendiente' de todos
+   los teléfonos activos, con lo necesario para abrir la ficha sin otra
+   consulta. */
+async function pendientesFirma(filtros = {}) {
+    const pool = await getPool();
+    if (!(await firmasDisponibles(pool))) return { instalado: false, total: 0, filas: [] };
+
+    const limite = Math.min(Math.max(Number(filtros.limite) || 50, 1), 200);
+    const r = await pool.request()
+        .input('Limite', sql.Int, limite)
+        .query(`
+            SELECT TOP (@Limite)
+                   f.IdFirmaCelular, CONVERT(varchar(36), f.Token) AS Token,
+                   f.Estado, f.UrlFirma,
+                   CONVERT(varchar(19), f.FechaSolicitud, 120) AS FechaSolicitud,
+                   e.IdCelular, e.NombreTelefono, e.NoTelefono,
+                   ua.Nombre AS NombreUsuarioAsignado,
+                   car.Nombre AS Cartera,
+                   rv.NumeroVersion
+            FROM dbo.${TABLA_FIRMAS} f
+            INNER JOIN dbo.${TABLA} e ON e.IdCelular = f.IdCelular AND e.Activo = 1
+            LEFT JOIN dbo.ActivoFijoUsuariosAsignados ua
+                   ON ua.IdUsuarioAsignado = e.IdUsuarioAsignado
+            LEFT JOIN dbo.ActivoFijoCarteras car ON car.IdCartera = e.IdCartera
+            LEFT JOIN dbo.${TABLA_RESPONSIVAS} rv
+                   ON rv.IdVersionResponsiva = f.IdResponsivaVersion
+            WHERE f.Estado = N'Pendiente'
+            ORDER BY f.FechaSolicitud DESC
+        `);
+    /* De aquí se abren las ligas (campanita y listado): se devuelven ya
+       apuntando a la ruta vigente de la página, no a la de cuando se crearon. */
+    const filas = await alinearLigasFirma(pool, r.recordset);
+    return { instalado: true, total: filas.length, filas };
+}
+
+/* Cancela una solicitud pendiente. La liga deja de servir: la página externa
+   sólo acepta filas en estado 'Pendiente'. */
+async function cancelarFirma(idFirma, idUsuario, motivo = null) {
+    const id = Number(idFirma);
+    if (!Number.isInteger(id) || id <= 0) {
+        return { ok: false, mensaje: 'La solicitud de firma no es válida.' };
+    }
+    try {
+        const pool = await getPool();
+        if (!(await firmasDisponibles(pool))) {
+            return { ok: false, mensaje: 'Falta aplicar scripts/celulares-lineas-firmas.sql.' };
+        }
+        const actual = await pool.request()
+            .input('Id', sql.Int, id)
+            .query(`
+                SELECT IdFirmaCelular, IdCelular, Estado,
+                       CONVERT(varchar(36), Token) AS Token
+                FROM dbo.${TABLA_FIRMAS} WHERE IdFirmaCelular = @Id
+            `);
+        const firma = actual.recordset[0];
+        if (!firma) return { ok: false, mensaje: 'La solicitud de firma ya no existe.' };
+        if (firma.Estado === 'Firmada') {
+            return { ok: false, mensaje: 'La responsiva ya está firmada: no se puede cancelar.' };
+        }
+        if (firma.Estado !== 'Pendiente') {
+            return { ok: false, mensaje: `La solicitud ya está en estado "${firma.Estado}".` };
+        }
+
+        const nombreCarga = await nombreUsuarioSistema(pool, idUsuario);
+        const tx = new sql.Transaction(pool);
+        await tx.begin();
+        try {
+            await new sql.Request(tx)
+                .input('Id',       sql.Int,           id)
+                .input('Motivo',   sql.NVarChar(600), texto(motivo))
+                .query(`
+                    UPDATE dbo.${TABLA_FIRMAS}
+                       SET Estado = N'Cancelada',
+                           FechaCancelacion = ${AHORA_MEXICO},
+                           Observaciones = COALESCE(@Motivo, Observaciones)
+                     WHERE IdFirmaCelular = @Id AND Estado = N'Pendiente'
+                `);
+            await new sql.Request(tx)
+                .input('IdCelular', sql.Int, firma.IdCelular)
+                .input('IdUsuario', sql.Int, idUsuario ?? null)
+                .input('Usuario',   sql.NVarChar(150), nombreCarga)
+                .input('Valor',     sql.NVarChar(400), texto(motivo) || 'Sin motivo')
+                .query(`
+                    INSERT INTO dbo.${TABLA_HIST}
+                        (IdCelular, Fecha, IdUsuario, Usuario, Campo, ValorDespues)
+                    VALUES (@IdCelular, ${AHORA_MEXICO}, @IdUsuario, @Usuario,
+                            N'Firma cancelada', @Valor)
+                `);
+            await tx.commit();
+        } catch (error) {
+            await tx.rollback();
+            throw error;
+        }
+        return { ok: true, mensaje: 'Solicitud de firma cancelada.' };
+    } catch (err) {
+        return { ok: false, mensaje: 'No se pudo cancelar la firma: ' + err.message };
     }
 }
 
@@ -1887,11 +3261,36 @@ function configCatalogo(clave) {
     return cfg;
 }
 
+/* ¿dbo.CelularesModelos tiene IdMarcaCelular? Se resuelve una sola vez por
+   proceso: el esquema base del módulo se creó sin esa columna y todo debe
+   seguir funcionando si todavía no se corrió scripts/celulares-catalogos.sql. */
+let cacheModelosConMarca = null;
+async function modelosConMarca(pool) {
+    if (cacheModelosConMarca !== null) return cacheModelosConMarca;
+    try {
+        const r = await pool.request().query(`
+            SELECT CASE WHEN COL_LENGTH(N'dbo.CelularesModelos', N'IdMarcaCelular') IS NOT NULL
+                        THEN 1 ELSE 0 END AS Tiene
+        `);
+        cacheModelosConMarca = Boolean(r.recordset[0] && r.recordset[0].Tiene);
+    } catch (_) {
+        cacheModelosConMarca = false;
+    }
+    return cacheModelosConMarca;
+}
+
+/* Id de catálogo que llega de un <select>: 0, '' o basura → null. */
+function idOpcional(valor) {
+    const n = Number(valor);
+    return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 async function consultarCatalogo(pool, clave, filtros = {}) {
     const cfg = configCatalogo(clave);
     const where = filtros.incluirInactivos ? '1=1' : 'Activo = 1';
+    const conMarca = cfg.marca ? await modelosConMarca(pool) : false;
     const r = await pool.request().query(`
-        SELECT ${cfg.pk} AS Id, Nombre, Activo
+        SELECT ${cfg.pk} AS Id, Nombre, Activo${conMarca ? ', IdMarcaCelular' : ''}
         FROM dbo.${cfg.tabla}
         WHERE ${where}
         ORDER BY Nombre
@@ -1900,14 +3299,28 @@ async function consultarCatalogo(pool, clave, filtros = {}) {
 }
 
 async function listarCatalogo(clave, filtros = {}) {
+    /* Los catálogos compartidos con Activo Fijo se leen con su propia capa:
+       su tabla y su PK no están en el mapa de Celulares. */
+    if (CATALOGOS_EXTERNOS[clave]) {
+        const filas = await catalogosDB.listar(clave, filtros || {});
+        /* catalogosDB devuelve la fila completa (IdUsuarioAsignado/IdPuesto):
+           aquí se normaliza a { Id, Nombre } como el resto de los catálogos
+           de Celulares, para que la pantalla no tenga dos formatos. */
+        return (Array.isArray(filas) ? filas : []).map(fila => ({
+            Id: fila.Id ?? fila[Object.keys(fila)[0]],
+            Nombre: fila.Nombre,
+            Activo: fila.Activo
+        }));
+    }
     await requerirEsquema();
     return consultarCatalogo(await getPool(), clave, filtros);
 }
 
 /* Catálogos que NO son del módulo: `usuariosAsignados` y `puestos` son los
-   mismos catálogos que usan Activo Fijo y Responsivas. Aquí sólo se da de
-   alta al vuelo desde el formulario del teléfono (botón + Nuevo); su
-   administración sigue viviendo en el módulo de Activo Fijo. */
+   mismos catálogos que usan Activo Fijo y Responsivas. Se pueden consultar,
+   dar de alta, renombrar y dar de baja desde este módulo (pestaña Catálogos),
+   pero la escritura SIEMPRE pasa por catalogosDB, que es la capa que conoce
+   el esquema real de esas tablas. */
 const CATALOGOS_EXTERNOS = {
     usuariosAsignados: {
         clave: 'usuariosAsignados',
@@ -1939,6 +3352,34 @@ async function crearCatalogoExterno(cfg, datos) {
     }
 }
 
+async function actualizarCatalogoExterno(cfg, id, datos) {
+    const nombre = texto(datos?.Nombre);
+    if (!nombre) {
+        return { ok: false, mensaje: `El nombre de ${cfg.etiqueta.toLowerCase()} es obligatorio.` };
+    }
+    try {
+        const res = await catalogosDB.actualizar(cfg.clave, id, { Nombre: nombre });
+        if (!res || res.ok === false) {
+            return { ok: false, mensaje: res?.mensaje || `No se pudo actualizar ${cfg.etiqueta}.` };
+        }
+        return { ok: true, mensaje: `${cfg.etiqueta} actualizado correctamente.` };
+    } catch (err) {
+        return { ok: false, mensaje: `Error al actualizar ${cfg.etiqueta}: ` + err.message };
+    }
+}
+
+async function eliminarCatalogoExterno(cfg, id) {
+    try {
+        const res = await catalogosDB.eliminar(cfg.clave, id);
+        if (!res || res.ok === false) {
+            return { ok: false, mensaje: res?.mensaje || `No se pudo eliminar ${cfg.etiqueta}.` };
+        }
+        return { ok: true, mensaje: `${cfg.etiqueta} desactivado.` };
+    } catch (err) {
+        return { ok: false, mensaje: `Error al eliminar ${cfg.etiqueta}: ` + err.message };
+    }
+}
+
 async function crearCatalogo(clave, datos) {
     const externo = CATALOGOS_EXTERNOS[clave];
     if (externo) return crearCatalogoExterno(externo, datos);
@@ -1955,13 +3396,21 @@ async function crearCatalogo(clave, datos) {
         if (dup.recordset.length > 0) {
             return { ok: false, mensaje: `Ya existe "${nombre}" en ${cfg.etiqueta}.` };
         }
+        /* La marca del modelo es opcional (NULL = todavía sin clasificar):
+           el alta por USB la usa sólo para filtrar el combo. */
+        const conMarca = cfg.marca ? await modelosConMarca(pool) : false;
+        const idMarca = conMarca ? idOpcional(datos?.IdMarcaCelular) : null;
+        const columnas = conMarca ? 'Nombre, IdMarcaCelular' : 'Nombre';
+        const valores = conMarca ? '@Nombre, @IdMarcaCelular' : '@Nombre';
+        const request = pool.request().input('Nombre', sql.NVarChar(150), nombre);
+        if (conMarca) request.input('IdMarcaCelular', sql.Int, idMarca);
+
         /* OUTPUT INSERTED devuelve el Id nuevo: el formulario lo usa para
            dejar seleccionada la opción recién creada. */
-        const ins = await pool.request()
-            .input('Nombre', sql.NVarChar(150), nombre)
-            .query(`INSERT INTO dbo.${cfg.tabla} (Nombre)
+        const ins = await request
+            .query(`INSERT INTO dbo.${cfg.tabla} (${columnas})
                     OUTPUT INSERTED.${cfg.pk} AS Id
-                    VALUES (@Nombre)`);
+                    VALUES (${valores})`);
         return {
             ok: true,
             mensaje: `${cfg.etiqueta} agregada correctamente.`,
@@ -1976,6 +3425,9 @@ async function crearCatalogo(clave, datos) {
 }
 
 async function actualizarCatalogo(clave, id, datos) {
+    const externo = CATALOGOS_EXTERNOS[clave];
+    if (externo) return actualizarCatalogoExterno(externo, id, datos);
+
     const cfg = configCatalogo(clave);
     const nombre = texto(datos?.Nombre);
     if (!nombre) return { ok: false, mensaje: `El nombre de ${cfg.etiqueta.toLowerCase()} es obligatorio.` };
@@ -1990,24 +3442,36 @@ async function actualizarCatalogo(clave, id, datos) {
             return { ok: false, mensaje: `Ya existe otro registro con "${nombre}".` };
         }
 
+        const conMarca = cfg.marca ? await modelosConMarca(pool) : false;
         const existente = await pool.request()
             .input('Id', sql.Int, id)
-            .query(`SELECT Nombre FROM dbo.${cfg.tabla} WHERE ${cfg.pk} = @Id`);
+            .query(`SELECT Nombre${conMarca ? ', IdMarcaCelular' : ''}
+                    FROM dbo.${cfg.tabla} WHERE ${cfg.pk} = @Id`);
         if (!existente.recordset.length) {
             return { ok: false, mensaje: 'El registro del catálogo ya no existe.' };
         }
-        const cambioNombre = existente.recordset[0].Nombre !== nombre;
+        const previo = existente.recordset[0];
+        const cambioNombre = previo.Nombre !== nombre;
         const activo = datos?.Activo === undefined ? 1 : (datos.Activo ? 1 : 0);
+        /* Si el llamador no manda la marca se conserva la que ya tenía: sólo
+           un valor explícito (incluido '' o 0) la cambia o la deja en NULL. */
+        const idMarca = conMarca
+            ? (datos?.IdMarcaCelular === undefined
+                ? idOpcional(previo.IdMarcaCelular)
+                : idOpcional(datos.IdMarcaCelular))
+            : null;
+        const setMarca = conMarca ? ', IdMarcaCelular = @IdMarcaCelular' : '';
         const tx = new sql.Transaction(pool);
         await tx.begin();
         try {
-            await new sql.Request(tx)
+            const request = new sql.Request(tx)
                 .input('Id',     sql.Int, id)
                 .input('Nombre', sql.NVarChar(150), nombre)
-                .input('Activo', sql.Bit, activo)
-                .query(`
+                .input('Activo', sql.Bit, activo);
+            if (conMarca) request.input('IdMarcaCelular', sql.Int, idMarca);
+            await request.query(`
                     UPDATE dbo.${cfg.tabla}
-                    SET Nombre = @Nombre, Activo = @Activo
+                    SET Nombre = @Nombre, Activo = @Activo${setMarca}
                     WHERE ${cfg.pk} = @Id
                 `);
             if (cambioNombre) {
@@ -2038,6 +3502,9 @@ async function actualizarCatalogo(clave, id, datos) {
 
 /* Baja lógica: Activo = 0 (no rompe los equipos que ya la usan). */
 async function eliminarCatalogo(clave, id) {
+    const externo = CATALOGOS_EXTERNOS[clave];
+    if (externo) return eliminarCatalogoExterno(externo, id);
+
     const cfg = configCatalogo(clave);
     try {
         const pool = await getPool();
@@ -2075,12 +3542,123 @@ async function listarCarteras() {
     return r.recordset;
 }
 
+/* =========================================================
+   GERENTE Y COORDINADOR POR CARTERA
+   ---------------------------------------------------------
+   Tabla puente CelularesCarteraResponsables (un renglón por
+   cartera). La instala scripts/celulares-carteras-responsables.sql;
+   si falta, la pantalla sigue funcionando y avisa que hay que
+   correr el script.
+   ========================================================= */
+async function tablaCarteraResponsablesExiste(pool) {
+    const r = await pool.request().query(
+        `SELECT CASE WHEN OBJECT_ID(N'dbo.CelularesCarteraResponsables', N'U') IS NULL
+                     THEN 0 ELSE 1 END AS Existe`
+    );
+    return Boolean(r.recordset[0] && r.recordset[0].Existe);
+}
+
+/* Devuelve TODAS las carteras activas, con su gerente y coordinador
+   asignados (null si todavía no tienen). */
+async function responsablesCarteras() {
+    const pool = await getPool();
+    const carteras = await listarCarteras();
+    if (!(await tablaCarteraResponsablesExiste(pool))) {
+        return carteras.map(c => ({
+            IdCartera: c.Id,
+            Cartera: c.Nombre,
+            IdGerenteCelular: null,
+            Gerente: null,
+            IdCoordinadorCelular: null,
+            Coordinador: null,
+            Instalado: false
+        }));
+    }
+    const r = await pool.request().query(`
+        SELECT ca.IdCartera AS IdCartera,
+               ca.Nombre    AS Cartera,
+               r.IdGerenteCelular,
+               g.Nombre     AS Gerente,
+               r.IdCoordinadorCelular,
+               co.Nombre    AS Coordinador
+        FROM dbo.ActivoFijoCarteras ca
+        LEFT JOIN dbo.CelularesCarteraResponsables r
+               ON r.IdCartera = ca.IdCartera AND r.Activo = 1
+        LEFT JOIN dbo.CelularesGerentes g
+               ON g.IdGerenteCelular = r.IdGerenteCelular
+        LEFT JOIN dbo.CelularesCoordinadores co
+               ON co.IdCoordinadorCelular = r.IdCoordinadorCelular
+        WHERE ca.Activo = 1
+        ORDER BY ca.Nombre
+    `);
+    return r.recordset.map(fila => ({ ...fila, Instalado: true }));
+}
+
+/* Alta/edición de los responsables de UNA cartera (upsert por IdCartera).
+   Un valor vacío ('' o 0) deja el campo en NULL: "sin asignar". */
+async function guardarResponsablesCartera(datos) {
+    const idCartera = idOpcional(datos?.IdCartera);
+    if (!idCartera) {
+        return { ok: false, mensaje: 'Selecciona la cartera que vas a configurar.' };
+    }
+    const idGerente     = idOpcional(datos?.IdGerenteCelular);
+    const idCoordinador = idOpcional(datos?.IdCoordinadorCelular);
+
+    try {
+        const pool = await getPool();
+        if (!(await tablaCarteraResponsablesExiste(pool))) {
+            return {
+                ok: false,
+                mensaje: 'Falta la tabla de responsables por cartera. Ejecuta scripts/celulares-carteras-responsables.sql.'
+            };
+        }
+
+        const cartera = await pool.request()
+            .input('IdCartera', sql.Int, idCartera)
+            .query('SELECT Nombre FROM dbo.ActivoFijoCarteras WHERE IdCartera = @IdCartera');
+        if (!cartera.recordset.length) {
+            return { ok: false, mensaje: 'La cartera ya no existe en el catálogo.' };
+        }
+        const nombreCartera = cartera.recordset[0].Nombre;
+
+        await pool.request()
+            .input('IdCartera',     sql.Int, idCartera)
+            .input('IdGerente',     sql.Int, idGerente)
+            .input('IdCoordinador', sql.Int, idCoordinador)
+            .query(`
+                MERGE dbo.CelularesCarteraResponsables AS destino
+                USING (SELECT @IdCartera AS IdCartera) AS origen
+                   ON destino.IdCartera = origen.IdCartera
+                WHEN MATCHED THEN
+                    UPDATE SET IdGerenteCelular     = @IdGerente,
+                               IdCoordinadorCelular = @IdCoordinador,
+                               Activo               = 1,
+                               FechaCambio          = ${AHORA_MEXICO}
+                WHEN NOT MATCHED THEN
+                    INSERT (IdCartera, IdGerenteCelular, IdCoordinadorCelular, Activo)
+                    VALUES (@IdCartera, @IdGerente, @IdCoordinador, 1);
+            `);
+
+        return {
+            ok: true,
+            mensaje: `Responsables de la cartera "${nombreCartera}" guardados correctamente.`
+        };
+    } catch (err) {
+        if (err.number === 2601 || err.number === 2627) {
+            return { ok: false, mensaje: 'La cartera ya tenía un renglón de responsables; vuelve a intentarlo.' };
+        }
+        return { ok: false, mensaje: 'Error al guardar los responsables: ' + err.message };
+    }
+}
+
 /* Catálogo de asesores / usuarios asignados (el mismo que usan Activo
    Fijo y Responsivas). */
 async function listarUsuariosAsignados() {
     const pool = await getPool();
+    /* `Activo` viaja para que la pestaña Catálogos pueda pintar el estado
+       del registro igual que los catálogos propios del módulo. */
     const r = await pool.request().query(`
-        SELECT IdUsuarioAsignado AS Id, Nombre
+        SELECT IdUsuarioAsignado AS Id, Nombre, Activo
         FROM dbo.ActivoFijoUsuariosAsignados
         WHERE Activo = 1
         ORDER BY Nombre
@@ -2144,15 +3722,248 @@ async function catalogos() {
     };
 }
 
+/* =========================================================
+   BITÁCORA DE CARGA (control diario)
+   ---------------------------------------------------------
+   No es inventario: es el pase de turno del módulo. Un renglón por
+   teléfono y día con el estado de la carga:
+
+     'En carga'  → se quedó conectado cargando
+     'Con carga' → revisado y ya tiene batería
+     'Sin carga' → revisado y NO tiene batería
+
+   Se guarda la copia congelada del teléfono (nombre, número y asesor)
+   para que el histórico sobreviva aunque el equipo se elimine después.
+   Esquema: scripts/celulares-bitacora.sql
+   ========================================================= */
+const TABLA_BITACORA = 'CelularesBitacoraCarga';
+const ESTADOS_BITACORA = ['En carga', 'Con carga', 'Sin carga'];
+
+/* La bitácora entra en una migración posterior al módulo: si todavía no
+   está instalada, la pestaña avisa y el resto sigue funcionando igual. */
+let _bitacoraInstalada = null;
+async function bitacoraEnBD() {
+    if (_bitacoraInstalada === null) {
+        try { _bitacoraInstalada = await catalogosDB.tablaExiste(TABLA_BITACORA); }
+        catch (_) { _bitacoraInstalada = false; }
+    }
+    return _bitacoraInstalada;
+}
+
+async function requerirEsquemaBitacora() {
+    if (await bitacoraEnBD()) return;
+    throw new Error(
+        'La bitácora de carga todavía no está instalada en la base de datos. ' +
+        'Ejecuta scripts/celulares-bitacora.sql.'
+    );
+}
+
+/* El día llega como 'YYYY-MM-DD'; si no llega (o viene mal), lo calcula el
+   servidor en hora de México para que "hoy" sea el mismo en app y base. */
+function diaDeBitacora(valor) {
+    const f = texto(valor);
+    return /^\d{4}-\d{2}-\d{2}$/.test(f || '') ? f : null;
+}
+
+/* =========================================================
+   LISTAR LA BITÁCORA DE UN DÍA
+   filtros: { fecha:'YYYY-MM-DD', busqueda, estado, soloRegistrados }
+   Con soloRegistrados = true devuelve ÚNICAMENTE los equipos que ya
+   tienen registro de carga ese día: es lo que usa la exportación,
+   porque un día sin capturas no debe generar reporte.
+   Devuelve TODOS los teléfonos activos con su renglón del día (si
+   existe), para que la tabla sea la lista de control completa y se
+   vea de un golpe qué equipo quedó sin registrar.
+   ========================================================= */
+async function listarBitacora(filtros = {}) {
+    await requerirEsquemaBitacora();
+    const pool = await getPool();
+    const request = pool.request();
+
+    const fecha = diaDeBitacora(filtros.fecha);
+    if (fecha) request.input('Fecha', sql.Date, fecha);
+
+    const where = ['e.Activo = 1'];
+    const busqueda = texto(filtros.busqueda);
+    if (busqueda) {
+        where.push(`(e.NombreTelefono LIKE @Q OR e.NoTelefono LIKE @Q
+                     OR ua.Nombre LIKE @Q OR b.Usuario LIKE @Q)`);
+        request.input('Q', sql.NVarChar(160), `%${busqueda}%`);
+    }
+    if (ESTADOS_BITACORA.includes(filtros.estado)) {
+        where.push('b.EstadoCarga = @Estado');
+        request.input('Estado', sql.NVarChar(20), filtros.estado);
+    } else if (filtros.estado === 'Sin registrar') {
+        where.push('b.IdBitacora IS NULL');
+    }
+    /* Exportación y conteo de avance: sólo renglones capturados del día. */
+    if (filtros.soloRegistrados) where.push('b.IdBitacora IS NOT NULL');
+
+    const r = await request.query(`
+        DECLARE @Dia date = @Fecha;
+        IF @Dia IS NULL SET @Dia = CAST(DATEADD(HOUR, -6, SYSUTCDATETIME()) AS DATE);
+
+        SELECT @Dia AS Fecha,
+               e.IdCelular,
+               e.NombreTelefono,
+               e.NoTelefono,
+               ua.Nombre AS UsuarioAsignado,
+               b.IdBitacora,
+               b.EstadoCarga,
+               b.Notas,
+               b.Usuario,
+               CONVERT(varchar(19), b.FechaRegistro, 120) AS FechaRegistro
+        FROM dbo.${TABLA} e
+        LEFT JOIN dbo.ActivoFijoUsuariosAsignados ua
+               ON ua.IdUsuarioAsignado = e.IdUsuarioAsignado
+        LEFT JOIN dbo.${TABLA_BITACORA} b
+               ON b.IdCelular = e.IdCelular AND b.Fecha = @Dia
+        WHERE ${where.join(' AND ')}
+        ORDER BY CASE WHEN b.IdBitacora IS NULL THEN 1 ELSE 0 END,
+                 COALESCE(ua.Nombre, e.NombreTelefono), e.NombreTelefono
+    `);
+    return r.recordset;
+}
+
+/* =========================================================
+   GUARDAR (alta o corrección) EL RENGLÓN DE UN TELÉFONO Y DÍA
+   datos: { idCelular, estado, notas, fecha }
+   Volver a guardar el mismo día ACTUALIZA: nunca duplica.
+   ========================================================= */
+async function guardarBitacora(datos = {}, idUsuario = null) {
+    await requerirEsquemaBitacora();
+
+    const idCelular = Number(datos.idCelular) || null;
+    if (!idCelular) return { ok: false, mensaje: 'Falta el teléfono de la bitácora.' };
+
+    const estado = ESTADOS_BITACORA.includes(datos.estado) ? datos.estado : null;
+    if (!estado) {
+        return { ok: false, mensaje: `Estado de carga no válido. Usa: ${ESTADOS_BITACORA.join(', ')}.` };
+    }
+
+    const pool = await getPool();
+    const equipo = await pool.request()
+        .input('Id', sql.Int, idCelular)
+        .query(`
+            SELECT e.IdCelular, e.NombreTelefono, e.NoTelefono, ua.Nombre AS UsuarioAsignado
+            FROM dbo.${TABLA} e
+            LEFT JOIN dbo.ActivoFijoUsuariosAsignados ua
+                   ON ua.IdUsuarioAsignado = e.IdUsuarioAsignado
+            WHERE e.IdCelular = @Id
+        `);
+    const fila = equipo.recordset[0];
+    if (!fila) return { ok: false, mensaje: 'El teléfono ya no existe.' };
+
+    const nombreUsuario = await nombreUsuarioSistema(pool, idUsuario);
+    const fecha = diaDeBitacora(datos.fecha);
+    const notas = texto(datos.notas);
+    const idBitacora = Number(datos.idBitacora) || null;
+
+    const request = pool.request()
+        .input('IdCelular',       sql.Int,          idCelular)
+        .input('NombreTelefono',  sql.NVarChar(150), fila.NombreTelefono)
+        .input('NoTelefono',      sql.NVarChar(30),  fila.NoTelefono)
+        .input('UsuarioAsignado', sql.NVarChar(200), fila.UsuarioAsignado)
+        .input('Estado',          sql.NVarChar(20),  estado)
+        .input('Notas',           sql.NVarChar(400), notas)
+        .input('IdUsuario',       sql.Int,          idUsuario ?? null)
+        .input('Usuario',         sql.NVarChar(150), nombreUsuario);
+    if (fecha) request.input('Fecha', sql.Date, fecha);
+
+    /* El día se resuelve una sola vez (México) y se reutiliza en el
+       UPDATE y en el INSERT: si se calculara dos veces, un guardado a
+       medianoche podría escribir en días distintos. */
+    const r = await request.query(`
+        DECLARE @Dia date = @Fecha;
+        IF @Dia IS NULL SET @Dia = CAST(DATEADD(HOUR, -6, SYSUTCDATETIME()) AS DATE);
+
+        UPDATE dbo.${TABLA_BITACORA}
+        SET EstadoCarga  = @Estado,
+            Notas        = @Notas,
+            /* Sello de la ÚLTIMA captura: al corregir un renglón el
+               histórico conserva quién y cuándo lo tocó por última vez
+               (el alta ya lo deja en el INSERT con el DEFAULT). */
+            FechaRegistro = DATEADD(HOUR, -6, SYSUTCDATETIME()),
+            NombreTelefono = @NombreTelefono,
+            NoTelefono     = @NoTelefono,
+            UsuarioAsignado = @UsuarioAsignado,
+            IdUsuario    = @IdUsuario,
+            Usuario      = @Usuario
+        WHERE Fecha = @Dia AND IdCelular = @IdCelular;
+
+        IF @@ROWCOUNT = 0
+        BEGIN
+            INSERT INTO dbo.${TABLA_BITACORA}
+                (Fecha, IdCelular, NombreTelefono, NoTelefono, UsuarioAsignado,
+                 EstadoCarga, Notas, IdUsuario, Usuario)
+            VALUES
+                (@Dia, @IdCelular, @NombreTelefono, @NoTelefono, @UsuarioAsignado,
+                 @Estado, @Notas, @IdUsuario, @Usuario);
+        END
+
+        SELECT TOP (1) IdBitacora, EstadoCarga, Notas, Usuario,
+               CONVERT(varchar(19), FechaRegistro, 120) AS FechaRegistro
+        FROM dbo.${TABLA_BITACORA}
+        WHERE Fecha = @Dia AND IdCelular = @IdCelular;
+    `);
+
+    const guardado = r.recordset[0] || {};
+    return {
+        ok: true,
+        mensaje: `${fila.NombreTelefono}: ${estado}.`,
+        idBitacora: guardado.IdBitacora ?? idBitacora,
+        idCelular,
+        estado: guardado.EstadoCarga || estado,
+        notas: guardado.Notas ?? notas,
+        usuario: guardado.Usuario || nombreUsuario,
+        fechaRegistro: guardado.FechaRegistro || null
+    };
+}
+
+/* Quitar el renglón del día (deja el teléfono como "sin registrar"). */
+async function eliminarBitacora(idBitacora) {
+    await requerirEsquemaBitacora();
+    const id = Number(idBitacora) || 0;
+    if (!id) return { ok: false, mensaje: 'Falta el registro de la bitácora.' };
+    try {
+        const pool = await getPool();
+        const r = await pool.request()
+            .input('Id', sql.Int, id)
+            .query(`DELETE FROM dbo.${TABLA_BITACORA} WHERE IdBitacora = @Id`);
+        if (!r.rowsAffected[0]) {
+            return { ok: false, mensaje: 'El registro ya no existe.' };
+        }
+        return { ok: true, mensaje: 'Registro quitado de la bitácora.' };
+    } catch (err) {
+        return { ok: false, mensaje: 'No se pudo quitar el registro: ' + err.message };
+    }
+}
+
 module.exports = {
-    listar, obtener, crear, actualizar,
+    /* Bitácora de carga (control diario) */
+    listarBitacora, guardarBitacora, eliminarBitacora,
+    ESTADOS_BITACORA,
+    listar, obtener, obtenerDetalleTecnico, crear, actualizar,
     eliminar, restaurar, eliminarDefinitivo,
     historial, inventarioNumeros, obtenerParaPDF,
     listarResponsivas, obtenerResponsivaVersion, guardarResponsiva,
+    /* Generación interna del PDF de responsiva (sin subir archivo) */
+    generarVersionResponsiva, insertarVersionResponsiva,
     /* Stock de números (chips) y trazabilidad */
-    listarStock, altaNumeros, bajaNumero, cambiarNumero, movimientosNumero,
-    ESTADOS_STOCK,
+    listarStock, altaNumeros, bajaNumero, actualizarStockNumero, cambiarNumero,
+    movimientosNumero, ESTADOS_STOCK,
     listarCatalogo, crearCatalogo, actualizarCatalogo, eliminarCatalogo,
     listarCarteras, listarUsuariosAsignados, listarPuestos, listarUsuarios, catalogos,
+    /* Gerente y coordinador por cartera */
+    responsablesCarteras, guardarResponsablesCartera,
+    /* Líneas múltiples por teléfono (WhatsApp normal / Business) */
+    lineasDeCelular, TIPOS_WHATSAPP,
+    /* Firma digital de la responsiva */
+    solicitarFirma, listarFirmas, pendientesFirma, cancelarFirma,
+    /* Estampar la firma capturada en el PDF y leerla para "Ver PDF" */
+    sellarResponsivaFirmada, firmaVigente, responsivaFirmadaEnMemoria,
+    ligaFirma, alinearLigasFirma, ESTADOS_FIRMA,
+    /* Ruta de la página pública de firma (configurable sin reiniciar) */
+    configPaginaFirma, urlPaginaFirma, guardarPaginaFirma, probarPaginaFirma,
     CAMPOS_CONTROL
 };

@@ -1,0 +1,304 @@
+/* =========================================================
+   CELULARES — ALTA POR USB (ADB / FASTBOOT)
+   ---------------------------------------------------------
+   Sólo se define lo propio de esta pantalla:
+     · el panel de detección del dispositivo,
+     · la ficha con lo leído del teléfono,
+     · los avisos de mapeo contra los catálogos.
+
+   Todo lo demás (header, botones, formulario, alertas) se hereda de
+   responsivas.css, alertas.css y ui-foundation.css.
+   Se usa el prefijo .adb- para no chocar con las clases .cel-* del
+   módulo de Celulares.
+   ========================================================= */
+
+/* El formulario no vive dentro de un modal en esta página: se le da
+   un ancho cómodo y un fondo blanco para que se lea como tarjeta. */
+.adb-formulario {
+    max-width: 1200px;
+    margin: 0 auto 40px;
+    padding: 24px 28px 28px;
+    background: #ffffff;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+/* ---------- Panel de detección ---------- */
+.adb-panel {
+    max-width: 1200px;
+    margin: 0 auto 20px;
+    padding: 22px 28px 24px;
+    background: #ffffff;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+.adb-panel-cabecera h2 {
+    margin: 0 0 4px;
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: var(--gray-800);
+}
+
+.adb-panel-descripcion {
+    margin: 0;
+    max-width: 860px;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--gray-500);
+}
+
+/* ---------- Controles (modo, buscar, dispositivo, leer) ---------- */
+.adb-controles {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) auto minmax(240px, 1.2fr) auto;
+    gap: 14px;
+    align-items: end;
+    margin-top: 18px;
+}
+
+.adb-control {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.adb-control label {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--gray-600);
+}
+
+.adb-control select {
+    height: 42px;
+    width: 100%;
+    padding: 0 12px;
+    font-family: inherit;
+    font-size: 0.85rem;
+    color: var(--gray-800);
+    background: #ffffff;
+    border: 1px solid var(--gray-300);
+    border-radius: var(--radius-sm);
+    outline: none;
+}
+
+.adb-control select:focus {
+    border-color: var(--tierra-oro);
+    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.16);
+}
+
+.adb-control select:disabled {
+    background: var(--gray-100);
+    color: var(--gray-500);
+    cursor: not-allowed;
+}
+
+.adb-control-boton button {
+    height: 42px;
+    white-space: nowrap;
+}
+
+.adb-control-boton button[disabled] {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+/* ---------- Estado del proceso ---------- */
+.adb-estado {
+    margin-top: 16px;
+    padding: 12px 14px;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--gray-600);
+    background: var(--gray-50);
+    border: 1px dashed var(--gray-300);
+    border-radius: var(--radius-sm);
+}
+
+.adb-estado:empty {
+    display: none;
+}
+
+.adb-estado strong {
+    color: var(--gray-800);
+}
+
+/* Mientras se consulta el teléfono o la base. */
+.adb-estado.cargando {
+    color: var(--gray-700);
+    border-style: solid;
+    border-color: var(--tierra-oro);
+    background: rgba(20, 184, 166, 0.07);
+}
+
+.adb-estado.ok {
+    color: #14532d;
+    border-style: solid;
+    border-color: #86efac;
+    background: #f0fdf4;
+}
+
+.adb-estado.aviso {
+    color: #78350f;
+    border-style: solid;
+    border-color: #fcd34d;
+    background: #fffbeb;
+}
+
+.adb-estado.error {
+    color: var(--rojo-text);
+    border-style: solid;
+    border-color: #fca5a5;
+    background: var(--rojo-soft);
+}
+
+.adb-estado-rutas {
+    display: block;
+    margin-top: 6px;
+    font-size: 0.72rem;
+    color: var(--gray-500);
+    word-break: break-all;
+}
+
+/* ---------- Ficha de lo detectado ---------- */
+.adb-ficha {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--gray-50);
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius-md);
+}
+
+.adb-ficha-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.adb-ficha-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--gray-400);
+}
+
+.adb-ficha-valor {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--gray-800);
+    overflow-wrap: anywhere;
+}
+
+/* Valor que el teléfono no reportó (típico en fastboot): se captura a mano. */
+.adb-ficha-valor.sin-dato {
+    font-weight: 500;
+    font-style: italic;
+    color: var(--warning);
+}
+
+/* Título que separa un bloque dentro de la ficha (p. ej. la SIM). */
+.adb-ficha-titulo {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+    padding-top: 10px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--gray-400);
+    border-top: 1px solid var(--gray-200);
+}
+
+/* Etiqueta del modo con el que se leyó el equipo. */
+.adb-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    border-radius: 999px;
+    border: 1px solid transparent;
+}
+
+.adb-chip.adb-chip-adb {
+    color: #1e40af;
+    background: #dbeafe;
+    border-color: #bfdbfe;
+}
+
+.adb-chip.adb-chip-fastboot {
+    color: #78350f;
+    background: #fef3c7;
+    border-color: #fde68a;
+}
+
+/* ---------- Avisos de mapeo contra catálogos ---------- */
+.adb-avisos {
+    margin: 14px 0 0;
+    padding: 12px 14px 12px 32px;
+    list-style: disc;
+    font-size: 0.8rem;
+    line-height: 1.55;
+    color: #78350f;
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
+    border-radius: var(--radius-sm);
+}
+
+.adb-avisos li + li {
+    margin-top: 6px;
+}
+
+/* ---------- Acciones del formulario ---------- */
+.adb-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    padding-top: 8px;
+    border-top: 1px solid var(--gray-200);
+}
+
+/* ---------- Responsivo ---------- */
+@media (max-width: 1024px) {
+    .adb-controles {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .adb-control-boton button {
+        width: 100%;
+    }
+}
+
+@media (max-width: 640px) {
+    .adb-panel,
+    .adb-formulario {
+        padding: 18px 16px;
+        border-radius: var(--radius-md);
+    }
+
+    .adb-controles {
+        grid-template-columns: 1fr;
+    }
+
+    .adb-acciones {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .adb-acciones button {
+        width: 100%;
+        justify-content: center;
+    }
+}

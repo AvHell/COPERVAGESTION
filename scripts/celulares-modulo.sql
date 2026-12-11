@@ -531,7 +531,11 @@ GO
 INSERT INTO dbo.CelularesCompanias (Nombre)
 SELECT v.Nombre
 FROM (VALUES (N'TELCEL'), (N'AT&T'), (N'MOVISTAR'), (N'VIRGIN MOBILE'),
-             (N'BAIT'), (N'UNEFON'), (N'PILLOFON'), (N'WE-EX') ) AS v (Nombre)
+             (N'BAIT'), (N'UNEFON'), (N'PILLOFON'), (N'WE-EX'),
+             /* NEXTOR (MCC/MNC 334-140): es el operador que reportan los
+                equipos con SIM NEXTOR; sin esta fila el combo Compañía
+                queda vacío al dar de alta por USB. */
+             (N'NEXTOR') ) AS v (Nombre)
 WHERE NOT EXISTS (SELECT 1 FROM dbo.CelularesCompanias c WHERE c.Nombre = v.Nombre);
 GO
 
@@ -561,6 +565,7 @@ BEGIN
         ('cel:inventario:exportar'),
         ('cel:stock:ver'),
         ('cel:stock:crear'),
+        ('cel:stock:editar'),
         ('cel:stock:cambiar'),
         ('cel:stock:baja'),
         ('cel:cat:ver'),

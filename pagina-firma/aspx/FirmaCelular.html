@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Firma de responsiva · Celulares</title>
+<!-- El ?v= cambia con cada paquete: obliga al teléfono a bajar la versión
+     nueva del CSS/JS en vez de seguir usando la que tenía en caché. -->
+<link rel="stylesheet" href="/css/firma-celular.css?v=2026-12-12e">
+</head>
+<body class="fc-body">
+
+<!-- =========================================================================
+     PÁGINA DE FIRMA · HTML Y JAVASCRIPT PUROS
+     -------------------------------------------------------------------------
+     Esta página NO tiene código de servidor: se sube tal cual.
+
+     RUTAS · TODO EN LA RAÍZ DEL SITIO
+     ---------------------------------
+     Las tres rutas de abajo son ABSOLUTAS desde la raíz del sitio (empiezan
+     con "/"), no relativas a esta página. El .zip se descomprime EN LA RAÍZ
+     del hosting y queda así:
+
+        /FirmaCelular.html         ← esta página
+        /css/firma-celular.css     ← hoja de estilos
+        /js/firma-celular.js       ← este JavaScript
+        /firma.aspx                ← la API (lo único que toca SQL Server)
+
+     Si algún día mueves un archivo de carpeta, cambia su ruta aquí y la
+     constante SERVICIO de js/firma-celular.js. No hay nada más.
+
+     Liga que se comparte:   https://TU-HOST/FirmaCelular.html?token=<Token>
+     ========================================================================= -->
+
+<main class="fc-card">
+
+    <header class="fc-head">
+        <h1 class="fc-title">Firma de responsiva</h1>
+        <p class="fc-sub">Inventario de celulares · Coperva Servicios</p>
+    </header>
+
+    <noscript>
+        <div class="fc-alert fc-alert-error" role="alert">
+            <strong>Necesitas activar JavaScript</strong>
+            <p>Esta página necesita JavaScript para poder firmar. Actívalo en tu
+               navegador y vuelve a abrir la liga.</p>
+        </div>
+    </noscript>
+
+    <!-- ---------- cargando ---------- -->
+    <section class="fc-cargando" id="fc-cargando" aria-live="polite">
+        <div class="fc-spinner" aria-hidden="true"></div>
+        <p>Cargando la solicitud…</p>
+    </section>
+
+    <!-- ---------- aviso de error ---------- -->
+    <div class="fc-alert fc-alert-error fc-oculto" id="fc-error" role="alert">
+        <strong id="fc-error-titulo"></strong>
+        <p id="fc-error-texto"></p>
+        <p class="fc-hint fc-oculto" id="fc-error-detalle"></p>
+    </div>
+
+    <!-- ---------- aviso de éxito ---------- -->
+    <div class="fc-alert fc-alert-ok fc-oculto" id="fc-exito" role="status">
+        <strong id="fc-exito-titulo"></strong>
+        <p id="fc-exito-texto"></p>
+    </div>
+
+    <!-- ---------- ficha + formulario ---------- -->
+    <section class="fc-firmable fc-oculto" id="fc-firmable" aria-label="Datos y firma">
+
+        <section class="fc-resumen" aria-labelledby="fc-resumen-titulo">
+            <h2 class="fc-h2" id="fc-resumen-titulo">Datos del equipo</h2>
+            <dl class="fc-datos">
+                <div class="fc-dato">
+                    <dt>Equipo</dt>
+                    <dd id="fc-equipo">—</dd>
+                </div>
+                <div class="fc-dato">
+                    <dt>Marca / Modelo</dt>
+                    <dd id="fc-marca-modelo">—</dd>
+                </div>
+                <div class="fc-dato">
+                    <dt>Línea</dt>
+                    <dd id="fc-linea">—</dd>
+                </div>
+                <div class="fc-dato">
+                    <dt>Compañía</dt>
+                    <dd id="fc-compania">—</dd>
+                </div>
+                <div class="fc-dato">
+                    <dt>Responsable</dt>
+                    <dd id="fc-responsable">—</dd>
+                </div>
+                <div class="fc-dato">
+                    <dt>Solicitud</dt>
+                    <dd id="fc-fecha">—</dd>
+                </div>
+            </dl>
+
+            <p class="fc-pdf fc-oculto" id="fc-pdf-caja">
+                <a class="fc-link" id="fc-pdf" href="#" target="_blank" rel="noopener">Ver la responsiva en PDF</a>
+                <span class="fc-hint">Ábrela antes de firmar: es el documento que estás aceptando.</span>
+            </p>
+
+            <p class="fc-hint fc-oculto" id="fc-pdf-sin">
+                Esta solicitud no tiene un PDF adjunto: la firma se registra sobre los datos del equipo.
+            </p>
+        </section>
+
+        <p class="fc-obs fc-oculto" id="fc-obs"><strong>Observaciones:</strong> <span id="fc-obs-texto"></span></p>
+
+        <form class="fc-form" id="fc-form" method="post" action="/firma.aspx" novalidate>
+
+            <!-- Nombre y correo llegan de la base y son de SÓLO LECTURA: quien
+                 firma no los puede cambiar (así el documento firmado no puede
+                 quedar a nombre de otra persona). El JavaScript los libera
+                 únicamente si la solicitud no trae el dato. -->
+            <div class="fc-campo">
+                <label for="fc-nombre">Nombre completo <span class="fc-req">*</span></label>
+                <input type="text" id="fc-nombre" name="nombre" maxlength="200"
+                       autocomplete="off" readonly aria-readonly="true" required>
+                <p class="fc-hint" id="fc-nombre-nota">Este dato lo pone el sistema: no se puede
+                   editar. Si está mal, avisa al área de sistemas antes de firmar.</p>
+            </div>
+
+            <div class="fc-campo">
+                <label for="fc-correo">Correo electrónico</label>
+                <input type="email" id="fc-correo" name="correo" maxlength="200"
+                       autocomplete="off" readonly aria-readonly="true">
+                <p class="fc-hint" id="fc-correo-nota">Este dato lo pone el sistema: no se puede
+                   editar. Ahí se envía la copia de la responsiva.</p>
+            </div>
+
+            <div class="fc-campo">
+                <div class="fc-campo-head">
+                    <label for="fc-canvas">Firma <span class="fc-req">*</span></label>
+                    <button type="button" class="fc-btn-limpiar" id="fc-limpiar">Limpiar</button>
+                </div>
+                <canvas class="fc-canvas" id="fc-canvas" width="900" height="300" tabindex="0"
+                        aria-label="Recuadro para firmar con el dedo o el ratón"></canvas>
+                <p class="fc-hint">Firma con el dedo (pantalla táctil) o con el ratón.</p>
+            </div>
+
+            <label class="fc-acepto" for="fc-acepto">
+                <input type="checkbox" id="fc-acepto" name="acepto" value="1" required>
+                <span>
+                    Acepto la responsiva y el resguardo del equipo descrito arriba, y
+                    respondo por su uso y conservación.
+                </span>
+            </label>
+
+            <p class="fc-msg" id="fc-msg" role="alert"></p>
+
+            <button type="submit" class="fc-btn" id="fc-firmar">Firmar responsiva</button>
+            <p class="fc-pie">
+                Tu firma se guarda junto con la fecha, la dirección IP y la huella del documento firmado.
+            </p>
+        </form>
+    </section>
+
+</main>
+
+<script src="/js/firma-celular.js?v=2026-12-12e" defer></script>
+</body>
+</html>

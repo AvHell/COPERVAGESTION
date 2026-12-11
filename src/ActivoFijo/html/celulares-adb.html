@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0f172a">
+    <title>Alta de celulares por USB</title>
+
+    <!-- Avisos y confirmaciones (éxito / advertencia / error). -->
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <!-- Tema, header y formulario se heredan de la hoja compartida. -->
+    <link rel="stylesheet" href="../css/responsivas.css">
+    <link rel="stylesheet" href="../css/alertas.css">
+    <link rel="stylesheet" href="../../css/ui-foundation.css">
+    <!-- Sólo lo propio del panel de detección y de la ficha del teléfono. -->
+    <link rel="stylesheet" href="../css/celulares-adb.css">
+    <!-- Estilos del módulo de Celulares: esta pantalla reutiliza la tabla de
+         líneas múltiples (.cel-linea-*), así que comparte su hoja para no
+         duplicar reglas. celulares.css sólo define clases .cel-*, ninguna de
+         ellas choca con este formulario. -->
+    <link rel="stylesheet" href="../css/celulares.css">
+</head>
+<body>
+
+    <!-- ================= HEADER GLOBAL ================= -->
+    <header class="header-global">
+        <div class="header-inner">
+            <button id="btn-volver" class="btn-back" aria-label="Volver al menú">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <path d="M19 12H5M12 19l-7-7 7-7"/>
+                </svg>
+                <span>Volver</span>
+            </button>
+
+            <div class="header-titles">
+                <h1>Alta de celulares por USB</h1>
+                <p>Detecta el teléfono con ADB o fastboot y completa los datos que la base necesita</p>
+            </div>
+        </div>
+    </header>
+
+    <main class="tabs-main">
+
+        <!-- =========================================================
+             1. DETECCIÓN DEL DISPOSITIVO
+             ========================================================= -->
+        <section class="adb-panel" aria-labelledby="adb-panel-titulo">
+            <div class="adb-panel-cabecera">
+                <div>
+                    <h2 id="adb-panel-titulo">1. Conectar el teléfono</h2>
+                    <p class="adb-panel-descripcion">
+                        Conecta el equipo por USB (con depuración USB activada) o déjalo en modo
+                        fastboot. Los campos que el teléfono no pueda reportar se capturan a mano más abajo.
+                    </p>
+                </div>
+            </div>
+
+            <div class="adb-controles">
+                <div class="adb-control">
+                    <label for="adb-modo">Modo de lectura</label>
+                    <select id="adb-modo">
+                        <option value="">Automático (ADB y fastboot)</option>
+                        <option value="adb">ADB — teléfono encendido</option>
+                        <option value="fastboot">Fastboot — bootloader / fastbootd</option>
+                    </select>
+                </div>
+
+                <div class="adb-control adb-control-boton">
+                    <button type="button" id="btn-detectar" class="btn-primary">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M5 12.55a11 11 0 0 1 14 0"/>
+                            <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+                            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+                            <line x1="12" y1="20" x2="12.01" y2="20"/>
+                        </svg>
+                        <span>Buscar dispositivos</span>
+                        <span class="btn-spinner oculto"></span>
+                    </button>
+                </div>
+
+                <div class="adb-control">
+                    <label for="adb-dispositivo">Dispositivo detectado</label>
+                    <select id="adb-dispositivo">
+                        <option value="">— Primero busca dispositivos —</option>
+                    </select>
+                </div>
+
+                <div class="adb-control adb-control-boton">
+                    <button type="button" id="btn-leer" class="btn-ghost" disabled>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="7" y="2" width="10" height="20" rx="2"/>
+                            <line x1="11" y1="18" x2="13" y2="18"/>
+                        </svg>
+                        <span>Leer datos del teléfono</span>
+                        <span class="btn-spinner oculto"></span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Estado del proceso (rutas de adb/fastboot, avisos, errores). -->
+            <div id="adb-estado" class="adb-estado" role="status" aria-live="polite"></div>
+
+            <!-- Ficha con lo que se leyó del teléfono. -->
+            <div id="adb-ficha" class="adb-ficha oculto" aria-live="polite"></div>
+
+            <!-- Advertencias de mapeo (modelo/SO inexistente, etc.). -->
+            <ul id="adb-avisos" class="adb-avisos oculto"></ul>
+        </section>
+
+        <!-- =========================================================
+             2. FORMULARIO
+             ========================================================= -->
+        <form id="formulario-adb" class="grid-form adb-formulario" novalidate>
+
+            <div class="seccion-titulo campo-full">2. Datos del teléfono</div>
+
+            <div class="campo-full">
+                <label for="adb-nombre">Nombre del teléfono <span class="req">*</span></label>
+                <input type="text" id="adb-nombre" maxlength="150" required
+                       placeholder="Se sugiere solo al leer el dispositivo">
+                <small class="campo-ayuda">
+                    Identifica el equipo dentro del inventario (sugerido: marca y modelo).
+                </small>
+            </div>
+
+            <div class="campo-item">
+                <div class="campo-etiqueta">
+                    <label for="adb-marca">Marca <span class="req">*</span></label>
+                    <button type="button" class="btn-cat-inline" data-cat="marcas"
+                            data-permiso="cel:cat:crear"
+                            title="Agregar una marca nueva sin salir de esta captura">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        <span>Nuevo</span>
+                    </button>
+                </div>
+                <select id="adb-marca" required>
+                    <option value="">— Seleccionar marca —</option>
+                </select>
+            </div>
+
+            <div class="campo-item">
+                <div class="campo-etiqueta">
+                    <label for="adb-modelo">Modelo</label>
+                    <button type="button" class="btn-cat-inline" data-cat="modelos"
+                            data-permiso="cel:cat:crear"
+                            title="Agregar un modelo nuevo sin salir de esta captura">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        <span>Nuevo</span>
+                    </button>
+                </div>
+                <select id="adb-modelo">
+                    <option value="">— Seleccionar modelo —</option>
+                </select>
+                <small class="campo-ayuda">Se filtra por la marca elegida.</small>
+            </div>
+
+            <div class="campo-item">
+                <div class="campo-etiqueta">
+                    <label for="adb-sistema-operativo">Sistema operativo</label>
+                    <button type="button" class="btn-cat-inline" data-cat="sistemasOperativos"
+                            data-permiso="cel:cat:crear"
+                            title="Agregar un sistema operativo sin salir de esta captura">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        <span>Nuevo</span>
+                    </button>
+                </div>
+                <select id="adb-sistema-operativo">
+                    <option value="">— Seleccionar sistema —</option>
+                </select>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-serie">Número de serie</label>
+                <input type="text" id="adb-serie" maxlength="120" readonly
+                       placeholder="— Se lee del teléfono —">
+                <small class="campo-ayuda">Se lee del dispositivo; no es editable ni es el IMEI.</small>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-imei1">IMEI 1</label>
+                <input type="text" id="adb-imei1" maxlength="17" inputmode="numeric"
+                       placeholder="15 dígitos (opcional)">
+                <small class="campo-ayuda">
+                    Se captura a mano: el sistema no lee el IMEI del teléfono.
+                </small>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-imei2">IMEI 2</label>
+                <input type="text" id="adb-imei2" maxlength="17" inputmode="numeric"
+                       placeholder="15 dígitos (opcional)">
+                <small class="campo-ayuda">Sólo para equipos de doble SIM.</small>
+            </div>
+
+            <!-- Accesorios que se entregan con el equipo. Se guardan en la
+                 tabla puente del módulo (misma lista que usa la captura
+                 manual), así que basta con elegir los del catálogo. -->
+            <div class="campo-full">
+                <div class="campo-etiqueta">
+                    <label for="adb-accesorios">Accesorios incluidos</label>
+                    <button type="button" class="btn-cat-inline" data-cat="accesorios"
+                            data-permiso="cel:cat:crear"
+                            title="Agregar un accesorio sin salir de esta captura">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        <span>Nuevo</span>
+                    </button>
+                </div>
+                <select id="adb-accesorios" class="cel-multiselect" multiple size="8"
+                        aria-describedby="ayuda-adb-accesorios"></select>
+                <small class="campo-ayuda" id="ayuda-adb-accesorios">
+                    Puedes elegir varios; usa Ctrl (Windows) o Cmd (Mac) para seleccionar más de uno.
+                </small>
+            </div>
+
+            <div class="seccion-titulo campo-full">3. Línea telefónica</div>
+
+            <div class="campo-item">
+                <label for="adb-telefono">No. Teléfono</label>
+                <input type="text" id="adb-telefono" maxlength="10" inputmode="numeric"
+                       placeholder="5564821227">
+                <small class="campo-ayuda">
+                    Opcional; 10 dígitos. Si se captura, el número queda en stock como «Asignado».
+                </small>
+            </div>
+
+            <div class="campo-item">
+                <div class="campo-etiqueta">
+                    <label for="adb-compania">Compañía</label>
+                    <button type="button" class="btn-cat-inline" data-cat="companias"
+                            data-permiso="cel:cat:crear"
+                            title="Agregar una compañía nueva sin salir de esta captura">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        <span>Nuevo</span>
+                    </button>
+                </div>
+                <select id="adb-compania">
+                    <option value="">— Seleccionar compañía —</option>
+                </select>
+                <small class="campo-ayuda">
+                    Se selecciona sola cuando el SIM reporta el operador.
+                </small>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-telefono-anterior">No. Teléfono anterior</label>
+                <input type="text" id="adb-telefono-anterior" maxlength="10" inputmode="numeric"
+                       placeholder="Línea previa del equipo">
+                <small class="campo-ayuda">Sólo números, 10 dígitos.</small>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-linea-nueva">¿La línea es nueva? <span class="req">*</span></label>
+                <select id="adb-linea-nueva" required>
+                    <option value="">— Selecciona una opción —</option>
+                    <option value="1">Sí, es una línea nueva</option>
+                    <option value="0">No, ya estaba asignada</option>
+                </select>
+            </div>
+
+            <!-- Varias líneas por teléfono (WhatsApp normal y Business). El
+                 número principal sigue siendo "No. Teléfono"; aquí se capturan
+                 las demás. La fila la dibuja el renderer con .cel-linea-fila. -->
+            <div class="campo-full" id="adb-lineas-wrap">
+                <div class="campo-etiqueta">
+                    <label>Líneas del teléfono</label>
+                    <!-- Es parte de la captura (no del catálogo): el mismo
+                         permiso que Guardar en esta pantalla. -->
+                    <button type="button" id="btn-adb-agregar-linea" class="btn-cat-inline"
+                            data-permiso="cel:crear"
+                            title="Agregar otra línea al mismo teléfono">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        <span>Agregar línea</span>
+                    </button>
+                </div>
+                <div class="cel-lineas-tabla">
+                    <div class="cel-lineas-cabecera" aria-hidden="true">
+                        <span>Número</span>
+                        <span>Compañía</span>
+                        <span>WhatsApp</span>
+                        <span>Principal</span>
+                        <span></span>
+                    </div>
+                    <div id="adb-lineas-lista" class="cel-lineas-cuerpo"></div>
+                </div>
+                <p id="adb-lineas-vacio" class="cel-lineas-vacio">
+                    Sin líneas capturadas. Usa <b>Agregar línea</b>; el número
+                    principal se marca solo con el <b>No. Teléfono</b> de arriba.
+                </p>
+                <small class="campo-ayuda">
+                    Cada línea indica si tiene <b>WhatsApp</b> normal, <b>WhatsApp Business</b>
+                    o ninguno. La marcada como principal es la que se usa en el listado,
+                    el stock y la responsiva.
+                </small>
+            </div>
+
+            <div class="seccion-titulo campo-full">4. Asignación</div>
+
+            <div class="campo-full">
+                <label for="adb-usuario">Usuario asignado</label>
+                <input type="search" id="adb-buscar-usuario" class="buscador-select"
+                       placeholder="Filtrar por nombre…" autocomplete="off">
+                <select id="adb-usuario">
+                    <option value="">— Seleccionar usuario —</option>
+                </select>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-puesto">Puesto <span class="req">*</span></label>
+                <select id="adb-puesto" required>
+                    <option value="">— Seleccionar puesto —</option>
+                </select>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-correo">Correo asignado</label>
+                <input type="text" id="adb-correo" maxlength="200" placeholder="usuario@coperva.com">
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-cartera">Cartera</label>
+                <select id="adb-cartera">
+                    <option value="">— Seleccionar cartera —</option>
+                </select>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-coordinador">Coordinador</label>
+                <select id="adb-coordinador">
+                    <option value="">— Seleccionar coordinador —</option>
+                </select>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-gerente">Gerente</label>
+                <select id="adb-gerente">
+                    <option value="">— Seleccionar gerente —</option>
+                </select>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-gestor">Gestor de la responsiva</label>
+                <select id="adb-gestor">
+                    <option value="">— Seleccionar gestor del sistema —</option>
+                </select>
+                <small class="campo-ayuda">Obligatorio cuando se asigna un usuario.</small>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-asigno">Quién asignó</label>
+                <input type="text" id="adb-asigno" readonly placeholder="—">
+                <small class="campo-ayuda">Usuario del sistema en sesión; se llena solo.</small>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-fecha-asignacion">Fecha de asignación</label>
+                <input type="date" id="adb-fecha-asignacion">
+            </div>
+
+            <div class="seccion-titulo campo-full">5. Respaldo y observaciones</div>
+
+            <div class="campo-item">
+                <label for="adb-respaldo-wa">¿Tiene respaldo de WhatsApp?</label>
+                <select id="adb-respaldo-wa">
+                    <option value="0">No</option>
+                    <option value="1">Sí</option>
+                </select>
+            </div>
+
+            <div class="campo-item">
+                <label for="adb-revision">Revisión de la responsiva</label>
+                <input type="text" id="adb-revision" inputmode="numeric" maxlength="3" value="1"
+                       placeholder="1">
+                <small class="campo-ayuda">Número de versión con el que inicia la responsiva.</small>
+            </div>
+
+            <div class="campo-full">
+                <label for="adb-observaciones">Observaciones</label>
+                <textarea id="adb-observaciones" maxlength="1000" rows="3"
+                          placeholder="Notas sobre el equipo, la línea o el resguardo (opcional)"></textarea>
+            </div>
+
+            <div class="campo-full adb-acciones">
+                <button type="submit" id="btn-guardar" class="btn-primary">
+                    <span class="btn-text">Guardar celular</span>
+                    <span class="btn-spinner oculto"></span>
+                </button>
+                <button type="button" id="btn-limpiar" class="btn-ghost">
+                    <span>Limpiar formulario</span>
+                </button>
+            </div>
+
+            <div id="mensaje" class="alert oculto campo-full" role="alert"></div>
+        </form>
+    </main>
+
+    <!-- Orden obligatorio: primero los permisos de la UI, luego el renderer. -->
+    <script src="../../js/vivo.js"></script>
+    <script src="../../js/permisos-ui.js"></script>
+    <script src="../js/celulares-adb-renderer.js"></script>
+</body>
+</html>

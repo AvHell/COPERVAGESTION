@@ -1,0 +1,628 @@
+=======================================================================
+ FIRMA DIGITAL DE LA RESPONSIVA · PUBLICACIÓN EN LA RAÍZ DEL SITIO
+=======================================================================
+
+TODO se publica en la RAÍZ del hosting. El archivo sitio-firma.zip que
+acompaña a este LEEME ya viene armado para eso: se sube y se descomprime
+EN LA RAÍZ del sitio (no dentro de una carpeta), y queda exactamente esto:
+
+    /FirmaCelular.html          la página (HTML puro, sin código de servidor)
+    /firma.aspx                 la API: el único archivo que toca SQL Server
+    /css/firma-celular.css      los estilos de la página
+    /js/firma-celular.js        el recuadro de firma y las llamadas a la API
+    /prueba.aspx                diagnóstico temporal (se borra al terminar)
+
+No hay nada que compilar a mano: ni .cs, ni carpeta bin/, ni proyecto, y
+NO hace falta ningún Web.config. El hosting compila firma.aspx solo, la
+primera vez que alguien abre la liga.
+
+Fuera del .zip, para ti y NO para el hosting:
+
+    LEEME.txt                  este archivo
+    permisos-sql-web.sql       permisos del login web (PASO 1)
+
+Las dos sondas viejas en .ashx (firma.ashx y prueba.ashx) YA NO EXISTEN en
+el paquete: se borraron a propósito. Este hosting devuelve HTTP 500 en
+cualquier .ashx (medido en /prueba.ashx y en /firma.ashx), así que tenerlos
+en la carpeta sólo servía para confundir. La única API es firma.aspx.
+
+SI TIENES PRISA · los 3 pasos, nada más
+---------------------------------------
+1. Sube sitio-firma.zip A LA RAÍZ del sitio y descomprímelo AHÍ,
+   sobrescribiendo lo que haya. (Si el panel deja los archivos viejos,
+   borra primero /firma.aspx y /prueba.aspx del servidor.)
+2. Abre  https://TU-HOST/prueba.aspx   -> "Cadena en firma ... PUESTA"
+3. Abre  https://TU-HOST/firma.aspx?a=sql  -> "ok":true,"clase":"OK"
+
+Si el paso 2 dice "VACIA" o el paso 3 falla, el detalle está en el PASO 2.
+Nada de lo que sigue es indispensable para que la firma funcione: es el
+porqué de cada cosa, para cuando algo salga mal.
+
+NUNCA SUBAS UN Web.config A LA RAÍZ  (esto ya se probó y rompió el sitio)
+-----------------------------------------------------------------------
+Se subió un Web.config de diagnóstico y el sitio pasó de responder la
+página de error de ASP.NET a un "500 - Internal server error." PLANO de
+IIS, el mismo en todas las rutas, incluso en la sonda más simple. Es
+decir: la petición dejó de llegar siquiera a ASP.NET.
+
+Un Web.config en la raíz cambia la configuración de TODA la aplicación y,
+si el proveedor bloquea alguna sección, IIS rechaza cada petición antes de
+ejecutar una sola línea de código. Estos archivos NO lo necesitan: la
+cadena de conexión va dentro de firma.aspx (CADENA_DIRECTA).
+
+    · Si en la raíz hay un Web.config que NO pusiste tú, es del proveedor:
+      no lo toques.
+    · Si pusiste uno (aunque fuera el de diagnóstico de este paquete),
+      BÓRRALO antes de seguir. Ese es el primer paso del CASO 3.
+
+LAS RUTAS
+---------
+Las tres rutas del CSS, el JavaScript y la API son ABSOLUTAS desde la
+raíz del sitio (empiezan con "/"). No son relativas a la página, así que
+no dependen de la carpeta donde esté FirmaCelular.html y no hay que
+duplicar nada en cada carpeta:
+
+    /css/firma-celular.css    los estilos
+    /js/firma-celular.js      el recuadro de firma y las llamadas a la API
+    /firma.aspx               la API: el único que toca SQL Server
+
+La ruta de la API está en DOS archivos y tienen que coincidir. Si algún día
+mueves firma.aspx de carpeta, cambia las dos:
+
+    pagina-firma/aspx/js/firma-celular.js
+        var SERVICIO = '/firma.aspx';
+
+    src/ActivoFijo/consultas/celulares-firma-pagina.js
+        const RUTA_HANDLER = 'firma.aspx';
+
+DÓNDE ESTÁ LA PÁGINA
+--------------------
+Lo único que se indica desde la aplicación (sin recompilar nada y sin
+reiniciarla) es dónde quedó publicada LA PÁGINA:
+
+    Celulares -> barra de acciones -> "Página de firma"
+
+    Sitio (dominio)                 https://copervaservicios.bsite.net/
+    Carpeta y archivo de la página  FirmaCelular.html
+
+Con todo en la raíz, así quedan las tres direcciones:
+
+    ficha + firma   https://TU-HOST/FirmaCelular.html?token=<Token>
+    el JSON         https://TU-HOST/firma.aspx?token=<Token>
+    el PDF          https://TU-HOST/firma.aspx?a=pdf&token=<Token>
+
+El botón "Probar ruta" del mismo formulario comprueba la ruta DE VERDAD
+antes de guardarla: pide la página y pide firma.aspx con un token que no
+existe, así que no firma nada y dice exactamente qué falta (ver el apartado
+"SI SALE HTTP 404 O 500").
+
+Si en alguna máquina se configuró por variables de entorno, siguen valiendo
+y mandan sobre lo guardado desde la aplicación:
+
+    setx CELULARES_FIRMA_BASE   "https://copervaservicios.bsite.net/"
+    setx CELULARES_FIRMA_PAGINA "FirmaCelular.html"
+
+Las ligas ya repartidas se corrigen solas: la campanita de pendientes, el
+listado del teléfono y EL ENVÍO DEL CORREO recalculan la URL con el token y
+la ruta vigente (y corrigen la columna UrlFirma) antes de mostrarla o de
+mandarla. Así una liga vieja que apuntaba a /aspx/ deja de dar 404 sin
+tocar la base.
+
+-----------------------------------------------------------------------
+ POR QUÉ .aspx Y NO .ashx
+-----------------------------------------------------------------------
+Esto ya no es una teoría: se midió en este hosting.
+
+    /prueba.aspx   -> "OK-ASPX"  (imprime el informe completo)
+    /prueba.ashx   -> HTTP 500, cuerpo vacío
+    /firma.ashx    -> HTTP 500, cuerpo vacío
+
+Las páginas .aspx SÍ se compilan y ejecutan; los handlers .ashx NO. La
+sonda .aspx devolvió, entre otros datos:
+
+    Framework 4.0.30319.42000
+    Raíz física d:\www2\copervaservicios\
+    Web.config  NO (correcto)
+    Archivos en /  firma.ashx, FirmaCelular.html, prueba.ashx, prueba.aspx
+    System.Data    NO ENCONTRADO  <-- por reflexión, no significa que falte
+
+Por eso la API es firma.aspx: recorre el mismo compilador pero por la vía
+que el proveedor tiene habilitada, así que no depende del mapeo de handlers.
+
+Dos detalles deliberados de firma.aspx:
+
+    <%@ Assembly Name="System.Data" %>   declarado a mano, porque la sonda
+    no pudo resolver System.Data por reflexión y sin esa referencia el
+    compilador no compila el archivo (eso da justo un 500 sin cuerpo).
+
+    ?a=ping                              prueba de vida SIN tocar SQL.
+
+La página sigue siendo .html de verdad: quien la firma sólo recibe marcado
+y JavaScript. Los datos se los pide a firma.aspx por fetch.
+
+-----------------------------------------------------------------------
+ QUÉ SE HACE EN EL SERVIDOR  (y nada más)
+-----------------------------------------------------------------------
+    GET  ?token=...           SELECT de esa fila por Token
+    GET  ?token=...&a=pdf     lee el PDF de la responsiva y lo sirve
+    GET  ?a=ping              prueba de vida, no toca la base
+    GET  ?a=sql               abre y cierra una conexión: dice si la
+                              cadena ya sirve, o cuál dato falla
+    POST (formulario)         UPDATE de esa fila
+
+    NUNCA un INSERT. El token lo creó la aplicación; la web sólo lo usa.
+    El UPDATE siempre lleva "AND Estado = N'Pendiente'", así que dos
+    envíos a la vez no se pisan ni se firma dos veces.
+    El nombre y el correo del firmante se toman de la BASE, no del
+    formulario: si la base ya los tiene, lo que mande el navegador se
+    ignora (ver "NOMBRE Y CORREO · BLOQUEADOS").
+    La IP la toma el servidor (X-Forwarded-For o la de la conexión);
+    jamás se le cree al navegador.
+
+Estados: Pendiente (se puede firmar) -> Firmada.
+         Si pasan más de 30 días: Expirada.
+         Cancelada y Expirada nunca permiten firmar.
+
+-----------------------------------------------------------------------
+ PASO 1 · LA CUENTA DE SQL QUE USA LA PÁGINA
+-----------------------------------------------------------------------
+En este proveedor (bsite.net) la base trae UN SOLO login:
+"copervaservicios_", dueño de la base. Ese login NO puede crear otros:
+CREATE LOGIN exige sysadmin, y esta cuenta no lo es (comprobado:
+db_owner = 1, CREATE LOGIN = 0). Por eso la página usa la MISMA cuenta
+que la aplicación de escritorio.
+
+Consecuencia práctica: no hay que correr ningún script. La página queda
+funcionando sólo con pegar la cadena del PASO 2.
+
+permisos-sql-web.sql se queda en el paquete como referencia (sirve el día
+que se migre a un servidor propio donde sí se puedan crear logins). NO lo
+corras en bsite.net: va a fallar en CREATE LOGIN.
+
+RIESGO ASUMIDO, Y CÓMO SE LIMITA
+Esa cuenta es db_owner, así que técnicamente la página podría tocar
+cualquier tabla. Se limita con el código y con el despliegue: un SELECT
+por token, un solo UPDATE con "AND Estado = N'Pendiente'", la cadena vive
+sólo en el servidor (el navegador nunca la recibe, ni siquiera cuando
+falla) y firmarlo como .aspx impide que alguien lo descargue como texto.
+
+-----------------------------------------------------------------------
+ PASO 2 · LA CADENA DE CONEXIÓN   (ya viene puesta en el .zip)
+-----------------------------------------------------------------------
+Si la página dice:
+
+    Falta configurar la página
+    Esta página todavía no está configurada. Avisa al área de sistemas.
+
+NO es un error del hosting, ni de la base, ni de las rutas. Significa
+exactamente esto: firma.aspx compila y corre (por eso pudo contestar), pero
+su constante CADENA_DIRECTA quedó vacía. Se arregla escribiendo UNA línea.
+
+YA VIENE PUESTA EN EL .ZIP
+  El firma.aspx de sitio-firma.zip sale con la cadena escrita y PROBADA el
+  12-dic-2026 contra la base real: se abrió la conexión desde fuera y
+  contestó base "copervaservicios_", usuario "copervaservicios_",
+  SQL Server 2022. Es decir: si subes el .zip completo y lo descomprimes en
+  la raíz, este paso YA ESTÁ HECHO y no hay nada que pegar.
+
+  Después de subir, abre EN ESTE ORDEN:
+
+      https://TU-HOST/prueba.aspx          -> "Cadena en firma ... PUESTA"
+      https://TU-HOST/firma.aspx?a=ping    -> "configurada":true
+      https://TU-HOST/firma.aspx?a=sql     -> "ok":true,"clase":"OK"
+
+  El ping trae además la línea "version". En este paquete dice
+
+      "version":"2026-12-12e (trazo recortado sin fondo)"
+
+  Si el ping contesta pero NO trae "version" (o trae otra), el hosting
+  sigue sirviendo un firma.aspx viejo: bórralo del panel y sube el del
+  .zip otra vez.
+
+  prueba.aspx lee el firma.aspx PUBLICADO y dice si su CADENA_DIRECTA
+  tiene texto o está vacía. Ésa es la prueba definitiva de que el archivo
+  que corre el hosting es éste y no el viejo. Nunca muestra la cadena ni
+  la contraseña.
+
+SI PREFIERES PEGARLA A MANO  (editor del panel, sin subir el .zip)
+  1. Administrador de archivos del hosting, EN LA RAÍZ.
+  2. Abre firma.aspx con el editor del panel.
+  3. Busca, casi al principio, esta línea:
+
+         const string CADENA_DIRECTA = "Server=sql.bsite.net,49758;...";
+
+     y déjala en UNA sola línea, entre las comillas:
+
+         Server=sql.bsite.net,49758;Database=copervaservicios_;User Id=copervaservicios_;Password=LA_CLAVE;Encrypt=False;TrustServerCertificate=True;Connect Timeout=15;
+
+  4. Guarda y comprueba con /prueba.aspx y /firma.aspx?a=ping.
+
+POR QUÉ ESOS VALORES  (medidos, no adivinados)
+    Server      sql.bsite.net,49758  El puerto va con COMA y sin espacios.
+                                     El nombre de instancia que usa SSMS
+                                     (sql.bsite.net\MSSQL2016) TAMBIÉN
+                                     llega al servidor, pero desde la web
+                                     daba error de certificado: se usa el
+                                     puerto directo. El 1433 no escucha.
+    Database    copervaservicios_    con el guion bajo del final
+    User Id     copervaservicios_    la misma cuenta de la aplicación
+    Password    la clave de la base  la misma que se captura en la app en
+                                     "Configurar conexión"
+    Encrypt=False;TrustServerCertificate=True
+                                     el servidor usa certificado propio
+                                     (autofirmado): con Encrypt=True la
+                                     .NET 4 rechazaría la conexión.
+
+  Si el ping dice "configurada":true pero ?a=sql falla, el campo "clase"
+  dice CUÁL de los cuatro datos está mal, sin mostrar la cadena:
+
+         USUARIO_O_CLAVE        User Id o Password
+         SIN_ACCESO_A_LA_BASE   Database (debe ser copervaservicios_)
+         SERVIDOR_NO_ENCONTRADO Server o puerto (van con coma, sin espacios)
+         CIFRADO_O_TLS          agrega Encrypt=True;TrustServerCertificate=True;
+         CONEXION_CORTADA       firewall del proveedor o timeout
+         SIN_PERMISO            la cuenta no puede leer la base
+
+Si la clave trae punto y coma, comillas o llaves, ponla entre comillas
+simples dentro de la cadena:  Password='abc;def';
+
+La cadena vive SÓLO en el servidor: el navegador nunca la recibe, y la
+página no la muestra ni cuando algo falla. ?a=ping publica servidor, base
+y usuario (para poder comparar con lo que crees que subiste) pero NUNCA
+la contraseña: sólo dice si hay o no.
+
+CÓMO SABER SI QUEDÓ MAL
+    /prueba.aspx dice "Cadena en firma ... VACIA"
+        -> el firma.aspx que corre el hosting es el viejo, o el archivo no
+           se guardó. Vuelve a subir el del .zip y recarga /prueba.aspx.
+    /prueba.aspx dice "NO ENCONTRADA"
+        -> el firma.aspx publicado no es el de este paquete.
+    "configurada":true pero al abrir un token sale ERROR_INTERNO
+        -> la cadena llegó, pero el servidor rechaza algo: usuario, clave,
+           base o firewall. El detalle del JSON dice qué.
+    "configurada":false
+        -> la constante está vacía EN EL ARCHIVO QUE CORRE EL HOSTING. O
+           no se guardó, o se guardó dentro de OTRO firma.aspx que no es el
+           que se está abriendo (revisa que exista un solo firma.aspx, en
+           la raíz).
+    La página vuelve a decir "no está configurada" después de editarla
+        -> el panel del hosting guardó una copia nueva pero dejó la vieja,
+           o se editó /aspx/firma.aspx estando la API en /firma.aspx. La
+           carpeta /aspx/ NO se usa: todo va plano en la raíz.
+
+-----------------------------------------------------------------------
+ ACENTOS · POR QUÉ SALÍA "pÃ¡gina"
+-----------------------------------------------------------------------
+El hosting compila los .aspx con una codificación distinta de UTF-8 (hay
+un web.config heredado arriba de la raíz, del proveedor), así que un
+literal como "página" quedaba dentro del ensamblado como "pÃ¡gina" y el
+teléfono lo mostraba tal cual. Dos arreglos, ya aplicados:
+
+    · Todo el JSON de la API se manda en ASCII puro (los acentos viajan
+      como \u00e1 y los vuelve a componer el navegador). Así ni la
+      codificación del hosting ni la del archivo importan, y de paso
+      protege los nombres con acento que vienen de la base.
+    · firma.aspx y prueba.aspx se guardan en UTF-8 CON BOM.
+      El BOM es lo que le dice al compilador "este archivo es UTF-8",
+      por encima de la configuración del sitio.
+
+prueba.aspx lo comprueba en vivo: imprime una línea "Acentos" con la
+palabra "correcto" o "MAL (...)" según cómo compiló el hosting. Si dice
+"correcto", los acentos del sitio salen bien.
+
+OJO al editar firma.aspx desde el editor del panel: algunos editores
+guardan el archivo SIN BOM, y entonces los acentos vuelven a salir raros
+(es cosmético: la firma, el PDF y los datos siguen bien). Si eso pasa,
+vuelve a subir firma.aspx tal como viene en el .zip de este paquete.
+
+-----------------------------------------------------------------------
+ PASO 3 · SUBIR  (un solo .zip, en la raíz)
+-----------------------------------------------------------------------
+1. Entra al administrador de archivos del hosting y ponte EN LA RAÍZ del
+   sitio: la ruta debe verse como "/" o "wwwroot", NO como "/aspx/".
+
+2. Sube sitio-firma.zip ahí y usa "Descomprimir" / "Extract" del propio
+   panel. NO subas ningún Web.config: ver el aviso del principio.
+
+3. Comprueba que los archivos quedaron en la raíz y no dentro de una
+   carpeta aspx/ o aspx/aspx/ (eso fue lo que produjo los 404: la liga
+   apuntaba a "/" y los archivos estaban un nivel más abajo):
+
+       /FirmaCelular.html        /firma.aspx
+       /css/firma-celular.css    /js/firma-celular.js
+
+   Si aparecieron dentro de una carpeta extra, mueve el contenido a la
+   raíz con el mismo panel (cortar y pegar).
+
+4. Tamaño de control (esta versión del paquete):
+
+       firma.aspx            41.490 bytes  <- la API, ya con la cadena puesta
+       prueba.aspx            8.188 bytes
+       FirmaCelular.html      7.420 bytes
+       js/firma-celular.js   34.043 bytes
+       css/firma-celular.css  9.458 bytes
+
+   Si firma.aspx pesa distinto, la subida se truncó o es otra versión:
+   vuelve a subir el del .zip. /prueba.aspx imprime el tamaño real del
+   archivo publicado ("/firma.aspx bytes"), así no hay que adivinar.
+
+5. Abre en el navegador:
+
+       https://TU-HOST/FirmaCelular.html?token=00000000-0000-0000-0000-000000000000
+
+   Debe verse la tarjeta con el recuadro de firma y un aviso en rojo
+   ("Solicitud no encontrada" o "token inválido"). Ese aviso es la señal
+   BUENA: quiere decir que el CSS, el JavaScript y la API cargaron.
+
+   Si en cambio se queda en "Cargando la solicitud…" y se ve el formulario
+   con guiones "—", es que el JavaScript no cargó: revisa que exista
+   /js/firma-celular.js (y /css/firma-celular.css).
+
+Si falta la API, quien abre la liga ve "Falta subir un archivo" con el
+dato HTTP 404 y la ruta exacta que se intentó.
+
+prueba.aspx es temporal: sirve para el CASO 3 y se borra después.
+permisos-sql-web.sql y este LEEME.txt no se suben, y no se sube NINGÚN
+Web.config.
+
+-----------------------------------------------------------------------
+ PASO 4 · PROBAR EN 5 MINUTOS
+-----------------------------------------------------------------------
+0. Antes que nada, dos comprobaciones de 5 segundos en el navegador:
+
+       https://TU-HOST/prueba.aspx         debe decir OK-ASPX
+       https://TU-HOST/firma.aspx?a=ping   debe contestar un JSON {"ok":true,...}
+
+   Si las dos responden, la API corre. El ping debe decir además
+   "configurada":true (la cadena ya viene puesta; si dijera false, ver
+   PASO 2).
+
+1. En la aplicación: Celulares -> abre un teléfono -> Firma -> "Solicitar
+   firma". Copia la liga.
+
+2. Pégala en el navegador del teléfono. Debe verse la ficha del equipo,
+   el recuadro para firmar y, si hay PDF, el enlace "Ver la responsiva".
+
+3. Firma, marca la casilla y pulsa "Firmar responsiva". Debe salir el
+   aviso verde "Firma registrada".
+
+4. Abre la MISMA liga otra vez. Debe decir "Esta responsiva ya fue
+   firmada…". Esa es la prueba de que el UPDATE está protegido.
+
+5. En la aplicación, la campanita de pendientes debe bajar en uno.
+
+Si algo falla, prueba primero la API a pelo, en el navegador:
+
+    https://TU-HOST/firma.aspx?token=PEGA-AQUI-UN-TOKEN-DE-VERDAD
+
+Contesta JSON. Ahí se ve el motivo exacto:
+
+    SIN_CONFIGURAR   falta la cadena de conexión en firma.aspx
+    TOKEN_INVALIDO   la liga no trae un GUID válido
+    NO_EXISTE        ese token no está en dbo.CelularesFirmas
+    YA_FIRMADA       ya se firmó (con la fecha)
+    CANCELADA        se canceló desde la aplicación
+    EXPIRADA         pasaron más de 30 días
+    ERROR_INTERNO    revisa el campo "detalle": suele ser la cadena de
+                     conexión o un permiso de SQL Server
+
+-----------------------------------------------------------------------
+ SI AL FIRMAR DICE "LA LIGA NO ES VÁLIDA O ESTÁ INCOMPLETA"
+-----------------------------------------------------------------------
+SÍNTOMA (el que se corrigió en esta versión)
+    La ficha se ve COMPLETA —equipo, marca, responsable, PDF— y la liga
+    es buena, pero al pulsar "Firmar responsiva" sale el aviso rojo:
+
+        La liga no es válida o está incompleta. Pide a la persona que te
+        la compartió que la genere de nuevo desde el sistema…
+
+CAUSA
+    El token viajaba en DOS lugares y el servidor sólo miraba uno:
+      · al LEER la ficha, el token venía en la liga  (?token=…)  -> OK;
+      · al GUARDAR la firma, el envío (POST) lo mandaba en el cuerpo del
+        formulario, sin ?token= en la URL.
+    firma.aspx revisaba la liga y rechazaba el envío ANTES de mirar el
+    cuerpo: por eso leía la ficha bien y fallaba justo al firmar.
+
+ARREGLO (ya aplicado)
+    · firma.aspx: en un POST acepta el token del cuerpo del formulario o
+      de la liga (si vienen los dos y no coinciden, rechaza el envío).
+      El GET de la ficha y el PDF siguen usando el de la liga.
+    · js/firma-celular.js: además de mandarlo en el cuerpo, ahora también
+      lo pone en la URL del POST. Así el envío funciona con esta versión
+      y con la anterior de firma.aspx, sin depender del orden en que se
+      actualicen los archivos.
+
+CÓMO SABER QUE YA ESTÁ CORREGIDO
+    https://TU-HOST/firma.aspx?a=ping  debe decir
+    "version":"2026-12-12e (trazo recortado sin fondo)".
+    Si dice 2026-12-12d o menos, el hosting sigue sirviendo el firma.aspx
+    anterior: bórralo del panel y vuelve a subir el del .zip.
+
+    La página y el JavaScript también se cachean en el teléfono. Por eso
+    FirmaCelular.html pide "/js/firma-celular.js?v=2026-12-12e" y
+    "/css/firma-celular.css?v=2026-12-12e": al cambiar ese número, el
+    teléfono baja la versión nueva en lugar de usar la guardada. Si
+    editas el JS o el CSS y quieres que todos lo vean, cambia el ?v=.
+
+    Un token que YA se firmó (o que se canceló o expiró) sigue dando
+    aviso, pero el correcto: "Esta responsiva ya fue firmada el …".
+
+-----------------------------------------------------------------------
+ CELULAR Y ESCRITORIO · EL RECUADRO DE FIRMA Y LOS DATOS FIJOS
+-----------------------------------------------------------------------
+EL RECUADRO DE FIRMA
+  El mismo recuadro sirve con el dedo, con el lápiz y con el ratón, y se
+  ve igual en un teléfono y en un monitor. El dibujo se hace en píxeles
+  CSS (los del CSS, no los del hardware), así que el trazo cae exactamente
+  donde está el puntero sin importar el zoom del teléfono ni la densidad
+  de pantalla (antes, en un teléfono con pantalla "2x" o "3x", el trazo
+  salía al doble o triple de distancia del dedo; en escritorio, que es
+  1x, se veía bien: por eso "en escritorio funcionaba perfecto").
+
+  Detalles que ya están puestos y no hay que configurar:
+    · El alto del recuadro se calcula entre 140 y 260 px con la misma
+      proporción en celular y en monitor; se recalcula si se gira el
+      teléfono o se cambia el zoom.
+    · Se puede arrastrar fuera del recuadro sin que el trazo se corte
+      (el puntero se captura hasta que sueltas).
+    · En escritorio se ignora el botón derecho; en celular se ignora un
+      segundo dedo, para que no salten rayas.
+    · Con el ratón rápido no se pierden puntos: se usa el trazo completo
+      del navegador, no sólo el último punto.
+    · Los botones "Borrar" y "Firmar" siguen siendo los mismos para todos.
+
+NOMBRE Y CORREO · BLOQUEADOS
+  En la página, el nombre y el correo del responsable salen en gris y NO
+  se pueden editar: el campo es "readonly" (sólo lectura) y además lleva
+  aria-readonly para lectores de pantalla. El aviso bajo el campo dice
+  "Este dato lo pone el sistema".
+
+  Eso es sólo la mitad: el servidor tampoco se cree lo que mande el
+  navegador. Al guardar, firma.aspx toma el nombre y el correo DE LA BASE
+  (de la ficha que ya había leído con el token) y sólo usa los del
+  formulario si la base los trae vacíos. Así, aunque alguien abra las
+  herramientas del navegador y reescriba el campo, la responsiva se
+  guarda con el nombre y el correo del registro.
+
+  Si la base no trae alguno de los dos, ese campo se libera para que la
+  persona lo escriba; es el único caso en que se puede editar.
+
+EL TRAZO VIAJA RECORTADO Y SIN FONDO
+  El recuadro se pinta con fondo blanco (para que se vea como una hoja),
+  pero lo que se guarda NO es esa hoja: antes de enviar, la página busca
+  el rectángulo donde está la tinta, copia sólo esa parte y convierte el
+  blanco en TRANSPARENTE.
+
+  ¿Por qué? Porque esa imagen se estampa en la responsiva en PDF, encima
+  de la línea de firma. Si viajara completa, al escalarla al marco del
+  documento taparía la línea con un rectángulo blanco y el trazo saldría
+  diminuto. Recortada y transparente, se apoya sobre la línea sin taparla
+  y ocupa el marco completo.
+
+  Por eso el mínimo de la firma en firma.aspx es 1200 y no 2000: el PNG
+  ya no lleva el aire del recuadro. Si dibujas algo, siempre pasa; si no
+  dibujas nada, la página no manda la firma y avisa "Falta firmar".
+
+LA RESPONSIVA EN PDF · DÓNDE VA LA FIRMA
+  (esto lo hace la aplicación de escritorio, no este .zip)
+    · RECIBE   -> la firma estampada sobre la línea, con su fecha (la del
+                  día en que se firmó).
+    · ENTREGA  -> NO lleva firma. Ahí sólo sale el nombre del usuario del
+                  sistema que asignó el equipo y la fecha de asignación.
+                  Es un registro, no una firma.
+
+  Las dos fechas se llenan solas: antes el documento salía con la línea
+  "____ / ____ / ______" en blanco aunque ya estuviera firmado. Ahora la
+  fecha de RECIBE es la de la firma y la de ENTREGA la de la asignación.
+  Mientras nadie firma, RECIBE dice "Pendiente de firma".
+
+  El PDF se vuelve a armar con la firma ya estampada la primera vez que
+  la aplicación abre la responsiva después de firmada, y queda guardada
+  como versión nueva. No hay que hacer nada a mano.
+
+-----------------------------------------------------------------------
+ SI SALE HTTP 404 O 500
+-----------------------------------------------------------------------
+CASO 1 · 404 al abrir la LIGA (la página no aparece)
+    No hay ninguna página en la ruta de la liga. Un 404 de IIS con el texto
+    "File or directory not found" es justo eso. Pasó por subir el contenido
+    a /aspx/ mientras la liga apuntaba a la raíz: ahora todo va en la raíz,
+    así que la liga correcta es
+
+        https://TU-HOST/FirmaCelular.html?token=<Token>
+
+    La aplicación corrige sola las ligas guardadas al mostrarlas y al
+    mandarlas por correo, así que basta con reabrir la solicitud. Ojo: un
+    404 en la LIGA es de la página; un 404 al firmar es de la API (CASO 2).
+
+CASO 2 · 404 al abrir firma.aspx (la página sí cargó)
+    No hay ningún archivo en la ruta que intentó la página. El aviso de la
+    propia página dice la URL exacta y el código HTTP 404. Esa ruta sale de
+    la constante SERVICIO de js/firma-celular.js (hoy "/firma.aspx"): o
+    subes firma.aspx a la raíz, o cambias la constante para que apunte
+    donde está.
+
+CASO 3 · 500 al abrir firma.aspx
+    Antes de tocar nada: abre las dos sondas y la prueba de vida.
+
+        https://TU-HOST/prueba.aspx
+        https://TU-HOST/firma.aspx?a=ping
+
+    ── PASO A · borrar el Web.config (esto va primero) ──────────────
+    Si en la raíz del hosting hay un Web.config, bórralo y recarga. En
+    este hosting un Web.config en la raíz hace que IIS conteste
+
+        500 - Internal server error.
+         There is a problem with the resource you are looking for...
+
+    en TODAS las rutas, sin llegar a ejecutar una sola línea. Esa página
+    plana de IIS (distinta de la de ASP.NET) es la firma de un Web.config
+    mal puesto.
+
+    ── PASO B · leer la respuesta de las sondas ─────────────────────
+    "OK-ASPX" y el ping contesta JSON
+        -> La API corre. Sólo falta la cadena (PASO 2) o hay un error
+           dentro del SQL: el campo "detalle" del JSON dice cuál.
+
+    "OK-ASPX" pero el ping da 500
+        -> El archivo no compila o le falta la referencia a System.Data.
+           Vuelve a subir firma.aspx y comprueba que no se truncó: el
+           tamaño bueno es el que imprime /prueba.aspx en la línea
+           "/firma.aspx bytes" (y el del archivo dentro del .zip). El
+           código ya se compiló con csc de .NET 4.0.30319 sin un solo
+           error, así que un 500 aquí es de subida o del panel.
+
+    404 en prueba.aspx
+        -> Los archivos no llegaron a la raíz: revisa que el zip se
+           descomprimió en "/" y no dentro de /aspx/.
+
+    500 en las dos
+        -> La petición muere antes de llegar a ASP.NET: queda un
+           Web.config en la raíz (PASO A), o el proveedor tiene detenida
+           la aplicación del sitio. Eso se pide al hosting con este dato:
+           "mis .aspx devuelven un 500 plano de IIS".
+
+    Borra prueba.aspx en cuanto tengas la respuesta.
+
+    ── LO QUE YA ESTÁ DESCARTADO, CON PRUEBAS ───────────────────────
+    · NO es la ruta. La página carga desde el mismo sitio y responde 200.
+    · NO es un Web.config que falte. Al contrario: el Web.config de
+      diagnóstico TUMBÓ el sitio completo. Ninguno de estos archivos lo
+      necesita. Si hay uno en la raíz, se borra.
+    · NO es el código C#. firma.aspx se compiló con el
+      MISMO compilador que reporta el hosting — csc de .NET Framework
+      4.0.30319, "for C# 5" —: 0 errores. No se usa nada de C# 6 ó 7 (ni
+      interpolación $"", ni nameof, ni ?., ni async).
+    · NO es la versión de .NET. El hosting reporta Framework
+      4.0.30319.42000: ASP.NET 4 está activo.
+    · NO es la codificación del archivo. Sus únicos caracteres no-ASCII
+      están en comentarios y literales de texto; aunque el hosting los
+      leyera con otra tabla sólo se verían letras raras.
+    · NO es un archivo truncado: los tamaños de control están en el PASO 3.
+    · SÍ era que este hosting no ejecuta handlers .ashx: se resolvió
+      publicando la API como página .aspx.
+
+Aclaración para el área de sistemas: este hosting (freeasphosting /
+bsite.net) es Windows y NO admite PHP, Python ni CGI en sus planes
+compartidos (su propia FAQ lo dice). Por eso no existe una versión "sin
+aspx" del servicio: un .aspx lo compila el mismo motor que el .ashx, y es
+la vía que este proveedor sí tiene habilitada.
+
+-----------------------------------------------------------------------
+ SEGURIDAD
+-----------------------------------------------------------------------
+· El token es un GUID: sin él no se ve ni se firma nada. No se puede
+  adivinar ni recorrer la tabla.
+· La firma no se puede cambiar de dueño: el UPDATE va por Token.
+· No se guarda el IMEI en ninguna parte (regla del proyecto).
+· La página no se indexa (noindex, nofollow) y no manda referrer.
+· Ninguna respuesta se queda en la caché del teléfono.
+· El PDF se sirve con nosniff y el nombre de archivo saneado.
+· Nunca se sube un Web.config: no hace falta (la cadena va dentro de
+  firma.aspx) y en este hosting tumba el sitio completo.
+· Si el hosting de plano no permitiera ejecutar código de servidor, la
+  salida sin cambiar de proveedor es firmar en una página 100% estática
+  que descargue el acuse y subirlo a mano a la app: la app ya cierra la
+  solicitud como Firmada al subir la responsiva firmada.
+=======================================================================

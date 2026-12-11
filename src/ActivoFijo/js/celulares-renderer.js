@@ -31,6 +31,21 @@
     let guardando        = false;
     let usuarioSesion    = null;
     let catalogoActivo   = 'marcas';
+    /* Carteras con su gerente y coordinador (tabla puente
+       CelularesCarteraResponsables). Se carga al abrir la pestaña. */
+    let responsablesCarteras = [];
+    let cargandoResponsables = false;
+
+    /* Líneas capturadas en el modal (varias por teléfono, cada una con su
+       WhatsApp). Se pintan a mano porque se agregan y quitan sin salir de la
+       captura; al guardar viajan como `Lineas` dentro del mismo formulario. */
+    let lineasFormulario  = [];
+    /* Solicitudes de firma del teléfono abierto y las pendientes de todo el
+       módulo (las de la campanita). */
+    let firmasEquipo      = [];
+    let pendientesFirma   = [];
+    let cargandoPendientes = false;
+
 
     /* Stock de números (chips / SIM) que todavía no viven en un teléfono.
        Se filtra en el servidor por estado y compañía (más la búsqueda). */
@@ -40,6 +55,24 @@
     /* Renglón del inventario abierto en el modal de detalle: lo usan los
        botones "Cambiar número" y "Ver movimientos". */
     let detalleInvActual = null;
+
+    /* Bitácora de carga (pestaña de control diario). Se guarda la lista
+       COMPLETA del día —todos los teléfonos activos, con o sin renglón— y
+       el filtro de estado se aplica aquí en memoria: así las métricas
+       siempre cuentan el día entero y no sólo lo filtrado. */
+    let bitacora          = [];
+    let bitacoraEstado    = '';
+    let bitacoraCargando  = false;
+    /* Turno de la última lectura: al escribir en el buscador se disparan
+       varias y sólo la respuesta más reciente puede pintar la tabla. */
+    let bitacoraTurno     = 0;
+    /* La vista trabaja sobre el día en curso: mientras nadie elija una
+       fecha a mano, al pasar la medianoche salta sola al día nuevo (la
+       lista "se limpia" porque cada día es su propio conjunto de
+       renglones; lo anterior queda intacto como histórico). */
+    let bitacoraDiaAuto   = true;
+    let bitacoraTimer     = null;
+
 
     /* =========================================================
        REFERENCIAS DOM
@@ -64,6 +97,28 @@
     const vistaInventario   = $('vista-inventario');
     const vistaEliminados   = $('vista-eliminados');
     const vistaCatalogos    = $('vista-catalogos');
+    const vistaBitacora     = $('vista-bitacora');
+
+    /* Bitácora de carga: selector de día, métricas y tabla. */
+    const bitacoraBody      = $('bitacora-body');
+    const bitacoraVacio     = $('bitacora-vacio');
+    const bitacoraVacioTxt  = $('bitacora-vacio-texto');
+    const bitacoraFecha     = $('bitacora-fecha');
+    const btnBitacoraHoy    = $('bitacora-hoy');
+    const btnBitacoraExp    = $('btn-bitacora-exportar');
+    const bitacoraFiltroSel = $('bitacora-filtro-estado');
+    const cardBitacora      = $('card-bitacora');
+    const bitacoraDiaActivo = $('bitacora-dia-activo');
+    const bitacoraDiaChip   = $('bitacora-dia-chip');
+    const bitacoraDiaAviso  = $('bitacora-dia-aviso');
+    const bitacoraDiaRefresco = $('bitacora-dia-refresco');
+    const bitacoraCuentas   = {
+        'Con carga':    $('bitacora-con-carga'),
+        'En carga':     $('bitacora-en-carga'),
+        'Sin carga':    $('bitacora-sin-carga'),
+        'Sin registrar': $('bitacora-sin-registro')
+    };
+
 
     const tablaBody         = $('tabla-body');
     const inventarioCarteras= $('inventario-carteras');
@@ -97,6 +152,15 @@
     const detalleInvCerrar  = $('detalle-inv-cerrar');
     const btnCambiarNumero  = $('btn-cambiar-numero');
     const btnVerMovimientos = $('btn-ver-movimientos');
+
+    /* Modal de ficha técnica: lo que el teléfono reportó por USB/ADB.
+       Es sólo lectura y vive aparte del detalle del inventario porque son
+       dos cosas distintas: uno describe la línea, el otro el hardware. */
+    const modalDetalleTec  = $('modal-detalle-tecnico');
+    const detalleTecTitulo = $('detalle-tec-titulo');
+    const detalleTecCuerpo = $('detalle-tec-cuerpo');
+    const detalleTecAviso  = $('detalle-tec-aviso');
+    const detalleTecCerrar = $('detalle-tec-cerrar');
 
     /* Stock de números dentro de la vista Inventario. */
     const stockLista        = $('stock-lista');
@@ -133,6 +197,32 @@
     const inpLineaNueva     = $('cel-linea-nueva');
     const inpObservaciones  = $('cel-observaciones');
 
+    /* Líneas del teléfono (varias por equipo). */
+    const lineasLista       = $('cel-lineas-lista');
+    const lineasVacio       = $('cel-lineas-vacio');
+    const btnAgregarLinea   = $('btn-agregar-linea');
+
+    /* Firma digital: sólo se muestra al editar un teléfono ya guardado. */
+    const firmaWrap         = $('cel-firma-wrap');
+    const firmaLista        = $('cel-firma-lista');
+    const firmaVacio        = $('cel-firma-vacio');
+    const btnSolicitarFirma = $('btn-solicitar-firma');
+    /* Correo saliente: la cuenta desde la que se manda la liga (Gmail de
+       soporte). La contraseña se captura una vez y queda cifrada. */
+    const btnConfigCorreo   = $('btn-config-correo');
+    /* Ruta de la página pública de firma: en qué carpeta del hosting están
+       FirmaCelular.html y firma.aspx. También es un ajuste general. */
+    const btnConfigFirmaPagina = $('btn-config-firma-pagina');
+
+    /* Campanita de pendientes de firma (sólo este módulo). */
+    const bellWrap          = $('cel-bell-wrap');
+    const btnFirmasPend     = $('btn-firmas-pendientes');
+    const bellBadge         = $('cel-bell-badge');
+    const bellPanel         = $('cel-bell-panel');
+    const bellLista         = $('cel-bell-lista');
+    const bellCerrar        = $('cel-bell-cerrar');
+
+
     /* Paginación de la tabla principal. Si el módulo Paginador no se
        cargó, el respaldo devuelve la lista completa y nada se rompe. */
     const paginador = window.Paginador && $('paginacion-celulares')
@@ -152,6 +242,10 @@
         inventario: {
             titulo: 'Inventario de números',
             descripcion: 'Líneas activas con su IMEI, asesor y datos de la asignación'
+        },
+        bitacora: {
+            titulo: 'Bitácora de carga',
+            descripcion: 'Control diario: qué teléfono se quedó cargando, cuál ya tiene batería y cuál no'
         },
         eliminados: {
             titulo: 'Eliminados',
@@ -369,6 +463,12 @@
         return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M14.5 9.5l-5 5M9.5 9.5l5 5"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>`;
     }
 
+    /* Pluma: "solicitar firma". La responsiva ya no se sube a mano, se genera
+       aquí mismo, por eso la acción vive en el listado y no en un modal. */
+    function iconoFirma() {
+        return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path></svg>`;
+    }
+
     function crearBotonAccion(icono, tooltip, clase, accion, permiso) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -431,27 +531,29 @@
        ========================================================= */
     const OPCIONES_CATALOGO = [
         { clave: 'marcas',        titulo: 'Marcas',        etiqueta: 'Marca',        articulo: 'una', tabla: 'CelularesMarcas',        pk: 'IdMarcaCelular' },
-        { clave: 'modelos',       titulo: 'Modelos',       etiqueta: 'Modelo',       articulo: 'un',  tabla: 'CelularesModelos',       pk: 'IdModeloCelular' },
+        /* conMarca: el modelo puede llevar marca (columna opcional que agrega
+           scripts/celulares-catalogos.sql). Si la columna no existe, la
+           pantalla simplemente no pide la marca y todo sigue funcionando. */
+        { clave: 'modelos',       titulo: 'Modelos',       etiqueta: 'Modelo',       articulo: 'un',  tabla: 'CelularesModelos',       pk: 'IdModeloCelular', conMarca: true },
         { clave: 'sistemasOperativos', titulo: 'Sistemas operativos', etiqueta: 'Sistema operativo', articulo: 'un', tabla: 'CelularesSistemasOperativos', pk: 'IdSistemaOperativoCelular' },
         { clave: 'accesorios',    titulo: 'Accesorios',    etiqueta: 'Accesorio',    articulo: 'un',  tabla: 'CelularesAccesorios',    pk: 'IdAccesorioCelular' },
         { clave: 'companias',     titulo: 'Compañías',     etiqueta: 'Compañía',     articulo: 'una', tabla: 'CelularesCompanias',     pk: 'IdCompaniaCelular' },
         { clave: 'coordinadores', titulo: 'Coordinadores', etiqueta: 'Coordinador',  articulo: 'un',  tabla: 'CelularesCoordinadores', pk: 'IdCoordinadorCelular' },
-        { clave: 'gerentes',      titulo: 'Gerentes',      etiqueta: 'Gerente',      articulo: 'un',  tabla: 'CelularesGerentes',      pk: 'IdGerenteCelular' }
+        { clave: 'gerentes',      titulo: 'Gerentes',      etiqueta: 'Gerente',      articulo: 'un',  tabla: 'CelularesGerentes',      pk: 'IdGerenteCelular' },
+        /* Catálogos compartidos con Activo Fijo: se administran aquí igual
+           que los propios (alta, edición y baja lógica), pero la tabla es la
+           de Activo Fijo y el cambio se refleja también en ese módulo. La
+           bandera `externo` sólo cambia el texto de ayuda del panel. */
+        { clave: 'usuariosAsignados', titulo: 'Usuarios asignados', etiqueta: 'Usuario asignado', articulo: 'un', externo: true },
+        { clave: 'puestos',           titulo: 'Puestos',            etiqueta: 'Puesto',           articulo: 'un', externo: true },
+        /* No es un catálogo: es la asignación de gerente y coordinador a cada
+           cartera (una cartera = un renglón). Se pinta en su propio panel. */
+        { clave: 'responsablesCarteras', titulo: 'Gerente y coordinador por cartera',
+          etiqueta: 'Cartera', articulo: 'una', responsables: true }
     ];
 
-    /* Catálogos que NO son del módulo: se administran en Activo Fijo y aquí
-       sólo se leen (y se dan de alta al vuelo desde el formulario). Se
-       mantienen fuera de OPCIONES_CATALOGO para que la pestaña Catálogos
-       siga mostrando únicamente los catálogos propios de celulares. */
-    const CATALOGOS_EXTERNOS_FRONT = {
-        usuariosAsignados: { clave: 'usuariosAsignados', etiqueta: 'Usuario asignado', articulo: 'un' },
-        puestos:           { clave: 'puestos',           etiqueta: 'Puesto',           articulo: 'un' }
-    };
-
     function configCatalogo(clave) {
-        return OPCIONES_CATALOGO.find(c => c.clave === clave) ||
-               CATALOGOS_EXTERNOS_FRONT[clave] ||
-               null;
+        return OPCIONES_CATALOGO.find(c => c.clave === clave) || null;
     }
 
     function opcionesDeCatalogo(clave) {
@@ -495,6 +597,9 @@
         pintarAsigno(seleccion.asigno);
         filtrarOpciones(selUsuario, inpBuscarUsuario?.value);
         actualizarRequerimientoGestor();
+        /* La cartera manda sobre gerente y coordinador: al repintar los
+           selects se vuelve a recortar la lista a sus responsables. */
+        aplicarResponsablesCartera(false);
     }
 
     function actualizarRequerimientoGestor() {
@@ -629,6 +734,7 @@
 
     function cargarVistaActual() {
         if (vistaActual === 'inventario') return cargarInventario();
+        if (vistaActual === 'bitacora') return cargarBitacora();
         if (vistaActual === 'eliminados') return cargarEliminados();
         if (vistaActual === 'catalogos') return pintarCatalogos();
         return cargarListado();
@@ -728,6 +834,9 @@
             `;
 
             const celda = tr.querySelector('.acciones-tabla');
+            /* Ficha técnica: lo que el teléfono reportó por USB. Esa lectura
+               es la fuente de la marca, modelo, SO y capacidad guardados. */
+            celda.appendChild(crearBotonAccion(iconoOjo(), 'Ver detalle (ficha técnica USB)', 'ver', () => abrirDetalleTecnico(r), 'cel:listado:ver'));
             celda.appendChild(crearBotonAccion(iconoEditar(), 'Editar', 'editar', () => abrirEdicion(r.IdCelular), 'cel:editar'));
             celda.appendChild(crearBotonAccion(iconoHistorial(), 'Historial de cambios', 'historial', () => verHistorial(r), 'cel:historial'));
             if (r.IdUsuarioAsignado) {
@@ -739,6 +848,9 @@
             }
             if (r.IdUsuarioAsignado && r.IdGestorCelular) {
                 celda.appendChild(crearBotonAccion(iconoGuardar(), 'Subir o actualizar responsiva firmada', 'subir-responsiva', () => subirResponsiva(r), 'cel:responsiva:gestionar'));
+                /* Pedir firma sin abrir el teléfono: la responsiva se genera
+                   en el momento, no hay que subir ningún PDF primero. */
+                celda.appendChild(crearBotonAccion(iconoFirma(), 'Solicitar firma de la responsiva', 'exito', () => solicitarFirmaEquipo(r.IdCelular), 'cel:firma:gestionar'));
             }
             celda.appendChild(crearBotonAccion(iconoPapelera(), 'Eliminar', 'eliminar', () => eliminarCelular(r), 'cel:eliminar'));
 
@@ -897,6 +1009,261 @@
     }
 
     /* =========================================================
+       FICHA TÉCNICA (USB / ADB)
+       ---------------------------------------------------------
+       Todo lo que el teléfono reportó al darlo de alta por USB quedó
+       guardado en CelularesEquiposAdb; la vista vw_CelularesEquiposAdbFicha
+       devuelve la última lectura de cada teléfono. Aquí sólo se muestra:
+       sirve para comprobar que lo capturado coincide con el equipo físico
+       antes de entregarlo. El IMEI nunca se lee del teléfono.
+       ========================================================= */
+    function mbAFicha(mb) {
+        const numero = Number(mb);
+        if (!Number.isFinite(numero) || numero <= 0) return null;
+        const gb = numero / 1024;
+        if (gb < 1) return `${numero} MB`;
+        return `${(Math.round(gb * 10) / 10)} GB (${numero.toLocaleString('es-MX')} MB)`;
+    }
+
+    /* RAM total y Almacenamiento total llegan ya estandarizados a la
+       capacidad comercial (12 GB, 512 GB): se muestran limpios para que dos
+       equipos iguales se lean igual y no aparezcan "10.9 GB"/"464.4 GB". */
+    function capacidadFicha(mb) {
+        const numero = Number(mb);
+        if (!Number.isFinite(numero) || numero <= 0) return null;
+        const gb = numero / 1024;
+        return gb >= 1 ? `${Math.round(gb)} GB` : `${numero} MB`;
+    }
+
+    function modoLecturaTexto(modo) {
+        if (!modo) return null;
+        return String(modo).toLowerCase() === 'fastboot' ? 'Fastboot' : 'ADB';
+    }
+
+    /* Secciones declaradas como datos: agregar un campo es una línea aquí.
+       Los nombres son los de la vista (PascalCase) para que el detalle y la
+       base usen exactamente la misma clave y no haya cruces equivocados. */
+    const SECCIONES_DETALLE_TEC = [
+        {
+            titulo: 'Identificación del equipo',
+            campos: [
+                ['Serie reportada', 'NumeroSerie'],
+                ['Marca detectada', 'MarcaDetectada'],
+                ['Modelo detectado', 'ModeloDetectado'],
+                ['Nombre del dispositivo', 'NombreDispositivo'],
+                ['Android', 'VersionAndroid'],
+                ['Nivel de API (SDK)', 'VersionSdk'],
+                ['Modo de lectura', 'ModoLectura', modoLecturaTexto],
+                ['Última lectura', 'FechaLectura', formatearFechaHora]
+            ]
+        },
+        {
+            titulo: 'Capacidad y rendimiento',
+            campos: [
+                ['RAM total', 'RamTotalMb', capacidadFicha],
+                ['RAM disponible', 'RamDisponibleMb', mbAFicha],
+                ['Almacenamiento total', 'AlmacenamientoTotalMb', capacidadFicha],
+                ['Almacenamiento libre', 'AlmacenamientoLibreMb', mbAFicha],
+                ['Procesador', 'CpuModelo'],
+                ['Núcleos', 'CpuNucleos', valor => `${valor} núcleos`],
+                ['Pantalla', 'PantallaResolucion'],
+                ['Densidad de pantalla', 'PantallaDensidad', valor => `${valor} dpi`]
+            ]
+        },
+        {
+            titulo: 'Batería',
+            campos: [
+                ['Nivel', 'BateriaNivel', valor => `${valor}%`],
+                ['Estado', 'BateriaEstado'],
+                ['Salud', 'BateriaSalud'],
+                ['Temperatura', 'BateriaTemperatura', valor => `${valor} °C`]
+            ]
+        },
+        {
+            titulo: 'Tarjeta SIM',
+            campos: [
+                ['Estado', 'EstadoSim'],
+                ['Operador', 'OperadorSim'],
+                ['Código de operador', 'OperadorCodigoSim'],
+                ['País', 'PaisSim'],
+                ['ICCID', 'IccidSim'],
+                ['Compañía registrada', 'CompaniaSim']
+            ]
+        },
+        {
+            titulo: 'Cuentas y aplicaciones',
+            campos: [
+                ['Cuentas ligadas', 'CuentasTotal', valor => `${valor} en total`],
+                ['Cuentas de Google', 'CuentasGoogle', valor => (valor ? `${valor} ligada(s)` : 'Ninguna')],
+                ['Correo ligado (Google)', 'CuentaGoogle'],
+                ['Tipos de cuenta', 'CuentasTipos'],
+                ['Aplicaciones instaladas', 'AppsTotales'],
+                ['Aplicaciones de usuario', 'AppsUsuario'],
+                ['Android ID', 'AndroidId']
+            ]
+        },
+        {
+            titulo: 'Sistema y compilación',
+            campos: [
+                ['ID de compilación', 'BuildId'],
+                ['Compilación mostrada', 'BuildDisplay'],
+                ['Fecha de compilación', 'BuildFecha'],
+                ['Tipo de compilación', 'BuildTipo'],
+                ['Etiquetas', 'BuildTags'],
+                ['Parche de seguridad', 'ParcheSeguridad'],
+                ['Arquitectura', 'Arquitectura'],
+                ['Plataforma', 'Plataforma'],
+                ['Hardware', 'Hardware'],
+                ['Producto', 'Producto'],
+                ['Cifrado', 'Cifrado'],
+                ['Root', 'Root', valor => (valor ? 'Sí' : 'No')]
+            ]
+        }
+    ];
+
+    function mostrarAvisoTec(texto) {
+        if (!detalleTecAviso) return;
+        if (!texto) {
+            detalleTecAviso.textContent = '';
+            detalleTecAviso.classList.add('oculto');
+            return;
+        }
+        detalleTecAviso.textContent = texto;
+        detalleTecAviso.classList.remove('oculto');
+    }
+
+    function seccionTec(titulo, filas) {
+        if (!filas.length) return '';
+        return `<section class="cel-tec-seccion">
+            <h4 class="cel-tec-titulo">${escaparHTML(titulo)}</h4>
+            <div class="cel-ficha">${filas.map(([etiqueta, valor]) => datoFicha(etiqueta, escaparHTML(valor))).join('')}</div>
+        </section>`;
+    }
+
+    /* La ficha viene de la base: se recorren las secciones declaradas y se
+       omite lo que el equipo no reportó, para no llenar el modal de "—". */
+    function piezasFichaTecnica(ficha) {
+        const piezas = [];
+        for (const seccion of SECCIONES_DETALLE_TEC) {
+            const filas = [];
+            for (const [etiqueta, llave, formato] of seccion.campos) {
+                const crudo = ficha[llave];
+                if (crudo === undefined || crudo === null || crudo === '') continue;
+                if (typeof crudo === 'object') continue;
+                const valor = formato ? formato(crudo) : String(crudo);
+                if (valor === undefined || valor === null || valor === '') continue;
+                filas.push([etiqueta, valor]);
+            }
+            const html = seccionTec(seccion.titulo, filas);
+            if (html) piezas.push(html);
+        }
+        return piezas;
+    }
+
+    /* Datos del registro (los que se capturaron a mano) para contrastarlos
+       con lo que reportó el teléfono: así se detecta un cruce de equipos. */
+    function piezasEquipoRegistrado(equipo) {
+        const filas = [
+            ['Nombre', equipo.NombreTelefono],
+            ['Marca', equipo.Marca],
+            ['Modelo', equipo.Modelo],
+            ['Sistema operativo', equipo.SistemaOperativo],
+            ['IMEI 1', equipo.IMEI1],
+            ['IMEI 2', equipo.IMEI2],
+            ['Línea', equipo.NoTelefono],
+            ['Compañía', equipo.Compania],
+            ['Usuario asignado', equipo.UsuarioAsignado],
+            ['Cartera', equipo.Cartera]
+        ].filter(([, valor]) => valor !== undefined && valor !== null && valor !== '')
+            .map(([etiqueta, valor]) => [etiqueta, String(valor)]);
+        return seccionTec('Equipo registrado', filas);
+    }
+
+    function tablaLecturasTec(lecturas) {
+        if (!Array.isArray(lecturas) || lecturas.length === 0) return '';
+        const filas = lecturas.map(l => `
+            <tr>
+                <td data-label="Fecha">${escaparHTML(formatearFechaHora(l.FechaLectura))}</td>
+                <td data-label="Modo">${escaparHTML(modoLecturaTexto(l.ModoLectura) || '—')}</td>
+                <td data-label="Serie">${escaparHTML(l.NumeroSerie || '—')}</td>
+                <td data-label="Modelo">${escaparHTML(l.ModeloDetectado || '—')}</td>
+                <td data-label="Android">${escaparHTML(l.VersionAndroid || '—')}</td>
+                <td data-label="RAM">${escaparHTML(capacidadFicha(l.RamTotalMb) || '—')}</td>
+                <td data-label="Almacenamiento">${escaparHTML(capacidadFicha(l.AlmacenamientoTotalMb) || '—')}</td>
+                <td data-label="Operador SIM">${escaparHTML(l.OperadorSim || '—')}</td>
+            </tr>`).join('');
+
+        return `<section class="cel-tec-seccion">
+            <h4 class="cel-tec-titulo">Lecturas guardadas (últimas ${lecturas.length})</h4>
+            <p class="cel-tec-nota">Si el teléfono cambió de SIM, de versión o de capacidad, aquí se ve la diferencia entre lecturas.</p>
+            <div class="cel-tabla-scroll">
+                <table class="data-table cel-tabla-historial">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Modo</th>
+                            <th>Serie</th>
+                            <th>Modelo</th>
+                            <th>Android</th>
+                            <th>RAM</th>
+                            <th>Almacenamiento</th>
+                            <th>Operador SIM</th>
+                        </tr>
+                    </thead>
+                    <tbody>${filas}</tbody>
+                </table>
+            </div>
+        </section>`;
+    }
+
+    async function abrirDetalleTecnico(fila) {
+        if (!modalDetalleTec || !detalleTecCuerpo) return;
+
+        if (detalleTecTitulo) {
+            detalleTecTitulo.textContent = `Ficha técnica · ${fila.NombreTelefono || fila.IMEI1 || 'teléfono'}`;
+        }
+        mostrarAvisoTec('');
+        detalleTecCuerpo.innerHTML = '<p class="cel-tec-nota">Consultando la ficha guardada…</p>';
+        modalDetalleTec.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+
+        let res;
+        try {
+            res = await window.api.celulares.verDetalleTecnico(fila.IdCelular);
+        } catch (err) {
+            res = { ok: false, mensaje: err.message };
+        }
+
+        if (!res || res.ok !== true) {
+            detalleTecCuerpo.innerHTML = '';
+            mostrarAvisoTec(mensajeDeError(res, 'No se pudo consultar la ficha técnica.'));
+            return;
+        }
+
+        const piezas = [piezasEquipoRegistrado(res.equipo || fila)];
+
+        if (res.ficha) {
+            piezas.push(...piezasFichaTecnica(res.ficha));
+            piezas.push(tablaLecturasTec(res.lecturas));
+        } else {
+            mostrarAvisoTec(res.disponible
+                ? 'Este teléfono no tiene lecturas por USB guardadas: se capturó a mano o el alta no se hizo con el teléfono conectado.'
+                : (res.mensaje || 'La ficha técnica todavía no está disponible.'));
+        }
+
+        if (res.disponible === false && res.ficha && res.mensaje) mostrarAvisoTec(res.mensaje);
+
+        detalleTecCuerpo.innerHTML = piezas.filter(Boolean).join('');
+    }
+
+    function cerrarDetalleTecnico() {
+        if (modalDetalleTec) modalDetalleTec.style.display = 'none';
+        document.body.style.overflow = '';
+        if (detalleTecCuerpo) detalleTecCuerpo.innerHTML = '';
+        mostrarAvisoTec('');
+    }
+
+    /* =========================================================
        STOCK DE NÚMEROS (chips sin teléfono)
        ---------------------------------------------------------
        Un número puede existir sin equipo: se captura aquí por lote y se
@@ -976,7 +1343,16 @@
                 'cel:stock:ver'
             ));
 
+            /* Editar sólo tiene sentido en los disponibles: un número
+               asignado se mueve con "Cambiar número" (deja traza en los dos
+               lados) y uno dado de baja se reingresa desde "Agregar números". */
             if (fila.Estado === 'Disponible') {
+                contenedor.appendChild(crearBotonAccion(
+                    iconoEditar(), 'Editar número', 'editar',
+                    () => editarNumeroStock(fila),
+                    'cel:stock:editar'
+                ));
+
                 contenedor.appendChild(crearBotonAccion(
                     iconoPapelera(), 'Dar de baja definitiva', 'eliminar',
                     () => bajaNumeroStock(fila),
@@ -1109,6 +1485,99 @@
             toastExito(res.mensaje || 'Número dado de baja');
         } catch (err) {
             await alertaError('No se pudo dar de baja', err.message);
+        }
+    }
+
+    /* Edición de un número del stock. Sólo disponible: el backend rechaza
+       asignados y bajas. Cada edición deja un movimiento 'Edicion'. */
+    async function editarNumeroStock(fila) {
+        const companias = catalogos.companias || [];
+        if (companias.length === 0) {
+            await alertaError('Falta el catálogo de compañías',
+                'Agrega al menos una compañía en la pestaña Catálogos antes de editar números.');
+            return;
+        }
+
+        const opciones = companias
+            .map(c => `<option value="${escaparHTML(c.Id)}"${String(c.Id) === String(fila.IdCompaniaCelular) ? ' selected' : ''}>${escaparHTML(c.Nombre)}</option>`)
+            .join('');
+
+        const resultado = await Swal.fire({
+            title: 'Editar número del stock',
+            html: `
+                <div class="cel-stock-form">
+                    <div class="cel-swal-nota">
+                        Se actualiza el número, la compañía y las observaciones.
+                        Si el número cambia, no puede existir en otro renglón del
+                        stock ni estar en un teléfono. Queda registrado en los
+                        movimientos del número.
+                    </div>
+                    <label class="swal-cat-label" for="swal-edit-numero">Número <span class="req">*</span></label>
+                    <input id="swal-edit-numero" type="tel" class="swal-cat-input" maxlength="10"
+                        inputmode="numeric" pattern="[0-9]{10}" autocomplete="off"
+                        value="${escaparHTML(fila.NoTelefono || '')}">
+                    <label class="swal-cat-label" for="swal-edit-compania">Compañía <span class="req">*</span></label>
+                    <select id="swal-edit-compania" class="swal-cat-input">${opciones}</select>
+                    <label class="swal-cat-label" for="swal-edit-obs">Observaciones (opcional)</label>
+                    <input id="swal-edit-obs" type="text" class="swal-cat-input" maxlength="200"
+                        placeholder="Ej. chip en resguardo" value="${escaparHTML(fila.Observaciones || '')}">
+                    <label class="swal-cat-label" for="swal-edit-motivo">Motivo del cambio (opcional)</label>
+                    <input id="swal-edit-motivo" type="text" class="swal-cat-input" maxlength="200"
+                        placeholder="Ej. se capturó mal el número">
+                    <div class="swal-cat-error" hidden></div>
+                </div>
+            `,
+            showCloseButton: true,
+            confirmButtonText: 'Guardar cambios',
+            buttonsStyling: false,
+            customClass: {
+                popup: 'cl-confirm cel-stock-modal',
+                confirmButton: 'swal2-confirm swal2-styled'
+            },
+            didOpen: () => {
+                const inputNumero = document.getElementById('swal-edit-numero');
+                soloDiezDigitos(inputNumero);
+                inputNumero?.focus();
+                inputNumero?.select();
+            },
+            preConfirm: () => {
+                const numero = (document.getElementById('swal-edit-numero')?.value || '').replace(/\D/g, '');
+                const idCompania = document.getElementById('swal-edit-compania')?.value;
+                if (!numero) {
+                    marcarErrorSwal('Captura el número de 10 dígitos.');
+                    return false;
+                }
+                if (numero.length !== 10) {
+                    marcarErrorSwal('El número debe tener 10 dígitos.');
+                    return false;
+                }
+                if (!idCompania) {
+                    marcarErrorSwal('Selecciona la compañía del número.');
+                    return false;
+                }
+                return {
+                    idStockNumero: fila.IdStockNumero,
+                    NoTelefono: numero,
+                    IdCompaniaCelular: Number(idCompania),
+                    Observaciones: texto(document.getElementById('swal-edit-obs')?.value),
+                    motivo: texto(document.getElementById('swal-edit-motivo')?.value)
+                };
+            }
+        });
+
+        if (!resultado.isConfirmed) return;
+
+        try {
+            const res = await window.api.celulares.editarStock(resultado.value);
+            if (!res || !res.ok) {
+                await alertaError('No se pudo editar el número',
+                    mensajeDeError(res, 'Inténtalo de nuevo.'));
+                return;
+            }
+            await cargarStock();
+            toastExito(res.mensaje || 'Número actualizado');
+        } catch (err) {
+            await alertaError('No se pudo editar el número', err.message);
         }
     }
 
@@ -1286,14 +1755,20 @@
         tablaElimBody.innerHTML = '';
 
         if (lista.length === 0) {
-            if (cardEliminados) cardEliminados.style.display = 'none';
-            sinResultados.classList.remove('oculto');
-            sinResultadosTxt.textContent = 'No hay teléfonos eliminados con ese criterio.';
+            /* El aviso va DENTRO de la tabla de eliminados. Antes se mostraba
+               #sin-resultados, que pertenece a la vista Celulares: desde la
+               pestaña Eliminados se veía una pantalla en blanco y parecía
+               que el módulo no funcionaba. */
+            if (cardEliminados) cardEliminados.style.display = '';
+            tablaElimBody.innerHTML = `<tr><td class="cel-tabla-vacia" colspan="8">${
+                eliminados.length === 0
+                    ? 'Todavía no hay teléfonos eliminados.'
+                    : 'Ningún teléfono eliminado coincide con la búsqueda.'
+            }</td></tr>`;
             return;
         }
 
         if (cardEliminados) cardEliminados.style.display = '';
-        sinResultados.classList.add('oculto');
 
         lista.forEach(r => {
             const tr = document.createElement('tr');
@@ -1360,6 +1835,11 @@
         pintarSelectsFormulario({ asigno: nombreUsuarioSesion() });
         if (inpFechaAsig) inpFechaAsig.value = hoyISO();
         if (inpLineaNueva) inpLineaNueva.value = '';
+        /* Alta nueva: una sola línea (la del No. Teléfono, si ya se escribió)
+           y sin panel de firma, que necesita un IdCelular. */
+        lineasFormulario = [];
+        renderLineasFormulario();
+        ocultarFirmaEquipo();
     }
 
     function abrirNuevo() {
@@ -1422,6 +1902,13 @@
         inpLineaNueva.value    = equipo.LineaNueva ? '1' : '0';
         inpObservaciones.value = equipo.Observaciones ?? '';
 
+        /* Líneas guardadas (o, sin la migración, el número del equipo) y el
+           historial de firmas, que sólo tiene sentido en un teléfono ya
+           registrado. */
+        lineasFormulario = lineasDeEquipo(equipo);
+        renderLineasFormulario();
+        mostrarFirmaEquipo(equipo.IdCelular);
+
         abrirModal();
     }
 
@@ -1448,7 +1935,10 @@
                usuario de la sesión (es un dato de auditoría). */
             FechaAsignacion:       inpFechaAsig.value || null,
             LineaNueva:            inpLineaNueva.value === '' ? null : inpLineaNueva.value === '1',
-            Observaciones:         texto(inpObservaciones.value)
+            Observaciones:         texto(inpObservaciones.value),
+            /* Todas las líneas con su WhatsApp. El número del equipo va
+               incluido como principal, así que nunca se pierde. */
+            Lineas:                leerLineasFormulario()
         };
     }
 
@@ -1464,6 +1954,19 @@
         }
         if (datos.NoTelefonoAnterior && datos.NoTelefonoAnterior.replace(/\D/g, '').length !== 10) {
             return 'El número anterior debe tener exactamente 10 dígitos.';
+        }
+
+        /* Líneas adicionales: cada una con 10 dígitos y sin repetirse. */
+        const lineas = Array.isArray(datos.Lineas) ? datos.Lineas : [];
+        const vistas = new Set();
+        for (const linea of lineas) {
+            if (linea.NoTelefono.length !== 10) {
+                return `La línea ${linea.NoTelefono || '(vacía)'} debe tener exactamente 10 dígitos.`;
+            }
+            if (vistas.has(linea.NoTelefono)) {
+                return `El número ${linea.NoTelefono} está repetido en las líneas del teléfono.`;
+            }
+            vistas.add(linea.NoTelefono);
         }
         return null;
     }
@@ -1489,6 +1992,10 @@
                 const editando = modoEdicion;
                 cerrarModal();
                 await cargarListado();
+                /* Guardar puede cambiar responsable o gestor: lo pendiente de
+                   firma cambia con él, así que la campanita se actualiza sin
+                   esperar al siguiente ciclo. */
+                cargarFirmasPendientes();
                 await alertaExito('Guardado correctamente',
                     res.mensaje || (editando ? 'Teléfono actualizado.' : 'Teléfono registrado.'));
             } else {
@@ -1556,6 +2063,14 @@
         });
     }
 
+    /* ---------- ficha técnica (USB / ADB) ---------- */
+    if (detalleTecCerrar) detalleTecCerrar.addEventListener('click', cerrarDetalleTecnico);
+    if (modalDetalleTec) {
+        modalDetalleTec.addEventListener('click', e => {
+            if (e.target === modalDetalleTec) cerrarDetalleTecnico();
+        });
+    }
+
     /* ---------- stock de números ---------- */
     if (btnAgregarNumeros) btnAgregarNumeros.addEventListener('click', agregarNumeros);
 
@@ -1592,6 +2107,7 @@
         if (modal.style.display === 'flex') cerrarModal();
         if (modalHistorial.style.display === 'flex') cerrarHistorial();
         if (modalDetalleInv && modalDetalleInv.style.display === 'flex') cerrarDetalleInventario();
+        if (modalDetalleTec && modalDetalleTec.style.display === 'flex') cerrarDetalleTecnico();
     });
 
     /* =========================================================
@@ -1916,6 +2432,9 @@
                 return;
             }
             await cargarListado();
+            /* La carga manual cierra la solicitud pendiente: la campanita
+               tiene que dejar de contar ese teléfono de inmediato. */
+            cargarFirmasPendientes();
             toastExito(res.mensaje || 'Responsiva firmada guardada.');
         } catch (error) {
             Swal.close();
@@ -2048,9 +2567,12 @@
     document.addEventListener('click', evento => {
         const boton = evento.target?.closest?.('.btn-cat-inline');
         if (!boton || boton.disabled || boton.classList.contains('permiso-ui-oculto')) return;
+        /* "Agregar línea" y "Solicitar firma" reutilizan el estilo pero tienen
+           su propio manejador: sin data-cat no son alta de catálogo. */
+        const clave = boton.dataset.cat || '';
+        if (!clave) return;
         evento.preventDefault();
         evento.stopPropagation();
-        const clave = boton.dataset.cat || '';
         crearCatalogoInline(clave).catch(err => {
             console.error('[alta-catalogo-celular]', clave, err);
             alertaError('No se pudo crear', err?.message || String(err));
@@ -2060,11 +2582,114 @@
     /* =========================================================
        VISTA: CATÁLOGOS
        ========================================================= */
+    /* La marca del modelo sólo se ofrece si el catálogo la trae: cuando la
+       columna IdMarcaCelular no existe (migración pendiente) el backend no la
+       devuelve y la pantalla se queda exactamente como estaba. */
+    function modelosTraenMarca() {
+        return opcionesDeCatalogo('modelos')
+            .some(m => m && Object.prototype.hasOwnProperty.call(m, 'IdMarcaCelular'));
+    }
+
+    function nombreMarca(id) {
+        const marca = (catalogos.marcas || []).find(m => Number(m.Id) === Number(id));
+        return marca ? marca.Nombre : '';
+    }
+
+    function opcionesMarcaHTML(seleccionada) {
+        const valor = String(seleccionada ?? '');
+        return '<option value="">— Sin marca —</option>' +
+            (catalogos.marcas || []).map(m =>
+                `<option value="${escaparHTML(m.Id)}"${String(m.Id) === valor ? ' selected' : ''}>${escaparHTML(m.Nombre)}</option>`
+            ).join('');
+    }
+
+    /* ---------- Panel: gerente y coordinador por cartera ---------- */
+    function opcionesResponsableHTML(lista, seleccionado) {
+        const valor = String(seleccionado ?? '');
+        return '<option value="">— Sin asignar —</option>' +
+            (lista || []).map(x =>
+                `<option value="${escaparHTML(x.Id)}"${String(x.Id) === valor ? ' selected' : ''}>${escaparHTML(x.Nombre)}</option>`
+            ).join('');
+    }
+
+    function panelResponsablesCarteras(cfg, activo) {
+        const filas = responsablesCarteras || [];
+        const instalado = filas.length ? filas[0].Instalado !== false : true;
+
+        const cuerpo = filas.length
+            ? filas.map(fila => `
+                <tr data-resp-fila="${escaparHTML(fila.IdCartera)}">
+                    <td data-label="Cartera"><span class="crud-catalogo-nombre">${escaparHTML(fila.Cartera)}</span></td>
+                    <td data-label="Gerente">
+                        <select class="cel-resp-select" data-resp-gerente aria-label="Gerente de ${escaparHTML(fila.Cartera)}">
+                            ${opcionesResponsableHTML(catalogos.gerentes, fila.IdGerenteCelular)}
+                        </select>
+                    </td>
+                    <td data-label="Coordinador">
+                        <select class="cel-resp-select" data-resp-coordinador aria-label="Coordinador de ${escaparHTML(fila.Cartera)}">
+                            ${opcionesResponsableHTML(catalogos.coordinadores, fila.IdCoordinadorCelular)}
+                        </select>
+                    </td>
+                    <td class="crud-catalogo-acciones" data-label="Acciones">
+                        <button type="button" class="btn-ghost" data-resp-guardar
+                                data-permiso="cel:cat:editar"
+                                data-cartera="${escaparHTML(fila.IdCartera)}">Guardar</button>
+                    </td>
+                </tr>`).join('')
+            : `<tr><td class="crud-catalogo-vacio" colspan="4">Sin carteras activas.</td></tr>`;
+
+        return `
+            <section class="crud-catalogo" data-catalogo="${cfg.clave}" role="tabpanel"${activo ? '' : ' hidden'}>
+                <h3 class="crud-catalogo-titulo">${escaparHTML(cfg.titulo)}</h3>
+                <div class="crud-catalogo-resumen">
+                    <span>Carteras activas</span>
+                    <b>${filas.length}</b>
+                </div>
+                <p class="cel-catalogo-ayuda">Cada cartera tiene un gerente y un coordinador asignado.
+                   Los teléfonos que se registren en esa cartera los toman por omisión.</p>
+                ${instalado ? '' : `<p class="cel-catalogo-ayuda cel-resp-aviso">
+                   Falta la tabla de responsables por cartera. Ejecuta
+                   <code>scripts/celulares-carteras-responsables.sql</code> para poder guardar cambios.</p>`}
+                <div class="crud-catalogo-lista">
+                    <table class="data-table cel-tabla-catalogos">
+                        <thead><tr><th>Cartera</th><th>Gerente</th><th>Coordinador</th><th>Acciones</th></tr></thead>
+                        <tbody>${cuerpo}</tbody>
+                    </table>
+                </div>
+            </section>`;
+    }
+
+    /* `silencioso` se usa al arrancar el módulo: si la tabla de responsables
+       todavía no existe, la pantalla sigue funcionando con los catálogos
+       completos en vez de recibir un aviso apenas abre. */
+    async function cargarResponsablesCarteras({ silencioso = false } = {}) {
+        if (cargandoResponsables) return;
+        cargandoResponsables = true;
+        try {
+            const res = await window.api.celulares.responsablesCarteras();
+            if (!res || res.ok === false) {
+                responsablesCarteras = [];
+                if (!silencioso) {
+                    await alertaError('No se pudieron leer los responsables',
+                        mensajeDeError(res, 'Inténtalo de nuevo.'));
+                }
+                return;
+            }
+            responsablesCarteras = Array.isArray(res.filas) ? res.filas : [];
+        } catch (err) {
+            responsablesCarteras = [];
+            if (!silencioso) await alertaError('No se pudieron leer los responsables', err.message);
+        } finally {
+            cargandoResponsables = false;
+        }
+    }
+
     function pintarCatalogos() {
         if (!catTabs || !catPaneles) return;
-
         catTabs.innerHTML = OPCIONES_CATALOGO.map(cfg => {
-            const total = opcionesDeCatalogo(cfg.clave).length;
+            const total = cfg.responsables
+                ? responsablesCarteras.length
+                : opcionesDeCatalogo(cfg.clave).length;
             const activo = cfg.clave === catalogoActivo;
             return `<button type="button" class="crud-tab${activo ? ' activo' : ''}"
                         role="tab" aria-selected="${activo}" data-tab-catalogo="${cfg.clave}">
@@ -2077,10 +2702,19 @@
             const registros = opcionesDeCatalogo(cfg.clave);
             const activo = cfg.clave === catalogoActivo;
 
+            if (cfg.responsables) return panelResponsablesCarteras(cfg, activo);
+
+            /* Sólo el catálogo de modelos lleva columna de marca. */
+            const conMarca = Boolean(cfg.conMarca) && modelosTraenMarca();
+            const columnas = conMarca ? 4 : 3;
+
             const filas = registros.length
                 ? registros.map(registro => `
                     <tr>
                         <td data-label="Nombre"><span class="crud-catalogo-nombre">${escaparHTML(registro.Nombre)}</span></td>
+                        ${conMarca ? `<td data-label="Marca">${registro.IdMarcaCelular
+                            ? escaparHTML(nombreMarca(registro.IdMarcaCelular))
+                            : '<span class="cel-catalogo-sin-marca">Sin marca</span>'}</td>` : ''}
                         <td data-label="Estado"><span class="cel-catalogo-estado ${registro.Activo === false || registro.Activo === 0 ? 'cel-catalogo-estado--inactivo' : ''}">${registro.Activo === false || registro.Activo === 0 ? 'Inactivo' : 'Activo'}</span></td>
                         <td class="crud-catalogo-acciones" data-label="Acciones">
                             <button type="button" class="btn-ghost" data-cat-editar="${cfg.clave}"
@@ -2089,7 +2723,7 @@
                                     data-permiso="cel:cat:eliminar" data-id="${registro.Id}">Eliminar</button>
                         </td>
                     </tr>`).join('')
-                    : '<tr><td class="crud-catalogo-vacio" colspan="3">Sin registros.</td></tr>';
+                : `<tr><td class="crud-catalogo-vacio" colspan="${columnas}">Sin registros.</td></tr>`;
 
             return `
                 <section class="crud-catalogo" data-catalogo="${cfg.clave}" role="tabpanel"${activo ? '' : ' hidden'}>
@@ -2098,8 +2732,14 @@
                         <span>Registros de catálogo</span>
                         <b>${registros.length}</b>
                     </div>
-                    <p class="cel-catalogo-ayuda">Los cambios de especificación se reflejan en la responsiva vigente; al renombrar una opción se solicitará una firma actualizada.</p>
+                    <p class="cel-catalogo-ayuda">${cfg.externo
+                        ? 'Este catálogo se comparte con Activo Fijo: lo que cambies aquí también cambia allá.'
+                        : 'Los cambios de especificación se reflejan en la responsiva vigente; al renombrar una opción se solicitará una firma actualizada.'}</p>
                     <div class="crud-catalogo-alta">
+                        ${conMarca ? `<select class="crud-catalogo-marca"
+                                             aria-label="Marca del nuevo modelo">
+                            ${opcionesMarcaHTML('')}
+                        </select>` : ''}
                         <input type="text" maxlength="150" placeholder="Nuevo registro"
                                aria-label="Nuevo registro para ${escaparHTML(cfg.titulo)}">
                         <button type="button" class="btn-primary" data-cat-agregar="${cfg.clave}"
@@ -2107,7 +2747,7 @@
                     </div>
                     <div class="crud-catalogo-lista">
                         <table class="data-table cel-tabla-catalogos">
-                            <thead><tr><th>Nombre</th><th>Estado</th><th>Acciones</th></tr></thead>
+                            <thead><tr><th>Nombre</th>${conMarca ? '<th>Marca</th>' : ''}<th>Estado</th><th>Acciones</th></tr></thead>
                             <tbody>${filas}</tbody>
                         </table>
                     </div>
@@ -2115,7 +2755,7 @@
         }).join('');
     }
 
-    catTabs?.addEventListener('click', evento => {
+    catTabs?.addEventListener('click', async evento => {
         const boton = evento.target.closest('[data-tab-catalogo]');
         if (!boton) return;
         catalogoActivo = boton.dataset.tabCatalogo;
@@ -2128,9 +2768,43 @@
         catPaneles.querySelectorAll('[data-catalogo]').forEach(panel => {
             panel.hidden = panel.dataset.catalogo !== catalogoActivo;
         });
+
+        /* El panel de carteras se alimenta aparte: se pide al servidor al
+           abrirlo para no cargar de más al entrar a Catálogos. */
+        if (catalogoActivo === 'responsablesCarteras') {
+            await cargarResponsablesCarteras();
+            pintarCatalogos();
+        }
     });
 
     catPaneles?.addEventListener('click', async evento => {
+        const guardarResponsables = evento.target.closest('[data-resp-guardar]');
+        if (guardarResponsables) {
+            const fila = guardarResponsables.closest('[data-resp-fila]');
+            const datos = {
+                IdCartera: Number(guardarResponsables.dataset.cartera),
+                IdGerenteCelular: Number(fila?.querySelector('[data-resp-gerente]')?.value || 0),
+                IdCoordinadorCelular: Number(fila?.querySelector('[data-resp-coordinador]')?.value || 0)
+            };
+            guardarResponsables.disabled = true;
+            try {
+                const res = await window.api.celulares.guardarResponsablesCartera(datos);
+                if (!res || !res.ok) {
+                    await alertaError('No se pudieron guardar',
+                        mensajeDeError(res, 'Inténtalo de nuevo.'));
+                    return;
+                }
+                await cargarResponsablesCarteras();
+                pintarCatalogos();
+                toastExito(res.mensaje || 'Responsables guardados');
+            } catch (err) {
+                await alertaError('No se pudieron guardar', err.message);
+            } finally {
+                guardarResponsables.disabled = false;
+            }
+            return;
+        }
+
         const agregar = evento.target.closest('[data-cat-agregar]');
         if (agregar) {
             const clave = agregar.dataset.catAgregar;
@@ -2141,7 +2815,9 @@
                 input?.focus();
                 return;
             }
-            await guardarRegistroCatalogo(clave, nombre, null);
+            /* El selector de marca sólo existe en el panel de modelos. */
+            const marca = panel?.querySelector('.crud-catalogo-marca')?.value;
+            await guardarRegistroCatalogo(clave, nombre, null, marca);
             return;
         }
 
@@ -2153,6 +2829,11 @@
             const registro = opcionesDeCatalogo(clave).find(x => Number(x.Id) === id);
             if (!registro) return;
 
+            /* El catálogo de modelos puede llevar marca. Sólo se ofrece cuando
+               la columna existe de verdad en la tabla; si no, el modal queda
+               igual que antes. */
+            const conMarca = Boolean(cfg.conMarca) && modelosTraenMarca();
+
             const resultado = await Swal.fire({
                 title: `Editar ${cfg.etiqueta.toLowerCase()}`,
                 html: `<div class="swal-cat-form">
@@ -2162,6 +2843,10 @@
                         valor: registro.Nombre,
                         max: 150
                     })}
+                    ${conMarca ? `<label class="swal-cat-label" for="swal-cel-cat-marca">Marca</label>
+                    <select id="swal-cel-cat-marca" class="swal-cat-input">
+                        ${opcionesMarcaHTML(registro.IdMarcaCelular)}
+                    </select>` : ''}
                     <p class="swal-cat-error" role="alert" hidden></p>
                 </div>`,
                 focusConfirm: false,
@@ -2188,12 +2873,15 @@
                         input?.focus();
                         return false;
                     }
-                    return valor;
+                    return {
+                        nombre: valor,
+                        marca: conMarca ? (document.getElementById('swal-cel-cat-marca')?.value || '') : ''
+                    };
                 }
             });
 
             if (!resultado.isConfirmed) return;
-            await guardarRegistroCatalogo(clave, resultado.value, id);
+            await guardarRegistroCatalogo(clave, resultado.value.nombre, id, resultado.value.marca);
             return;
         }
 
@@ -2242,12 +2930,19 @@
         input.closest('.crud-catalogo-alta')?.querySelector('[data-cat-agregar]')?.click();
     });
 
-    async function guardarRegistroCatalogo(clave, nombre, id) {
+    async function guardarRegistroCatalogo(clave, nombre, id, marca = null) {
         const cfg = configCatalogo(clave);
+        /* La marca sólo viaja en el catálogo que la maneja (modelos) y cuando
+           la columna existe. Al editar sin tocar la marca el backend conserva
+           la que ya tenía: aquí se manda el valor elegido en el modal. */
+        const cuerpo = { Nombre: nombre };
+        if (cfg.conMarca && modelosTraenMarca()) {
+            cuerpo.IdMarcaCelular = Number(marca) > 0 ? Number(marca) : null;
+        }
         try {
             const res = id
-                ? await window.api.celulares.actualizarCatalogo(clave, id, { Nombre: nombre })
-                : await window.api.celulares.crearCatalogo(clave, { Nombre: nombre });
+                ? await window.api.celulares.actualizarCatalogo(clave, id, cuerpo)
+                : await window.api.celulares.crearCatalogo(clave, cuerpo);
 
             if (!res || !res.ok) {
                 await alertaError(id ? 'No se pudo actualizar' : 'No se pudo agregar',
@@ -2260,6 +2955,424 @@
         } catch (err) {
             await alertaError('No se pudo guardar', err.message);
         }
+    }
+
+    /* =========================================================
+       BITÁCORA DE CARGA (control diario)
+       ---------------------------------------------------------
+       Un renglón por teléfono y día. La tabla muestra TODOS los teléfonos
+       activos: los que ya se registraron hoy salen con su estado y los demás
+       como "Sin registrar", para que el pase de turno se vea de un golpe sin
+       tener que cruzar dos listas. El estado se cambia desde la propia fila.
+       ========================================================= */
+    const ESTADOS_DE_CARGA = ['En carga', 'Con carga', 'Sin carga'];
+    const TONO_DE_CARGA = { 'En carga': 'cargando', 'Con carga': 'ok', 'Sin carga': 'sin' };
+
+    /* Día que se está viendo. Si el selector viene vacío se usa el del
+       equipo (el servidor valida el formato y, si no llega, resuelve "hoy"
+       en hora de México). */
+    function diaBitacora() {
+        return (bitacoraFecha && bitacoraFecha.value) || hoyISO();
+    }
+
+    function bitacoraEsDeHoy() {
+        return diaBitacora() === hoyISO();
+    }
+
+    function marcarRefrescoBitacora() {
+        if (!bitacoraDiaRefresco) return;
+        const ahora = new Date();
+        bitacoraDiaRefresco.textContent =
+            `Actualizado ${dosDigitos(ahora.getHours())}:${dosDigitos(ahora.getMinutes())} · se refresca solo`;
+    }
+
+    /* Cabecera del día: deja explícito qué día se está capturando, cuánto
+       falta por registrar y si lo que se ve ya es histórico. */
+    function pintarDiaBitacora() {
+        const dia = diaBitacora();
+        const esHoy = bitacoraEsDeHoy();
+        const capturados = bitacora.filter(f => f.EstadoCarga).length;
+        const total = bitacora.length;
+        const pendientes = Math.max(0, total - capturados);
+
+        if (bitacoraDiaActivo) {
+            bitacoraDiaActivo.textContent =
+                `${formatearFecha(dia)}${esHoy ? ' · hoy' : ' · histórico'}`;
+        }
+        if (bitacoraDiaChip) {
+            const tono = !capturados ? 'vacio' : (pendientes ? 'parcial' : 'ok');
+            bitacoraDiaChip.className = `cel-bitacora-dia-chip cel-bitacora-dia-chip--${tono}`;
+            bitacoraDiaChip.textContent = total
+                ? `${capturados} de ${total} capturados`
+                : 'Sin equipos activos';
+        }
+        if (bitacoraDiaAviso) {
+            if (esHoy) {
+                let aviso = 'Registra <b>sólo los equipos de hoy</b>: al cambiar el día la ' +
+                    'lista se limpia automáticamente y el día anterior queda guardado como ' +
+                    'histórico (se consulta cambiando la fecha).';
+                if (pendientes) aviso += ` Quedan <b>${pendientes}</b> equipos sin registrar.`;
+                else if (total) aviso += ' <b>Día completo</b>: todos los equipos ya tienen registro.';
+                bitacoraDiaAviso.innerHTML = aviso;
+            } else {
+                bitacoraDiaAviso.innerHTML =
+                    `Estás viendo el <b>histórico</b> de ${escaparHTML(formatearFecha(dia))}. ` +
+                    `La captura del turno se hace en <b>hoy</b> ` +
+                    `(${escaparHTML(formatearFecha(hoyISO()))}); usa el botón «Hoy».`;
+            }
+        }
+    }
+
+    async function cargarBitacora(opciones = {}) {
+        if (!bitacoraBody) return;
+        const silencioso = opciones.silencioso === true;
+        if (bitacoraFecha && !bitacoraFecha.value) bitacoraFecha.value = hoyISO();
+
+        const turno = ++bitacoraTurno;
+        bitacoraCargando = true;
+        try {
+            /* Sin filtro de estado: las métricas cuentan el día completo y el
+               filtro se aplica al pintar (nunca se golpea la base dos veces). */
+            const res = await window.api.celulares.bitacoraListar({
+                fecha: diaBitacora(),
+                busqueda: filtroBusqueda
+            });
+            if (turno !== bitacoraTurno) return;
+            if (!esLista(res)) throw new Error(mensajeDeError(res, 'No se pudo cargar la bitácora.'));
+            bitacora = res;
+            pintarBitacora();
+            marcarRefrescoBitacora();
+        } catch (err) {
+            if (turno !== bitacoraTurno) return;
+            /* En refresco automático no se vacía la tabla ni se abre un modal:
+               se conserva lo último leído y se reintenta al siguiente ciclo. */
+            if (!silencioso) {
+                bitacora = [];
+                pintarBitacora();
+                await alertaError('No se pudo cargar la bitácora', err.message);
+            }
+        } finally {
+            if (turno === bitacoraTurno) bitacoraCargando = false;
+        }
+    }
+
+    function pintarBitacora() {
+        if (!bitacoraBody) return;
+
+        pintarDiaBitacora();
+
+        /* Métricas del día completo, antes de filtrar por estado. */
+        const cuenta = { 'Con carga': 0, 'En carga': 0, 'Sin carga': 0, 'Sin registrar': 0 };
+        bitacora.forEach(f => {
+            const clave = f.EstadoCarga || 'Sin registrar';
+            if (clave in cuenta) cuenta[clave] += 1;
+        });
+        Object.keys(bitacoraCuentas).forEach(clave => {
+            const nodo = bitacoraCuentas[clave];
+            if (nodo) nodo.textContent = String(cuenta[clave] || 0);
+        });
+
+        const lista = bitacoraEstado
+            ? bitacora.filter(f => (f.EstadoCarga || 'Sin registrar') === bitacoraEstado)
+            : bitacora;
+
+        bitacoraBody.innerHTML = '';
+
+        if (!lista.length) {
+            if (bitacoraVacio) bitacoraVacio.classList.remove('oculto');
+            if (bitacoraVacioTxt) {
+                bitacoraVacioTxt.textContent = bitacora.length
+                    ? 'Ningún teléfono está en ese estado este día.'
+                    : 'No hay teléfonos activos con ese criterio.';
+            }
+            if (cardBitacora) cardBitacora.classList.add('oculto');
+            return;
+        }
+
+        if (bitacoraVacio) bitacoraVacio.classList.add('oculto');
+        if (cardBitacora) cardBitacora.classList.remove('oculto');
+
+        lista.forEach(fila => bitacoraBody.appendChild(filaDeBitacora(fila)));
+    }
+
+    function filaDeBitacora(fila) {
+        const tr = document.createElement('tr');
+
+        /* Teléfono, número y responsable: datos congelados del equipo.
+           El data-label es lo que responsivas.css usa para etiquetar cada
+           celda cuando la tabla se apila como tarjetas (pantalla chica). */
+        [fila.NombreTelefono, fila.NoTelefono, fila.UsuarioAsignado].forEach((valor, i) => {
+            const td = document.createElement('td');
+            td.textContent = texto(valor) || '—';
+            td.dataset.label = ['Teléfono', 'Número', 'Asignado a'][i];
+            if (i === 0) td.classList.add('cel-bitacora-nombre');
+            tr.appendChild(td);
+        });
+
+        const tdEstado = document.createElement('td');
+        tdEstado.dataset.label = 'Estado de carga';
+        tdEstado.appendChild(selectorEstadoBitacora(fila));
+        tr.appendChild(tdEstado);
+
+        const tdNotas = document.createElement('td');
+        tdNotas.className = 'cel-bitacora-notas';
+        tdNotas.dataset.label = 'Notas';
+        tdNotas.textContent = texto(fila.Notas) || '—';
+        tr.appendChild(tdNotas);
+
+        const tdRegistro = document.createElement('td');
+        tdRegistro.className = 'cel-bitacora-registro';
+        tdRegistro.dataset.label = 'Registrado';
+        if (fila.FechaRegistro) {
+            tdRegistro.innerHTML =
+                `${escaparHTML(fila.Usuario || '—')}<br>` +
+                `<span>${escaparHTML(fila.FechaRegistro)}</span>`;
+        } else {
+            tdRegistro.textContent = 'Sin registrar';
+        }
+        tr.appendChild(tdRegistro);
+
+        const tdAcciones = document.createElement('td');
+        tdAcciones.className = 'acciones-tabla cel-col-acciones cel-bitacora-celda-acciones';
+        tdAcciones.dataset.label = 'Acciones';
+        tdAcciones.appendChild(crearBotonAccion(iconoEditar(), 'Editar estado y notas', 'editar',
+            () => editarBitacora(fila), 'cel:bitacora:editar'));
+        if (fila.IdBitacora) {
+            tdAcciones.appendChild(crearBotonAccion(iconoPapelera(), 'Quitar el registro del día', 'eliminar',
+                () => quitarBitacora(fila), 'cel:bitacora:editar'));
+        }
+        tr.appendChild(tdAcciones);
+
+        return tr;
+    }
+
+    /* Un solo control por renglón: elegir el estado guarda al instante y el
+       color sigue al valor (si el guardado falla, la recarga devuelve el
+       estado real de la base). "Sin registrar" quita el renglón del día. */
+    function selectorEstadoBitacora(fila) {
+        const estado = fila.EstadoCarga || '';
+        const select = document.createElement('select');
+        select.className = `cel-bitacora-select cel-bitacora-select--${TONO_DE_CARGA[estado] || 'falta'}`;
+        select.dataset.permiso = 'cel:bitacora:editar';
+        select.setAttribute('aria-label',
+            `Estado de carga de ${fila.NombreTelefono || 'teléfono'}`);
+
+        [['', 'Sin registrar']].concat(ESTADOS_DE_CARGA.map(e => [e, e])).forEach(([valor, etiqueta]) => {
+            const opcion = document.createElement('option');
+            opcion.value = valor;
+            opcion.textContent = etiqueta;
+            select.appendChild(opcion);
+        });
+        select.value = estado;
+
+        select.addEventListener('change', () => {
+            select.className = `cel-bitacora-select cel-bitacora-select--${TONO_DE_CARGA[select.value] || 'falta'}`;
+            marcarBitacora(fila, select.value || null);
+        });
+        return select;
+    }
+
+    async function guardarBitacoraFila(fila, cambios) {
+        try {
+            const res = await window.api.celulares.bitacoraGuardar({
+                idCelular: fila.IdCelular,
+                idBitacora: fila.IdBitacora || null,
+                fecha: diaBitacora(),
+                estado: cambios.estado,
+                notas: cambios.notas ?? fila.Notas ?? ''
+            });
+            if (!res || !res.ok) {
+                await alertaError('No se pudo guardar la bitácora',
+                    mensajeDeError(res, 'Inténtalo de nuevo.'));
+                return false;
+            }
+            await cargarBitacora();
+            return true;
+        } catch (err) {
+            await alertaError('No se pudo guardar la bitácora', err.message);
+            return false;
+        }
+    }
+
+    async function marcarBitacora(fila, estado) {
+        /* Volver a "Sin registrar" es quitar el renglón del día. */
+        if (!estado) {
+            if (!fila.IdBitacora) return;
+            return quitarBitacora(fila);
+        }
+        const guardado = await guardarBitacoraFila(fila, { estado });
+        if (guardado) toastExito(`${fila.NombreTelefono || 'Teléfono'}: ${estado}.`);
+    }
+
+    async function editarBitacora(fila) {
+        const estadoActual = fila.EstadoCarga || 'En carga';
+        const resultado = await Swal.fire({
+            title: 'Estado y notas de la bitácora',
+            html: `
+                <div class="cel-stock-form">
+                    <p class="cel-bitacora-swal-ficha">
+                        ${escaparHTML(fila.NombreTelefono || '')}${fila.NoTelefono
+                            ? ' · ' + escaparHTML(fila.NoTelefono) : ''}
+                    </p>
+                    <label class="swal-cat-label" for="bitacora-swal-estado">Estado de carga</label>
+                    <select id="bitacora-swal-estado" class="swal-cat-input">
+                        ${ESTADOS_DE_CARGA.map(e =>
+                            `<option value="${escaparHTML(e)}"${e === estadoActual ? ' selected' : ''}>${escaparHTML(e)}</option>`
+                        ).join('')}
+                    </select>
+                    <label class="swal-cat-label" for="bitacora-swal-notas">Notas</label>
+                    <textarea id="bitacora-swal-notas" class="swal-cat-input" rows="3"
+                        maxlength="400">${escaparHTML(fila.Notas || '')}</textarea>
+                </div>`,
+            showCancelButton: true,
+            confirmButtonText: 'Guardar',
+            cancelButtonText: 'Cancelar',
+            buttonsStyling: false,
+            focusCancel: true,
+            customClass: {
+                popup: 'cl-confirm cel-stock-modal',
+                confirmButton: 'swal2-confirm swal2-styled',
+                cancelButton: 'swal2-cancel swal2-styled'
+            },
+            preConfirm: () => {
+                const sel = document.getElementById('bitacora-swal-estado');
+                const notas = document.getElementById('bitacora-swal-notas');
+                return {
+                    estado: sel ? sel.value : estadoActual,
+                    notas: notas ? notas.value : ''
+                };
+            }
+        });
+        if (!resultado.isConfirmed || !resultado.value) return;
+        const guardado = await guardarBitacoraFila(fila, resultado.value);
+        if (guardado) toastExito('Bitácora actualizada');
+    }
+
+    async function quitarBitacora(fila) {
+        if (!fila.IdBitacora) return;
+        const confirmacion = await Swal.fire({
+            icon: 'warning',
+            title: '¿Quitar el registro del día?',
+            html: `<strong>${escaparHTML(fila.NombreTelefono || '')}</strong> quedará como
+                   <strong>Sin registrar</strong> en la bitácora de este día.`,
+            showCloseButton: true,
+            confirmButtonText: 'Sí, quitar',
+            buttonsStyling: false,
+            customClass: {
+                popup: 'cl-confirm cl-confirm-peligro',
+                confirmButton: 'swal2-confirm swal2-styled cl-peligro'
+            }
+        });
+        if (!confirmacion.isConfirmed) return;
+
+        try {
+            const res = await window.api.celulares.bitacoraEliminar(fila.IdBitacora);
+            if (!res || !res.ok) {
+                await alertaError('No se pudo quitar el registro',
+                    mensajeDeError(res, 'Inténtalo de nuevo.'));
+                return;
+            }
+            await cargarBitacora();
+            toastExito('Registro quitado de la bitácora');
+        } catch (err) {
+            await alertaError('No se pudo quitar el registro', err.message);
+        }
+    }
+
+    /* Excel de UN día: es el reporte del cierre de turno. El archivo lo crea
+       el proceso principal (ExcelJS + diálogo de guardado). */
+    async function exportarBitacora() {
+        if (!btnBitacoraExp) return;
+
+        /* Un día sin capturas no genera reporte: el Excel es la evidencia
+           de lo que se registró, no la lista de equipos pendientes. */
+        const capturados = bitacora.filter(f => f.EstadoCarga).length;
+        if (!capturados) {
+            await alertaError('No hay nada que exportar',
+                `La bitácora de ${formatearFecha(diaBitacora())} todavía no tiene ` +
+                'registros de carga. Captura al menos un equipo del día antes de generar el Excel.');
+            return;
+        }
+
+        const textoOriginal = btnBitacoraExp.innerHTML;
+        btnBitacoraExp.disabled = true;
+        btnBitacoraExp.innerHTML = '<span>Preparando Excel…</span>';
+        try {
+            const res = await window.api.celulares.bitacoraExportar({
+                fecha: diaBitacora(),
+                estado: bitacoraEstado || null,
+                busqueda: filtroBusqueda
+            });
+            if (res && res.cancelado) return;
+            if (!res || !res.ok) {
+                await alertaError('No se pudo exportar la bitácora',
+                    mensajeDeError(res, 'Inténtalo de nuevo.'));
+                return;
+            }
+            toastExito(`Bitácora de ${res.dia} exportada (${res.filas} teléfonos).`);
+        } catch (err) {
+            await alertaError('No se pudo exportar la bitácora', err.message);
+        } finally {
+            btnBitacoraExp.disabled = false;
+            btnBitacoraExp.innerHTML = textoOriginal;
+        }
+    }
+
+    /* ---------- refresco recursivo del día ----------
+       La bitácora es un control vivo: otras estaciones capturan el mismo
+       día. Cada minuto se relee el día visible y, si la app quedó abierta
+       pasada la medianoche, la vista salta sola al día nuevo. */
+    const REFRESCO_BITACORA_MS = 60000;
+
+    function puedeRefrescarBitacora() {
+        if (vistaActual !== 'bitacora' || document.hidden || bitacoraCargando) return false;
+        /* No pisar una captura a medias: con el foco dentro de la tabla (o
+           un modal abierto) se espera al siguiente ciclo. */
+        const foco = document.activeElement;
+        if (foco && bitacoraBody && bitacoraBody.contains(foco)) return false;
+        if (document.querySelector('.swal2-container')) return false;
+        return true;
+    }
+
+    async function ticBitacora() {
+        if (vistaActual !== 'bitacora' || document.hidden) return;
+
+        const hoy = hoyISO();
+        if (bitacoraDiaAuto && diaBitacora() !== hoy) {
+            if (bitacoraFecha) bitacoraFecha.value = hoy;
+            await cargarBitacora({ silencioso: true });
+            toastExito(`Nuevo día: la bitácora de ${formatearFecha(hoy)} empezó en blanco.`);
+            return;
+        }
+        if (!puedeRefrescarBitacora()) return;
+        await cargarBitacora({ silencioso: true });
+    }
+
+    if (bitacoraFecha) bitacoraFecha.value = bitacoraFecha.value || hoyISO();
+    if (bitacoraFecha) bitacoraFecha.addEventListener('change', () => {
+        /* Elegir fecha a mano manda; volver a "hoy" reactiva el salto
+           automático de día. */
+        bitacoraDiaAuto = diaBitacora() === hoyISO();
+        cargarBitacora();
+    });
+    if (btnBitacoraHoy) btnBitacoraHoy.addEventListener('click', () => {
+        bitacoraDiaAuto = true;
+        if (bitacoraFecha) bitacoraFecha.value = hoyISO();
+        cargarBitacora();
+    });
+    if (bitacoraFiltroSel) bitacoraFiltroSel.addEventListener('change', () => {
+        bitacoraEstado = bitacoraFiltroSel.value;
+        pintarBitacora();
+    });
+    if (btnBitacoraExp) btnBitacoraExp.addEventListener('click', exportarBitacora);
+
+    if (!bitacoraTimer) {
+        bitacoraTimer = setInterval(ticBitacora, REFRESCO_BITACORA_MS);
+        /* Al volver a la ventana se refresca de inmediato (y se corrige el
+           día si estuvo cerrada toda la noche). */
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) ticBitacora();
+        });
     }
 
     /* =========================================================
@@ -2279,15 +3392,28 @@
 
         vistaCelulares.classList.toggle('oculto', vistaActual !== 'celulares');
         vistaInventario.classList.toggle('oculto', vistaActual !== 'inventario');
+        vistaBitacora?.classList.toggle('oculto', vistaActual !== 'bitacora');
         vistaEliminados.classList.toggle('oculto', vistaActual !== 'eliminados');
         vistaCatalogos.classList.toggle('oculto', vistaActual !== 'catalogos');
+
+        /* La bitácora siempre abre en el día de hoy y sin filtro de estado:
+           es el pase de turno, no una consulta histórica. */
+        if (vistaActual === 'bitacora') {
+            bitacoraEstado = '';
+            if (bitacoraFiltroSel) bitacoraFiltroSel.value = '';
+            if (bitacoraFecha) bitacoraFecha.value = hoyISO();
+            /* Abrir la pestaña es "capturar el día": se reactiva el salto
+               automático de fecha. */
+            bitacoraDiaAuto = true;
+        }
 
         /* El filtro de cartera sólo aplica al inventario de números (el
            listado principal se filtra en cliente por texto). */
         filtroCarteraWrap.classList.toggle('oculto', vistaActual !== 'inventario');
 
-        /* "Nuevo teléfono" no aplica en Eliminados ni en Catálogos. */
-        const sinNuevo = vistaActual === 'eliminados' || vistaActual === 'catalogos';
+        /* "Nuevo teléfono" no aplica en Bitácora, Eliminados ni Catálogos. */
+        const sinNuevo = vistaActual === 'bitacora'
+            || vistaActual === 'eliminados' || vistaActual === 'catalogos';
         btnNuevo.classList.toggle('oculto', sinNuevo);
         btnExportar?.classList.toggle('oculto', vistaActual !== 'celulares');
 
@@ -2357,6 +3483,1099 @@
     $('btn-volver').addEventListener('click', () => window.api.volverMenu());
 
     /* =========================================================
+       LÍNEAS DEL TELÉFONO (varias por equipo)
+       ---------------------------------------------------------
+       El número principal sigue viviendo en CelularesEquipos.NoTelefono
+       porque lo usan el listado, el stock y la responsiva. Aquí se capturan
+       las demás líneas y el WhatsApp de cada una; el backend las guarda en
+       CelularesEquiposLineas dentro de la misma transacción del alta.
+       ========================================================= */
+    const TIPOS_WHATSAPP_UI = ['Ninguno', 'WhatsApp', 'WhatsApp Business'];
+
+    const ETIQUETA_WHATSAPP = {
+        'Ninguno':           'Sin WhatsApp',
+        'WhatsApp':          'WhatsApp',
+        'WhatsApp Business': 'WhatsApp Business'
+    };
+
+    function soloDigitos(valor) {
+        return String(valor ?? '').replace(/\D/g, '').slice(0, 10);
+    }
+
+    function tipoWhatsapp(valor) {
+        return TIPOS_WHATSAPP_UI.includes(valor) ? valor : 'Ninguno';
+    }
+
+    function opcionesCompaniaLineaHTML(valor) {
+        const actual = String(valor ?? '');
+        return '<option value="">— Sin compañía —</option>' +
+            (catalogos.companias || []).map(c =>
+                `<option value="${escaparHTML(c.Id)}"${String(c.Id) === actual ? ' selected' : ''}>${escaparHTML(c.Nombre)}</option>`
+            ).join('');
+    }
+
+    function opcionesWhatsappHTML(valor) {
+        const actual = tipoWhatsapp(valor);
+        return TIPOS_WHATSAPP_UI.map(t =>
+            `<option value="${escaparHTML(t)}"${t === actual ? ' selected' : ''}>${escaparHTML(ETIQUETA_WHATSAPP[t])}</option>`
+        ).join('');
+    }
+
+    /* La línea principal es la del campo "No. Teléfono"; el radio sólo deja
+       marcada esa misma fila. Cuando se capturan líneas sin número principal
+       el radio sí elige cuál se queda como principal. */
+    function sincronizarPrincipal() {
+        if (!lineasLista) return;
+        const principal = soloDigitos(inpTelefono?.value);
+        if (!principal) return;
+        [...lineasLista.querySelectorAll('.cel-linea-fila')].forEach(fila => {
+            const radio = fila.querySelector('input[type="radio"]');
+            if (!radio) return;
+            const numero = soloDigitos(fila.querySelector('.cel-linea-numero')?.value);
+            radio.checked = numero === principal;
+        });
+    }
+
+    function renderLineasFormulario() {
+        if (!lineasLista) return;
+        lineasLista.innerHTML = lineasFormulario.map((linea, i) => `
+            <div class="cel-linea-fila" data-indice="${i}">
+                <input type="tel" class="cel-linea-numero" inputmode="numeric" maxlength="10"
+                       value="${escaparHTML(linea.NoTelefono ?? '')}" placeholder="10 dígitos"
+                       aria-label="Número de la línea ${i + 1}">
+                <select class="cel-linea-compania" aria-label="Compañía de la línea ${i + 1}">
+                    ${opcionesCompaniaLineaHTML(linea.IdCompaniaCelular)}
+                </select>
+                <select class="cel-linea-whatsapp" aria-label="WhatsApp de la línea ${i + 1}">
+                    ${opcionesWhatsappHTML(linea.TipoWhatsapp)}
+                </select>
+                <label class="cel-linea-principal" title="Línea principal del teléfono">
+                    <input type="radio" name="cel-linea-principal" value="${i}"
+                           aria-label="Marcar como principal"${linea.EsPrincipal ? ' checked' : ''}>
+                </label>
+                <button type="button" class="btn-icon cel-linea-quitar" data-linea-quitar="${i}"
+                        title="Quitar esta línea" aria-label="Quitar la línea ${i + 1}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                         stroke-linecap="round" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>`).join('');
+
+        lineasVacio?.classList.toggle('oculto', lineasFormulario.length > 0);
+        sincronizarPrincipal();
+    }
+
+    /* Líneas del teléfono abierto. Si la migración no está aplicada, el
+       backend devuelve `Lineas` vacío y se usa el número del equipo para que
+       la tabla nunca aparezca en blanco. */
+    function lineasDeEquipo(equipo) {
+        const guardadas = Array.isArray(equipo?.Lineas) ? equipo.Lineas : [];
+        if (guardadas.length) {
+            return guardadas.map(linea => ({
+                NoTelefono:        soloDigitos(linea.NoTelefono),
+                IdCompaniaCelular: linea.IdCompaniaCelular ?? null,
+                TipoWhatsapp:      tipoWhatsapp(linea.TipoWhatsapp),
+                EsPrincipal:       Boolean(linea.EsPrincipal)
+            }));
+        }
+        const principal = soloDigitos(equipo?.NoTelefono);
+        return principal
+            ? [{
+                NoTelefono:        principal,
+                IdCompaniaCelular: equipo?.IdCompaniaCelular ?? null,
+                TipoWhatsapp:      'Ninguno',
+                EsPrincipal:       true
+            }]
+            : [];
+    }
+
+    /* Lee lo que hay pintado en la tabla. Los renglones vacíos se ignoran
+       (se pudo agregar uno y dejarlo en blanco) y el No. Teléfono se agrega
+       como línea para no perderlo si la tabla se llenó por otro lado. */
+    function leerLineasFormulario() {
+        const filas = lineasLista ? [...lineasLista.querySelectorAll('.cel-linea-fila')] : [];
+        const principal = soloDigitos(inpTelefono?.value);
+        const lineas = [];
+
+        for (const fila of filas) {
+            const numero = soloDigitos(fila.querySelector('.cel-linea-numero')?.value);
+            if (!numero) continue;
+            lineas.push({
+                NoTelefono:        numero,
+                IdCompaniaCelular: Number(fila.querySelector('.cel-linea-compania')?.value) || null,
+                TipoWhatsapp:      tipoWhatsapp(fila.querySelector('.cel-linea-whatsapp')?.value),
+                EsPrincipal:       principal
+                    ? numero === principal
+                    : Boolean(fila.querySelector('input[type="radio"]')?.checked)
+            });
+        }
+
+        if (principal && !lineas.some(linea => linea.NoTelefono === principal)) {
+            lineas.unshift({
+                NoTelefono:        principal,
+                IdCompaniaCelular: selCompania?.value ? Number(selCompania.value) : null,
+                TipoWhatsapp:      'Ninguno',
+                EsPrincipal:       true
+            });
+        }
+
+        /* Una sola principal: la primera marcada. El backend vuelve a
+           decidirla con el número del equipo. */
+        let marcada = false;
+        for (const linea of lineas) {
+            if (!linea.EsPrincipal || marcada) linea.EsPrincipal = false;
+            else marcada = true;
+        }
+        return lineas;
+    }
+
+    function agregarLinea(valores = {}) {
+        /* Se rescata lo ya escrito antes de repintar. */
+        lineasFormulario = leerLineasFormulario();
+        lineasFormulario.push({
+            NoTelefono:        soloDigitos(valores.NoTelefono),
+            IdCompaniaCelular: valores.IdCompaniaCelular ?? (selCompania?.value ? Number(selCompania.value) : null),
+            TipoWhatsapp:      tipoWhatsapp(valores.TipoWhatsapp),
+            EsPrincipal:       Boolean(valores.EsPrincipal)
+        });
+        renderLineasFormulario();
+        lineasLista?.querySelector('.cel-linea-fila:last-child .cel-linea-numero')?.focus();
+    }
+
+    function quitarLinea(indice) {
+        lineasFormulario = leerLineasFormulario();
+        if (indice < 0 || indice >= lineasFormulario.length) return;
+        lineasFormulario.splice(indice, 1);
+        renderLineasFormulario();
+    }
+
+    btnAgregarLinea?.addEventListener('click', evento => {
+        evento.preventDefault();
+        agregarLinea();
+    });
+
+    lineasLista?.addEventListener('click', evento => {
+        const boton = evento.target.closest('[data-linea-quitar]');
+        if (!boton) return;
+        evento.preventDefault();
+        quitarLinea(Number(boton.dataset.lineaQuitar));
+    });
+
+    /* Sólo dígitos en cada número, aunque se pegue desde otra app. */
+    lineasLista?.addEventListener('input', evento => {
+        const input = evento.target.closest('.cel-linea-numero');
+        if (!input) return;
+        const limpio = soloDigitos(input.value);
+        if (limpio !== input.value) input.value = limpio;
+        sincronizarPrincipal();
+    });
+
+    inpTelefono?.addEventListener('input', sincronizarPrincipal);
+
+    /* =========================================================
+       CARTERA → GERENTE Y COORDINADOR
+       ---------------------------------------------------------
+       Cada cartera tiene su gerente y su coordinador
+       (CelularesCarteraResponsables). Al elegir la cartera se ofrecen sólo
+       esos, para no capturar combinaciones que no existen en la operación.
+       ========================================================= */
+    function responsablesDeLaCartera(idCartera) {
+        if (!idCartera) return null;
+        const fila = (responsablesCarteras || [])
+            .find(f => String(f.IdCartera) === String(idCartera));
+        if (!fila || fila.Instalado === false) return null;
+        const gerente     = fila.IdGerenteCelular ? Number(fila.IdGerenteCelular) : null;
+        const coordinador = fila.IdCoordinadorCelular ? Number(fila.IdCoordinadorCelular) : null;
+        if (!gerente && !coordinador) return null;
+        return { gerente, coordinador };
+    }
+
+    /* Recorta el catálogo al responsable de la cartera. Si el teléfono ya
+       tenía otro asignado se conserva junto al nuevo para no perder el dato. */
+    function recortarPorResponsable(lista, idResponsable, idActual) {
+        if (!idResponsable) return lista;
+        const elegido = lista.find(x => Number(x.Id) === Number(idResponsable));
+        if (!elegido) return lista;
+        const actual = idActual && Number(idActual) !== Number(idResponsable)
+            ? lista.find(x => Number(x.Id) === Number(idActual))
+            : null;
+        return actual ? [elegido, actual] : [elegido];
+    }
+
+    /* asignar = true cuando el usuario acaba de cambiar la cartera: ahí sí se
+       propone al responsable de esa cartera. Al repintar (false) se respeta
+       lo que ya estaba seleccionado. */
+    function aplicarResponsablesCartera(asignar = false) {
+        if (!selGerente || !selCoordinador) return;
+        const resp = responsablesDeLaCartera(selCartera?.value);
+
+        const gerenteActual     = asignar && resp?.gerente     ? String(resp.gerente)     : selGerente.value;
+        const coordinadorActual = asignar && resp?.coordinador ? String(resp.coordinador) : selCoordinador.value;
+
+        llenarSelect(selGerente,
+            recortarPorResponsable(opcionesDeCatalogo('gerentes'), resp?.gerente, gerenteActual),
+            '— Seleccionar gerente —', gerenteActual);
+        llenarSelect(selCoordinador,
+            recortarPorResponsable(opcionesDeCatalogo('coordinadores'), resp?.coordinador, coordinadorActual),
+            '— Seleccionar coordinador —', coordinadorActual);
+    }
+
+    selCartera?.addEventListener('change', () => aplicarResponsablesCartera(true));
+
+    /* =========================================================
+       FIRMA DIGITAL DE LA RESPONSIVA
+       ---------------------------------------------------------
+       La firma se captura en la página del cliente
+       (https://copervaservicios.bsite.net/FirmaCelular.html?token=…)
+       contra esta misma base. Aquí sólo se solicita, se comparte la liga y
+       se consulta el estado; el renderer nunca abre una URL que no venga del
+       backend (main.js valida el esquema).
+       ========================================================= */
+    const ESTADO_FIRMA_CLASE = {
+        Pendiente: 'cel-firma-pendiente',
+        Firmada:   'cel-firma-firmada',
+        Cancelada: 'cel-firma-cancelada',
+        Expirada:  'cel-firma-expirada'
+    };
+
+    function ocultarFirmaEquipo() {
+        firmasEquipo = [];
+        firmaWrap?.classList.add('oculto');
+        renderFirmasEquipo();
+    }
+
+    async function mostrarFirmaEquipo(idCelular) {
+        firmasEquipo = [];
+        renderFirmasEquipo();
+        firmaWrap?.classList.remove('oculto');
+        await cargarFirmasEquipo(idCelular);
+    }
+
+    async function cargarFirmasEquipo(idCelular) {
+        if (!idCelular) return;
+        try {
+            const res = await window.api.celulares.firmas(idCelular);
+            firmasEquipo = esLista(res) ? res : [];
+        } catch (_) {
+            firmasEquipo = [];
+        }
+        renderFirmasEquipo();
+    }
+
+    function renderFirmasEquipo() {
+        if (firmaLista) {
+            firmaLista.innerHTML = firmasEquipo.map(firma => {
+                const estado = String(firma.Estado || '');
+                const clase  = ESTADO_FIRMA_CLASE[estado] || '';
+                const version = firma.NumeroVersion ? `Versión ${firma.NumeroVersion}` : 'Sin responsiva';
+                const fechas = [
+                    firma.FechaSolicitud   ? `Solicitada ${formatearFechaHora(firma.FechaSolicitud)}`     : '',
+                    firma.FechaFirma       ? `Firmada ${formatearFechaHora(firma.FechaFirma)}`            : '',
+                    firma.FechaCancelacion ? `Cancelada ${formatearFechaHora(firma.FechaCancelacion)}`    : ''
+                ].filter(Boolean).join(' · ');
+
+                /* Rastro del último envío por correo (si la migración está
+                   aplicada). Se muestra sólo cuando existe. */
+                const envio = firma.CorreoEnvio
+                    ? `Enviada a ${firma.CorreoEnvio}${firma.FechaEnvio ? ' · ' + formatearFechaHora(firma.FechaEnvio) : ''}`
+                    : '';
+
+                const acciones = estado === 'Pendiente'
+                    ? `<button type="button" class="btn-ghost" data-firma-abrir="${escaparHTML(firma.UrlFirma || '')}">Abrir liga</button>
+                       <button type="button" class="btn-ghost" data-firma-correo="${escaparHTML(firma.IdFirmaCelular)}">Enviar por correo</button>
+                       <button type="button" class="btn-ghost" data-firma-cancelar="${escaparHTML(firma.IdFirmaCelular)}">Cancelar</button>`
+                    : '';
+
+                return `
+                    <div class="cel-firma-item">
+                        <div class="cel-firma-datos">
+                            <span class="cel-firma-estado ${clase}">${escaparHTML(estado || '—')}</span>
+                            <span class="cel-firma-meta">${escaparHTML(version)}${firma.NombreFirmante ? ' · ' + escaparHTML(firma.NombreFirmante) : ''}</span>
+                            ${fechas ? `<span class="cel-firma-meta cel-tenue">${escaparHTML(fechas)}</span>` : ''}
+                            ${envio ? `<span class="cel-firma-meta cel-tenue">${escaparHTML(envio)}</span>` : ''}
+                        </div>
+                        <div class="cel-firma-acciones">${acciones}</div>
+                    </div>`;
+            }).join('');
+        }
+        firmaVacio?.classList.toggle('oculto', firmasEquipo.length > 0);
+    }
+
+    async function abrirLigaFirma(url) {
+        const liga = String(url || '').trim();
+        if (!liga) {
+            await alertaError('Sin liga de firma',
+                'La solicitud no tiene una liga guardada. Vuelve a solicitarla.');
+            return;
+        }
+        try {
+            const res = await window.api.celulares.abrirFirma(liga);
+            if (res && res.ok === false) {
+                await alertaError('No se pudo abrir la liga', mensajeDeError(res, 'Inténtalo de nuevo.'));
+            }
+        } catch (err) {
+            await alertaError('No se pudo abrir la liga', err.message);
+        }
+    }
+
+    async function mostrarLigaFirma(url, mensaje, idFirma) {
+        const liga = String(url || '');
+        if (!liga) {
+            toastExito(mensaje || 'Solicitud de firma creada.');
+            return;
+        }
+        const id = Number(idFirma);
+        const puedeCorreo = Number.isInteger(id) && id > 0;
+
+        const resultado = await Swal.fire({
+            title: 'Liga de firma',
+            html: `<div class="swal-cat-form">
+                <p>Comparte esta liga con el responsable del teléfono.</p>
+                <input id="swal-liga-firma" class="swal-cat-input" readonly
+                       value="${escaparHTML(liga)}">
+            </div>`,
+            showCancelButton: true,
+            showDenyButton: puedeCorreo,
+            confirmButtonText: 'Abrir en el navegador',
+            denyButtonText: 'Enviar por correo',
+            cancelButtonText: 'Copiar liga',
+            customClass: { popup: 'cl-alert cl-alta-catalogo' },
+            didOpen: () => document.getElementById('swal-liga-firma')?.select()
+        });
+
+        if (resultado.isConfirmed) {
+            await abrirLigaFirma(liga);
+            return;
+        }
+        if (resultado.isDenied && puedeCorreo) {
+            await flujoEnviarLigaCorreo(id);
+            return;
+        }
+        if (resultado.dismiss === Swal.DismissReason.cancel) {
+            try {
+                await navigator.clipboard.writeText(liga);
+                toastExito('Liga copiada al portapapeles.');
+            } catch (_) {
+                await alertaError('No se pudo copiar',
+                    'Selecciona la liga en el cuadro de texto y cópiala a mano.');
+            }
+        }
+    }
+
+    /* =========================================================
+       CORREO DE LA LIGA DE FIRMA
+       ---------------------------------------------------------
+       El destinatario SIEMPRE lo escribe una persona: no se deduce del
+       catálogo ni del correo del responsable. El envío sale por la cuenta
+       configurada aquí (el Gmail de soporte); su contraseña queda cifrada
+       en el proceso principal (DPAPI) y no se vuelve a mostrar.
+       ========================================================= */
+    const RE_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+    /* Último estado leído del correo saliente (sin contraseña). */
+    let estadoCorreo = null;
+
+    async function leerEstadoCorreo() {
+        try {
+            const res = await window.api.celulares.estadoCorreo();
+            if (res && res.ok !== false) {
+                estadoCorreo = res;
+                return res;
+            }
+        } catch (_) { /* si falla se trata como "sin configurar" */ }
+        estadoCorreo = null;
+        return null;
+    }
+
+    /* Correos escritos en un solo campo: separa por coma, punto y coma o
+       salto de línea (el backend acepta exactamente lo mismo). */
+    function correosDe(valor) {
+        return String(valor || '').split(/[,;\n]+/).map(c => c.trim()).filter(Boolean);
+    }
+
+    /* Pregunta a quién se le manda la liga. Devuelve la lista lista para
+       enviar (separada por comas) o cadena vacía si se cancela. */
+    async function pedirCorreoDestino(sugerencia = '') {
+        const resultado = await Swal.fire({
+            title: 'Enviar la liga por correo',
+            html: `
+                <div class="cel-stock-form">
+                    <div class="cel-swal-nota">
+                        Escribe el correo de quien va a firmar. Puedes poner hasta
+                        5 direcciones separadas por coma.
+                    </div>
+                    <label class="swal-cat-label" for="swal-firma-correo">Correo de destino <span class="req">*</span></label>
+                    <input id="swal-firma-correo" type="text" class="swal-cat-input" maxlength="400"
+                        autocomplete="off" placeholder="persona@coperva.com"
+                        value="${escaparHTML(sugerencia)}">
+                    <div class="swal-cat-error" role="alert" hidden></div>
+                </div>`,
+            showCloseButton: true,
+            showCancelButton: true,
+            confirmButtonText: 'Enviar',
+            cancelButtonText: 'Cancelar',
+            focusConfirm: false,
+            customClass: { popup: 'cl-confirm cel-stock-modal' },
+            didOpen: () => {
+                const input = document.getElementById('swal-firma-correo');
+                if (!input) return;
+                input.focus();
+                input.select();
+                input.addEventListener('keydown', evento => {
+                    if (evento.key !== 'Enter') return;
+                    evento.preventDefault();
+                    Swal.clickConfirm();
+                });
+            },
+            preConfirm: () => {
+                const input = document.getElementById('swal-firma-correo');
+                const lista = correosDe(input?.value);
+                if (!lista.length) {
+                    marcarErrorSwal('Escribe el correo de quien va a recibir la liga.');
+                    input?.focus();
+                    return false;
+                }
+                if (lista.length > 5) {
+                    marcarErrorSwal('Máximo 5 destinatarios por envío.');
+                    return false;
+                }
+                const invalidos = lista.filter(c => !RE_CORREO.test(c));
+                if (invalidos.length) {
+                    marcarErrorSwal(`Estas direcciones no son válidas: ${invalidos.join(', ')}.`);
+                    input?.focus();
+                    return false;
+                }
+                return lista.join(', ');
+            }
+        });
+        return resultado.isConfirmed ? String(resultado.value || '') : '';
+    }
+
+    /* Formulario del correo saliente. Se precarga con el preset de Gmail
+       (servidor y puerto ya puestos) porque es la cuenta que se usa.
+       Devuelve true sólo si el servidor respondió: guardar y probar. */
+    async function configurarCorreoDialogo() {
+        const estado = (await leerEstadoCorreo()) || {};
+        const presets = Array.isArray(estado.presets) ? estado.presets : [];
+        const gmail = presets.find(p => p.preset === 'gmail') || null;
+
+        const presetActual = estado.preset || (gmail ? 'gmail' : '');
+        const servidor  = estado.servidor || (gmail ? gmail.host : '');
+        const puerto    = estado.puerto || (gmail ? gmail.port : 587);
+        const seguro    = estado.configurado ? estado.seguro === true
+                                            : Boolean(gmail ? gmail.secure : true);
+        const usuario   = estado.usuario || estado.remitente || '';
+        const remitente = estado.remitente || '';
+        const nombre    = estado.nombreRemitente || 'Inventario de Equipos';
+        const ayudaGmail = gmail?.ayuda
+            || 'Crear una "Contraseña de aplicación" en la cuenta de Google '
+             + '(requiere verificación en dos pasos).';
+
+        const resultado = await Swal.fire({
+            title: 'Correo saliente',
+            html: `
+                <div class="cel-stock-form">
+                    <div class="cel-swal-nota">
+                        Es la cuenta desde la que salen las ligas de firma. La contraseña
+                        se guarda cifrada en esta computadora y no se vuelve a mostrar.
+                    </div>
+                    <label class="swal-cat-label" for="swal-correo-preset">Servidor conocido</label>
+                    <select id="swal-correo-preset" class="swal-cat-input">
+                        <option value="gmail">Gmail / Google Workspace (smtp.gmail.com)</option>
+                        <option value="">Otro servidor</option>
+                    </select>
+                    <p id="swal-correo-ayuda" class="cel-correo-ayuda" hidden>${escaparHTML(ayudaGmail)}</p>
+                    <label class="swal-cat-label" for="swal-correo-host">Servidor (SMTP) <span class="req">*</span></label>
+                    <input id="swal-correo-host" type="text" class="swal-cat-input" maxlength="255"
+                        autocomplete="off" placeholder="smtp.gmail.com" value="${escaparHTML(servidor)}">
+                    <label class="swal-cat-label" for="swal-correo-puerto">Puerto <span class="req">*</span></label>
+                    <input id="swal-correo-puerto" type="number" class="swal-cat-input" min="1" max="65535"
+                        step="1" value="${escaparHTML(puerto)}">
+                    <label class="cel-correo-check" for="swal-correo-secure">
+                        <input id="swal-correo-secure" type="checkbox" ${seguro ? 'checked' : ''}>
+                        <span>Conexión cifrada SSL (normalmente el puerto 465)</span>
+                    </label>
+                    <label class="swal-cat-label" for="swal-correo-user">Cuenta de correo (usuario) <span class="req">*</span></label>
+                    <input id="swal-correo-user" type="text" class="swal-cat-input" maxlength="255"
+                        autocomplete="off" placeholder="soporte7@coperva.com" value="${escaparHTML(usuario)}">
+                    <label class="swal-cat-label" for="swal-correo-pass">Contraseña de aplicación <span class="req">*</span></label>
+                    <input id="swal-correo-pass" type="password" class="swal-cat-input" maxlength="120"
+                        autocomplete="new-password"
+                        placeholder="${estado.configurado ? 'Déjala en blanco para conservar la guardada' : 'Las 16 letras que da Google'}">
+                    <label class="swal-cat-label" for="swal-correo-remitente">Remitente (lo que ve quien recibe)</label>
+                    <input id="swal-correo-remitente" type="text" class="swal-cat-input" maxlength="255"
+                        autocomplete="off" placeholder="soporte7@coperva.com" value="${escaparHTML(remitente)}">
+                    <label class="swal-cat-label" for="swal-correo-nombre">Nombre del remitente</label>
+                    <input id="swal-correo-nombre" type="text" class="swal-cat-input" maxlength="120"
+                        autocomplete="off" value="${escaparHTML(nombre)}">
+                    <div class="swal-cat-error" role="alert" hidden></div>
+                </div>`,
+            showCloseButton: true,
+            showCancelButton: true,
+            confirmButtonText: 'Guardar y probar',
+            cancelButtonText: 'Cancelar',
+            focusConfirm: false,
+            customClass: { popup: 'cl-confirm cel-stock-modal' },
+            didOpen: () => {
+                const selPreset = document.getElementById('swal-correo-preset');
+                const inpHost   = document.getElementById('swal-correo-host');
+                const inpPuerto = document.getElementById('swal-correo-puerto');
+                const chkSeguro = document.getElementById('swal-correo-secure');
+                const ayuda     = document.getElementById('swal-correo-ayuda');
+
+                if (selPreset) selPreset.value = presetActual || '';
+
+                const pintarAyuda = () => {
+                    if (!ayuda) return;
+                    ayuda.hidden = selPreset?.value !== 'gmail';
+                };
+                pintarAyuda();
+
+                /* Al elegir Gmail se rellenan servidor y puerto; el usuario
+                   todavía puede corregirlos a mano. */
+                selPreset?.addEventListener('change', () => {
+                    if (selPreset.value === 'gmail' && gmail) {
+                        if (inpHost) inpHost.value = gmail.host;
+                        if (inpPuerto) inpPuerto.value = String(gmail.port);
+                        if (chkSeguro) chkSeguro.checked = gmail.secure === true;
+                    }
+                    pintarAyuda();
+                });
+
+                document.getElementById('swal-correo-user')?.focus();
+            },
+            preConfirm: () => {
+                const valor = id => String(document.getElementById(id)?.value || '').trim();
+                const host = valor('swal-correo-host');
+                const puerto = Number(valor('swal-correo-puerto'));
+                const user = valor('swal-correo-user');
+                const pass = String(document.getElementById('swal-correo-pass')?.value || '').trim();
+                const remitenteNuevo = valor('swal-correo-remitente') || user;
+
+                if (!host) {
+                    marcarErrorSwal('Escribe el servidor de correo (por ejemplo smtp.gmail.com).');
+                    return false;
+                }
+                if (!Number.isInteger(puerto) || puerto < 1 || puerto > 65535) {
+                    marcarErrorSwal('El puerto debe ser un número entre 1 y 65535.');
+                    return false;
+                }
+                if (!user) {
+                    marcarErrorSwal('Escribe la cuenta de correo que va a enviar.');
+                    return false;
+                }
+                if (!pass && !estado.configurado) {
+                    marcarErrorSwal('Falta la contraseña de aplicación de la cuenta.');
+                    return false;
+                }
+                if (!RE_CORREO.test(remitenteNuevo)) {
+                    marcarErrorSwal('El remitente no tiene un formato de correo válido.');
+                    return false;
+                }
+                return {
+                    preset: valor('swal-correo-preset'),
+                    host,
+                    port: puerto,
+                    secure: Boolean(document.getElementById('swal-correo-secure')?.checked),
+                    user,
+                    password: pass,
+                    remitente: remitenteNuevo,
+                    nombreRemitente: valor('swal-correo-nombre') || 'Inventario de Equipos'
+                };
+            }
+        });
+
+        if (!resultado.isConfirmed) return false;
+
+        Swal.fire({
+            title: 'Probando el correo…',
+            text: 'Se conecta al servidor y valida la cuenta y la contraseña.',
+            allowOutsideClick: false,
+            allowEscapeKey: false,
+            showConfirmButton: false,
+            didOpen: () => Swal.showLoading()
+        });
+
+        let respuesta = null;
+        try {
+            respuesta = await window.api.celulares.configurarCorreo(resultado.value);
+        } catch (err) {
+            respuesta = { ok: false, mensaje: err.message };
+        }
+        Swal.close();
+        await leerEstadoCorreo();
+
+        if (!respuesta || respuesta.ok === false) {
+            await alertaError('No se guardó el correo',
+                mensajeDeError(respuesta, 'Revisa el servidor, la cuenta y la contraseña.'));
+            return false;
+        }
+        toastExito(respuesta.mensaje || 'Correo saliente configurado.');
+        return true;
+    }
+
+    /* ---------------------------------------------------------
+       RUTA DE LA PÁGINA PÚBLICA DE FIRMA
+       ---------------------------------------------------------
+       Todo se publica en LA RAÍZ del sitio: el .zip se descomprime ahí y
+       quedan estas cuatro rutas absolutas:
+
+          /FirmaCelular.html · /css/firma-celular.css · /js/firma-celular.js
+          · /firma.aspx
+
+       Aquí sólo se indica dónde quedó la PÁGINA por si algún día hay que
+       moverla; el CSS, el JavaScript y la API ya no dependen de eso.
+       «Probar ruta» pide la página y la API con un token que no existe,
+       así que distingue «falta subir el archivo» (404) de «el hosting no lo
+       ejecuta» (500). Guardar no exige reiniciar la app: la ruta se lee en
+       cada llamada. */
+    async function configurarPaginaFirmaDialogo() {
+        let estado = null;
+        try {
+            const res = await window.api.celulares.estadoPaginaFirma();
+            if (res && res.ok !== false) estado = res.estado || null;
+        } catch (_) { /* sin IPC se muestran los valores de siempre */ }
+
+        /* Ruta de la API relativa a la raíz del sitio (la manda el backend
+           desde celulares-firma-pagina.js). */
+        const archivoHandler = estado?.handler || 'firma.aspx';
+        const baseInicial    = estado?.base || 'https://copervaservicios.bsite.net/';
+        const rutaInicial    = estado?.pagina || 'FirmaCelular.html';
+
+        /* Misma regla que el backend: la base puede ser sólo el dominio o ya
+           la página completa (.html); la ruta no puede llevar "?" ni "#". */
+        const sinDiagonal = valor => String(valor || '').trim().replace(/\/+$/, '');
+        const urlDePagina = (base, ruta) => {
+            const b = sinDiagonal(base);
+            const r = String(ruta || '').trim().replace(/^\/+/, '');
+            if (!r || /\.html?$/i.test(b)) return b;
+            return `${b}/${r}`;
+        };
+        /* El handler NO va junto a la página: su ruta es absoluta desde la raíz
+           del sitio. Si la base ya trae el archivo .html se le quita para
+           quedarse con la raíz. */
+        const urlDeHandler = base => {
+            let raiz = sinDiagonal(base);
+            if (/\.html?$/i.test(raiz)) {
+                const corte = raiz.lastIndexOf('/');
+                if (corte > 0) raiz = raiz.slice(0, corte);
+            }
+            return `${raiz}/${archivoHandler}`;
+        };
+
+        /* Lee y valida los dos campos. Con `silencioso` (botón «Probar») el
+           aviso se pinta en el recuadro del resultado en vez de bloquear:
+           se puede corregir y volver a probar sin guardar nada. */
+        const leerCampos = silencioso => {
+            const base   = String(document.getElementById('swal-firma-pagina-base')?.value || '').trim();
+            const pagina = String(document.getElementById('swal-firma-pagina-ruta')?.value || '').trim();
+
+            let error = '';
+            if (!/^https?:\/\/[^\s/?#]+/i.test(base)) {
+                error = 'El sitio debe empezar con http:// o https:// y llevar un dominio.';
+            } else if (/[?#]/.test(base)) {
+                error = 'El sitio no debe llevar "?" ni "#": eso lo arma la aplicación.';
+            } else if (!/\.html?$/i.test(base) && !/\.html?$/i.test(pagina)) {
+                error = 'Escribe el archivo de la página, por ejemplo FirmaCelular.html.';
+            } else if (pagina.includes('..') || /[?#]/.test(pagina)) {
+                error = 'La ruta de la página no puede llevar "?" , "#" ni "..".';
+            }
+
+            if (!error) return { base, pagina };
+            if (!silencioso) {
+                marcarErrorSwal(error);
+                return false;
+            }
+            const caja = document.getElementById('swal-firma-pagina-resultado');
+            if (caja) {
+                caja.hidden = false;
+                caja.className = 'cel-firma-prueba-resultado falla';
+                caja.textContent = error;
+            }
+            return null;
+        };
+
+        const resultado = await Swal.fire({
+            title: 'Página de firma',
+            html: `
+                <div class="cel-stock-form">
+                    <div class="cel-swal-nota">
+                        Lo normal es dejar todo en la raíz del sitio: el .zip se descomprime
+                        ahí y quedan <strong>FirmaCelular.html</strong>, <strong>/css/</strong>,
+                        <strong>/js/</strong> y <strong>/${escaparHTML(archivoHandler)}</strong>.
+                        El CSS, el JavaScript y el handler se buscan con ruta absoluta desde la
+                        raíz, así que no hay que duplicar archivos.
+                    </div>
+                    <label class="swal-cat-label" for="swal-firma-pagina-base">Sitio (dominio) <span class="req">*</span></label>
+                    <input id="swal-firma-pagina-base" type="text" class="swal-cat-input" maxlength="500"
+                        autocomplete="off" spellcheck="false"
+                        placeholder="https://copervaservicios.bsite.net/"
+                        value="${escaparHTML(baseInicial)}">
+                    <label class="swal-cat-label" for="swal-firma-pagina-ruta">Carpeta y archivo de la página <span class="req">*</span></label>
+                    <input id="swal-firma-pagina-ruta" type="text" class="swal-cat-input" maxlength="300"
+                        autocomplete="off" spellcheck="false"
+                        placeholder="FirmaCelular.html" value="${escaparHTML(rutaInicial)}">
+                    <p id="swal-firma-pagina-liga" class="cel-correo-ayuda"></p>
+                    <button type="button" id="swal-firma-pagina-probar" class="cel-firma-prueba">Probar ruta</button>
+                    <div id="swal-firma-pagina-resultado" class="cel-firma-prueba-resultado" hidden></div>
+                    <div class="swal-cat-error" role="alert" hidden></div>
+                </div>`,
+            showCloseButton: true,
+            showCancelButton: true,
+            confirmButtonText: 'Guardar',
+            cancelButtonText: 'Cancelar',
+            focusConfirm: false,
+            customClass: { popup: 'cl-confirm cel-stock-modal' },
+            didOpen: () => {
+                const inpBase = document.getElementById('swal-firma-pagina-base');
+                const inpRuta = document.getElementById('swal-firma-pagina-ruta');
+                const previa  = document.getElementById('swal-firma-pagina-liga');
+                const caja    = document.getElementById('swal-firma-pagina-resultado');
+                const btn     = document.getElementById('swal-firma-pagina-probar');
+
+                const pintarPrevia = () => {
+                    if (!previa) return;
+                    const urlPagina = urlDePagina(inpBase?.value, inpRuta?.value);
+                    if (!/^https?:\/\//i.test(urlPagina)) {
+                        previa.textContent = 'Escribe el sitio con http:// o https:// para ver la liga.';
+                        return;
+                    }
+                    /* Así queda la liga real (el token va al final) y dónde
+                       tiene que estar el handler. */
+                    previa.textContent = `Liga: ${urlPagina}?token=…\n`
+                        + `Handler: ${urlDeHandler(inpBase?.value)}`;
+                };
+                pintarPrevia();
+                inpBase?.addEventListener('input', pintarPrevia);
+                inpRuta?.addEventListener('input', pintarPrevia);
+
+                btn?.addEventListener('click', async () => {
+                    const datos = leerCampos(true);
+                    if (!datos) return;
+
+                    btn.disabled = true;
+                    btn.textContent = 'Probando…';
+                    if (caja) {
+                        caja.hidden = false;
+                        caja.className = 'cel-firma-prueba-resultado';
+                        caja.textContent = 'Pidiendo la página y el handler…';
+                    }
+
+                    let prueba = null;
+                    try {
+                        prueba = await window.api.celulares.probarPaginaFirma(datos);
+                    } catch (err) {
+                        prueba = { ok: false, mensaje: err.message };
+                    }
+
+                    btn.disabled = false;
+                    btn.textContent = 'Probar ruta';
+                    if (!caja) return;
+
+                    const lineas = [];
+                    if (prueba && prueba.pagina) lineas.push(`Página: ${prueba.pagina.mensaje}`);
+                    if (prueba && prueba.handler) lineas.push(`${archivoHandler}: ${prueba.handler.mensaje}`);
+                    if (!lineas.length) {
+                        lineas.push(mensajeDeError(prueba, 'No se pudo probar la ruta.'));
+                    }
+                    caja.textContent = lineas.join('\n');
+                    caja.className = 'cel-firma-prueba-resultado ' + (prueba && prueba.ok ? 'ok' : 'falla');
+                });
+
+                inpBase?.focus();
+                inpBase?.select();
+            },
+            preConfirm: () => leerCampos(false)
+        });
+
+        if (!resultado.isConfirmed) return false;
+
+        let respuesta = null;
+        try {
+            respuesta = await window.api.celulares.guardarPaginaFirma(resultado.value);
+        } catch (err) {
+            respuesta = { ok: false, mensaje: err.message };
+        }
+        if (!respuesta || respuesta.ok === false) {
+            await alertaError('No se guardó la ruta',
+                mensajeDeError(respuesta, 'Revisa el sitio y el nombre del archivo.'));
+            return false;
+        }
+        toastExito(respuesta.mensaje || 'Ruta de la página de firma guardada.');
+        return true;
+    }
+
+    /* Envía la liga ya con el destinatario elegido. Si el correo no está
+       configurado se abre el formulario y, al guardarlo, se reintenta sin
+       volver a preguntar la dirección. */
+    async function enviarLigaCorreo(idFirma, destino, reintento = false) {
+        let respuesta = null;
+        try {
+            respuesta = await window.api.celulares.enviarFirmaCorreo(idFirma, destino);
+        } catch (err) {
+            respuesta = { ok: false, mensaje: err.message };
+        }
+
+        if (respuesta && respuesta.ok) {
+            toastExito(respuesta.mensaje || 'Liga enviada.');
+            return true;
+        }
+        if (respuesta && respuesta.faltaConfigurar && !reintento) {
+            const configurado = await configurarCorreoDialogo();
+            if (!configurado) return false;
+            return enviarLigaCorreo(idFirma, destino, true);
+        }
+        await alertaError('No se pudo enviar el correo',
+            mensajeDeError(respuesta, 'Inténtalo de nuevo.'));
+        return false;
+    }
+
+    /* Flujo completo: comprobar configuración → preguntar destino → enviar. */
+    async function flujoEnviarLigaCorreo(idFirma, sugerencia = '') {
+        const id = Number(idFirma);
+        if (!Number.isInteger(id) || id <= 0) {
+            await alertaError('Sin solicitud', 'La solicitud de firma no es válida.');
+            return;
+        }
+        const destino = await pedirCorreoDestino(sugerencia);
+        if (!destino) return;
+
+        const enviado = await enviarLigaCorreo(id, destino);
+        if (!enviado) return;
+        /* El rastro del envío (a quién y cuándo) se ve en la lista. */
+        if (modoEdicion && idEditando) await cargarFirmasEquipo(idEditando);
+    }
+
+    /* Se puede pedir la firma desde el formulario (usa el teléfono abierto) o
+       directo desde la fila del listado (recibe el Id). En ambos casos el
+       backend genera la responsiva si todavía no existe: ya no hay que subir
+       ningún PDF antes. */
+    async function solicitarFirmaEquipo(idCelular) {
+        const id = Number(idCelular ?? idEditando);
+        if (!Number.isInteger(id) || id <= 0) {
+            await alertaError('Guarda primero el teléfono',
+                'La firma necesita el teléfono ya registrado, con responsable y gestor de responsiva.');
+            return;
+        }
+        const confirmacion = await Swal.fire({
+            title: 'Solicitar firma de la responsiva',
+            text: 'Se genera la responsiva con los datos actuales del teléfono y una liga para que el responsable firme desde su teléfono.',
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Generar liga',
+            cancelButtonText: 'Cancelar',
+            customClass: { popup: 'cl-alert' }
+        });
+        if (!confirmacion.isConfirmed) return;
+
+        try {
+            const res = await window.api.celulares.solicitarFirma(id, {});
+            if (!res || res.ok === false) {
+                await alertaError('No se pudo solicitar la firma',
+                    mensajeDeError(res, 'Inténtalo de nuevo.'));
+                return;
+            }
+            /* Si se pidió desde el formulario abierto se refresca su lista;
+               si vino de la fila, se repinta el listado para que el estado de
+               la responsiva cambie a la vista. */
+            if (modoEdicion && Number(idEditando) === id) {
+                await cargarFirmasEquipo(id);
+            } else {
+                await cargarListado();
+            }
+            await cargarFirmasPendientes();
+            await mostrarLigaFirma(res.firma?.UrlFirma, res.mensaje, res.firma?.IdFirmaCelular);
+        } catch (err) {
+            await alertaError('No se pudo solicitar la firma', err.message);
+        }
+    }
+
+    /* El botón del formulario no manda Id: se usa el teléfono abierto. */
+    function solicitarFirmaDelFormulario() {
+        return solicitarFirmaEquipo(modoEdicion ? idEditando : null);
+    }
+
+    async function cancelarSolicitudFirma(idFirma) {
+        const resultado = await Swal.fire({
+            title: 'Cancelar la solicitud',
+            input: 'textarea',
+            inputLabel: 'Motivo (opcional)',
+            inputPlaceholder: 'Ej. se capturó mal el responsable',
+            showCancelButton: true,
+            confirmButtonText: 'Cancelar la solicitud',
+            cancelButtonText: 'Volver',
+            customClass: { popup: 'cl-alert' }
+        });
+        if (!resultado.isConfirmed) return;
+
+        try {
+            const res = await window.api.celulares.cancelarFirma(idFirma, resultado.value || null);
+            if (!res || res.ok === false) {
+                await alertaError('No se pudo cancelar',
+                    mensajeDeError(res, 'Inténtalo de nuevo.'));
+                return;
+            }
+            toastExito(res.mensaje || 'Solicitud cancelada.');
+            if (idEditando) await cargarFirmasEquipo(idEditando);
+            await cargarFirmasPendientes();
+        } catch (err) {
+            await alertaError('No se pudo cancelar', err.message);
+        }
+    }
+
+    btnSolicitarFirma?.addEventListener('click', evento => {
+        evento.preventDefault();
+        solicitarFirmaDelFormulario();
+    });
+
+    firmaLista?.addEventListener('click', evento => {
+        const abrir = evento.target.closest('[data-firma-abrir]');
+        if (abrir) {
+            evento.preventDefault();
+            abrirLigaFirma(abrir.dataset.firmaAbrir);
+            return;
+        }
+        const correo = evento.target.closest('[data-firma-correo]');
+        if (correo) {
+            evento.preventDefault();
+            flujoEnviarLigaCorreo(Number(correo.dataset.firmaCorreo));
+            return;
+        }
+        const cancelar = evento.target.closest('[data-firma-cancelar]');
+        if (cancelar) {
+            evento.preventDefault();
+            cancelarSolicitudFirma(Number(cancelar.dataset.firmaCancelar));
+        }
+    });
+
+    /* Botón "Correo saliente": configura la cuenta desde la que se manda la
+       liga (Gmail de soporte). También se abre solo cuando se intenta enviar
+       y todavía no hay nada configurado. */
+    btnConfigCorreo?.addEventListener('click', evento => {
+        evento.preventDefault();
+        configurarCorreoDialogo();
+    });
+
+    /* Botón "Página de firma": en qué carpeta del hosting quedaron
+       FirmaCelular.html y firma.aspx. Se puede probar antes de guardar. */
+    btnConfigFirmaPagina?.addEventListener('click', evento => {
+        evento.preventDefault();
+        configurarPaginaFirmaDialogo();
+    });
+
+    /* =========================================================
+       CAMPANITA DE PENDIENTES DE FIRMA
+       ========================================================= */
+    async function cargarFirmasPendientes(silencioso = true) {
+        if (!btnFirmasPend || cargandoPendientes) return;
+        /* Sin permiso de listado el botón lo oculta permisos-ui: no se pide
+           nada al servidor para no llenar la consola de rechazos. */
+        if (btnFirmasPend.classList.contains('permiso-ui-oculto')) {
+            pendientesFirma = [];
+            pintarCampanita();
+            return;
+        }
+        cargandoPendientes = true;
+        try {
+            const res = await window.api.celulares.firmasPendientes({ limite: 50 });
+            if (!res || res.ok === false) {
+                pendientesFirma = [];
+                if (!silencioso) {
+                    await alertaError('No se pudieron leer las firmas pendientes',
+                        mensajeDeError(res, 'Inténtalo de nuevo.'));
+                }
+            } else {
+                pendientesFirma = res.instalado === false ? [] : (res.filas || []);
+            }
+        } catch (err) {
+            pendientesFirma = [];
+            if (!silencioso) await alertaError('No se pudieron leer las firmas pendientes', err.message);
+        } finally {
+            cargandoPendientes = false;
+            pintarCampanita();
+        }
+    }
+
+    function pintarCampanita() {
+        const total = pendientesFirma.length;
+        if (bellBadge) {
+            bellBadge.textContent = total > 99 ? '99+' : String(total);
+            bellBadge.classList.toggle('oculto', total === 0);
+        }
+        if (!bellLista) return;
+
+        bellLista.innerHTML = total
+            ? pendientesFirma.map(firma => `
+                <div class="cel-bell-item">
+                    <div class="cel-bell-item-datos">
+                        <strong>${escaparHTML(firma.NombreTelefono || 'Teléfono')}</strong>
+                        <span class="cel-bell-item-meta">${escaparHTML(firma.NombreUsuarioAsignado || 'Sin responsable')}${firma.Cartera ? ' · ' + escaparHTML(firma.Cartera) : ''}</span>
+                        <span class="cel-bell-item-meta cel-tenue">${escaparHTML(formatearFechaHora(firma.FechaSolicitud))}</span>
+                    </div>
+                    <div class="cel-bell-item-acciones">
+                        <button type="button" class="btn-ghost" data-permiso="cel:listado:ver"
+                                data-bell-abrir="${escaparHTML(firma.UrlFirma || '')}">Abrir liga</button>
+                        <button type="button" class="btn-ghost" data-permiso="cel:firma:gestionar"
+                                data-bell-correo="${escaparHTML(firma.IdFirmaCelular)}">Enviar</button>
+                        <button type="button" class="btn-ghost" data-permiso="cel:listado:ver"
+                                data-bell-ver="${escaparHTML(firma.IdCelular)}">Ver teléfono</button>
+                    </div>
+                </div>`).join('')
+            : '<p class="cel-bell-vacio">No hay firmas pendientes.</p>';
+
+        /* Las filas son HTML nuevo: hay que pasarles el filtro de permisos
+           igual que al resto de la página (mismo patrón que plano-renderer). */
+        window.PermisosUI?.aplicar?.(bellLista);
+    }
+
+    function cerrarPanelCampanita() {
+        bellPanel?.classList.add('oculto');
+    }
+
+    btnFirmasPend?.addEventListener('click', evento => {
+        evento.preventDefault();
+        if (bellPanel && !bellPanel.classList.contains('oculto')) {
+            cerrarPanelCampanita();
+            return;
+        }
+        bellPanel?.classList.remove('oculto');
+        cargarFirmasPendientes(false);
+    });
+
+    bellCerrar?.addEventListener('click', cerrarPanelCampanita);
+
+    /* Clic fuera del panel: se cierra, como cualquier menú del sistema. */
+    document.addEventListener('click', evento => {
+        if (!bellPanel || bellPanel.classList.contains('oculto')) return;
+        if (bellWrap?.contains(evento.target)) return;
+        cerrarPanelCampanita();
+    });
+
+    bellLista?.addEventListener('click', evento => {
+        const abrir = evento.target.closest('[data-bell-abrir]');
+        if (abrir) {
+            evento.preventDefault();
+            cerrarPanelCampanita();
+            abrirLigaFirma(abrir.dataset.bellAbrir);
+            return;
+        }
+        const ver = evento.target.closest('[data-bell-ver]');
+        if (ver) {
+            evento.preventDefault();
+            cerrarPanelCampanita();
+            abrirEdicion(Number(ver.dataset.bellVer));
+            return;
+        }
+        const enviar = evento.target.closest('[data-bell-correo]');
+        if (enviar) {
+            evento.preventDefault();
+            cerrarPanelCampanita();
+            flujoEnviarLigaCorreo(Number(enviar.dataset.bellCorreo)).then(() => cargarFirmasPendientes());
+        }
+    });
+
+    /* =========================================================
        INICIO
        ========================================================= */
     (async () => {
@@ -2376,6 +4595,24 @@
         }
 
         btnNuevo.addEventListener('click', abrirNuevo);
+
+        /* Los responsables por cartera alimentan el filtro gerente/coordinador
+           del modal, y la campanita empieza a avisar lo que falta firmar. */
+        await cargarResponsablesCarteras({ silencioso: true });
+        cargarFirmasPendientes();
+
+        /* La firma ocurre FUERA de la app (el responsable abre la liga en su
+           teléfono), así que la campanita no puede depender de que alguien
+           haga clic: se refresca al volver a la ventana, al hacerse visible y
+           cada minuto. */
+        window.addEventListener('focus', () => cargarFirmasPendientes());
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) cargarFirmasPendientes();
+        });
+        setInterval(() => {
+            if (!document.hidden) cargarFirmasPendientes();
+        }, 60000);
+
         cargarVistaActual();
     })();
 })();

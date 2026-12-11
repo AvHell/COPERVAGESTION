@@ -20,7 +20,11 @@
         { key: 'activofijo_importar', label: 'Importación', permiso: 'activofijo_importar', icon: '⇧' },
         /* Módulo aislado: los celulares ya no se dan de alta en el
            inventario general (ver consultas/celulares.js). */
-        { key: 'activofijo_celulares', label: 'Celulares', permiso: 'celulares', icon: '▯' }
+        { key: 'activofijo_celulares', label: 'Celulares', permiso: 'celulares', icon: '▯' },
+        /* Alta de un teléfono leyéndolo por USB (ADB / fastboot). Comparte
+           el permiso del módulo de Celulares: quien puede capturar un
+           celular, puede capturarlo conectándolo. */
+        { key: 'activofijo_celulares_adb', label: 'Alta de celulares por USB', permiso: 'celulares', icon: '⌁' }
       ]
     },
     {
@@ -238,17 +242,39 @@
       '#btn-guardar': 'cel:crear|cel:editar',
       '#card-tabla': 'cel:listado:ver',
       '#vista-inventario': 'cel:inventario:ver',
-      '#card-tabla-eliminados': 'cel:restaurar|cel:eliminar',
+      /* La pestaña Eliminados es de CONSULTA: basta con poder ver el
+         listado. Restaurar y eliminar definitivamente siguen exigiendo
+         cel:restaurar / cel:eliminar en cada botón de la fila, así que
+         aquí no se esconde la tabla (antes se ocultaba y la pestaña
+         quedaba en blanco para todo el que no fuera ADMIN). */
+      '#card-tabla-eliminados': 'cel:listado:ver',
       '.btn-cat-inline': 'cel:cat:crear',
       '#cat-paneles': 'cel:cat:ver',
-      /* Stock de números (chips): ver/crear/cambiar/baja son claves
+      /* Stock de números (chips): ver/crear/editar/cambiar/baja son claves
          propias porque el stock y el cambio de número son flujos
-         independientes del listado de teléfonos. */
+         independientes del listado de teléfonos. Los botones de cada fila
+         (editar / baja / movimientos) llevan su data-permiso explícito, así
+         que aquí sólo se resuelve lo estático. */
       '.cel-stock': 'cel:stock:ver',
       '#stock-lista': 'cel:stock:ver',
       '#btn-agregar-numeros': 'cel:stock:crear',
       '#btn-cambiar-numero': 'cel:stock:cambiar',
-      '#btn-ver-movimientos': 'cel:stock:ver'
+      '#btn-ver-movimientos': 'cel:stock:ver',
+      /* Bitácora de carga: es de CONSULTA (basta cel:listado:ver para la
+         tabla), pero capturar el estado del día es un permiso propio y el
+         Excel del día otro. El botón de exportar ya trae su data-permiso y
+         el select/botones de cada fila lo llevan también; aquí sólo se
+         resuelve lo estático. */
+      '#card-bitacora': 'cel:bitacora:ver|cel:listado:ver',
+      '#btn-bitacora-exportar': 'cel:bitacora:exportar'
+    },
+    /* Alta por USB: detectar y leer el teléfono es parte del alta, y
+       guardar exige la misma clave que la captura manual (cel:crear). */
+    'celulares-adb.html': {
+      '#btn-detectar': 'cel:crear',
+      '#btn-leer': 'cel:crear',
+      '#btn-guardar': 'cel:crear',
+      '#btn-limpiar': 'cel:crear'
     }
   };
 
@@ -412,6 +438,13 @@
       eliminar: 'cel:eliminar',
       guardar: 'cel:crear|cel:editar',
       exportar: 'cel:pdf',
+      gestionar: 'celulares'
+    },
+    /* Alta por USB: es una captura (crear), no un listado propio. */
+    'celulares-adb.html': {
+      ver: 'cel:listado:ver',
+      crear: 'cel:crear',
+      guardar: 'cel:crear',
       gestionar: 'celulares'
     }
   };

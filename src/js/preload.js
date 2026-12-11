@@ -74,6 +74,8 @@ contextBridge.exposeInMainWorld('api', {
         restaurar:     id           => ipcRenderer.invoke('cel-restaurar', id),
         eliminarDefinitivo: id      => ipcRenderer.invoke('cel-eliminar-definitivo', id),
         historial:     id           => ipcRenderer.invoke('cel-historial', id),
+        /* Ficha técnica leída por USB (ADB/fastboot) + últimas lecturas */
+        verDetalleTecnico: id       => ipcRenderer.invoke('cel-detalle-tecnico', id),
         verPDF:        id           => ipcRenderer.invoke('cel-ver-pdf', id),
         guardarPDF:    id           => ipcRenderer.invoke('cel-guardar-pdf', id),
         listarResponsivas: id       => ipcRenderer.invoke('cel-responsivas-listar', id),
@@ -86,13 +88,66 @@ contextBridge.exposeInMainWorld('api', {
         crearCatalogo: (clave, datos)    => ipcRenderer.invoke('cel-catalogo-crear', clave, datos),
         actualizarCatalogo: (clave, id, datos) => ipcRenderer.invoke('cel-catalogo-actualizar', clave, id, datos),
         eliminarCatalogo:   (clave, id)  => ipcRenderer.invoke('cel-catalogo-eliminar', clave, id),
+        /* Gerente y coordinador asignados a cada cartera */
+        responsablesCarteras:    ()      => ipcRenderer.invoke('cel-responsables-carteras'),
+        guardarResponsablesCartera: datos => ipcRenderer.invoke('cel-responsables-cartera-guardar', datos),
+
+        /* Líneas del teléfono (varias por equipo, cada una con su WhatsApp) */
+        lineas:           id          => ipcRenderer.invoke('cel-lineas-listar', id),
+
+        /* Firma digital de la responsiva (se firma en la página del cliente) */
+        solicitarFirma:   (id, datos) => ipcRenderer.invoke('cel-firma-solicitar', id, datos),
+        firmas:           id          => ipcRenderer.invoke('cel-firma-listar', id),
+        firmasPendientes: filtros     => ipcRenderer.invoke('cel-firma-pendientes', filtros),
+        cancelarFirma:    (id, motivo) => ipcRenderer.invoke('cel-firma-cancelar', id, motivo),
+        abrirFirma:       url         => ipcRenderer.invoke('cel-firma-abrir', url),
+
+        /* Correo de la liga de firma. El destinatario lo escribe el usuario
+           del sistema; la configuración SMTP vive cifrada en el proceso
+           principal (aquí sólo se ven servidor/remitente, nunca la clave). */
+        enviarFirmaCorreo: (idFirma, correo) => ipcRenderer.invoke('cel-firma-enviar-correo', idFirma, correo),
+        estadoCorreo:      ()            => ipcRenderer.invoke('cel-correo-estado'),
+        configurarCorreo:  datos         => ipcRenderer.invoke('cel-correo-configurar', datos),
+        probarCorreo:      ()            => ipcRenderer.invoke('cel-correo-probar'),
+
+        /* Ruta de la página pública de firma (FirmaCelular.html). Es un
+           ajuste general del módulo: dice en qué carpeta del hosting está
+           publicada la página. El handler se busca aparte, con ruta absoluta
+           desde la raíz del sitio. Se aplica al instante. */
+        estadoPaginaFirma:   ()      => ipcRenderer.invoke('cel-firma-pagina-estado'),
+        guardarPaginaFirma:  datos   => ipcRenderer.invoke('cel-firma-pagina-guardar', datos),
+        probarPaginaFirma:   datos   => ipcRenderer.invoke('cel-firma-pagina-probar', datos),
 
         /* Stock de números (chips) y trazabilidad */
         listarStock:      filtros     => ipcRenderer.invoke('cel-stock-listar', filtros),
         altaNumeros:      datos       => ipcRenderer.invoke('cel-stock-alta', datos),
         bajaNumero:       datos       => ipcRenderer.invoke('cel-stock-baja', datos),
+        editarStock:      datos       => ipcRenderer.invoke('cel-stock-editar', datos),
         cambiarNumero:    datos       => ipcRenderer.invoke('cel-numero-cambiar', datos),
-        movimientosNumero: filtros    => ipcRenderer.invoke('cel-numero-movimientos', filtros)
+        movimientosNumero: filtros    => ipcRenderer.invoke('cel-numero-movimientos', filtros),
+
+        /* Bitácora de carga: control diario de qué teléfono se quedó
+           cargando y si tiene batería. No es inventario. */
+        bitacoraListar:   filtros     => ipcRenderer.invoke('cel-bitacora-listar', filtros),
+        bitacoraGuardar:  datos       => ipcRenderer.invoke('cel-bitacora-guardar', datos),
+        bitacoraEliminar: id          => ipcRenderer.invoke('cel-bitacora-eliminar', id),
+        bitacoraExportar: filtros     => ipcRenderer.invoke('cel-bitacora-exportar', filtros)
+    },
+
+    /* =========================================================
+       ALTA DE CELULARES POR USB (ADB)
+       Única vía del renderer hacia ADB y hacia las tablas del módulo.
+       Canales: adb:* (teléfono) y db:* (SQL Server).
+       ========================================================= */
+    celularesAdb: {
+        listarDispositivos: ()      => ipcRenderer.invoke('adb:list-devices'),
+        /* `modo` (opcional): 'adb' lee las propiedades del teléfono
+           encendido; 'fastboot' lee las variables del bootloader. */
+        leerPropiedades:    (serie, modo) => ipcRenderer.invoke('adb:read-properties', serie, modo),
+        cargarCatalogos:    ()      => ipcRenderer.invoke('db:load-catalogs'),
+        mapear:             detectado => ipcRenderer.invoke('db:map-celular', detectado),
+        buscarPorSerie:     serie   => ipcRenderer.invoke('db:buscar-serie', serie),
+        guardar:            datos   => ipcRenderer.invoke('db:save-celular', datos)
     },
 
     /* =========================================================

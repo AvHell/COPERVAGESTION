@@ -55,6 +55,14 @@
                 </svg>
                 Inventario de números
             </button>
+            <button type="button" class="tab-vista" data-vista="bitacora" role="tab">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="2" y="7" width="16" height="10" rx="2"></rect>
+                    <line x1="21" y1="10" x2="21" y2="14"></line>
+                    <polyline points="8 9 8 15 13 12 8 9" fill="currentColor" stroke="none"></polyline>
+                </svg>
+                Bitácora de carga
+            </button>
             <button type="button" class="tab-vista" data-vista="eliminados" role="tab">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="3 6 5 6 21 6"></polyline>
@@ -92,6 +100,35 @@
                         <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
                     </svg>
                 </button>
+                <!-- Administración del módulo: cuenta desde la que sale el
+                     correo con la liga de firma. Es un ajuste general (no de
+                     un teléfono), por eso vive en la barra y no en el alta. -->
+                <button type="button" id="btn-config-correo" class="btn-ghost cel-btn-exportar"
+                        data-permiso="cel:firma:gestionar"
+                        title="Configurar la cuenta de correo desde la que se manda la liga de firma">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="5" width="18" height="14" rx="2"/>
+                        <polyline points="3 7 12 13 21 7"/>
+                    </svg>
+                    <span>Correo saliente</span>
+                </button>
+                <!-- Ruta donde está publicada la página de firma. Es también
+                     un ajuste general: si la página se movió de carpeta, aquí
+                     se corrige sin reiniciar. El CSS, el JavaScript y el
+                     handler se buscan con ruta absoluta desde la raíz del
+                     sitio, así que no dependen de esta carpeta. -->
+                <button type="button" id="btn-config-firma-pagina" class="btn-ghost cel-btn-exportar"
+                        data-permiso="cel:firma:gestionar"
+                        title="Indicar dónde está publicada FirmaCelular.html (lo normal: la raíz del sitio)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10"/>
+                        <line x1="2" y1="12" x2="22" y2="12"/>
+                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                    </svg>
+                    <span>Página de firma</span>
+                </button>
                 <button type="button" id="btn-exportar" class="btn-ghost cel-btn-exportar" data-permiso="cel:listado:ver"
                         title="Exportar el reporte completo de celulares a Excel">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -114,6 +151,33 @@
                             <line x1="6" y1="6" x2="18" y2="18"/>
                         </svg>
                     </button>
+                </div>
+                <!-- Campanita: sólo el módulo de Celulares avisa lo que está
+                     pendiente de firma. El número es la cantidad de solicitudes
+                     en estado 'Pendiente' de todos los teléfonos activos. -->
+                <div class="cel-bell-wrap" id="cel-bell-wrap">
+                    <button type="button" id="btn-firmas-pendientes" class="btn-icon cel-bell"
+                            data-permiso="cel:listado:ver"
+                            title="Firmas pendientes de responsiva" aria-label="Firmas pendientes">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+                            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                        </svg>
+                        <span id="cel-bell-badge" class="cel-bell-badge oculto">0</span>
+                    </button>
+                    <div id="cel-bell-panel" class="cel-bell-panel oculto" role="dialog" aria-label="Firmas pendientes">
+                        <div class="cel-bell-head">
+                            <strong>Pendientes de firma</strong>
+                            <button type="button" id="cel-bell-cerrar" class="btn-cerrar-modal" aria-label="Cerrar">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="18" y1="6" x2="6" y2="18"/>
+                                    <line x1="6" y1="6" x2="18" y2="18"/>
+                                </svg>
+                            </button>
+                        </div>
+                        <div id="cel-bell-lista" class="cel-bell-lista"></div>
+                    </div>
                 </div>
                 <button type="button" id="btn-nuevo" class="btn-primary" data-permiso="cel:crear">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -276,6 +340,112 @@
             <div id="paginacion-inventario"></div>
         </section>
 
+        <!-- ================= VISTA: BITÁCORA DE CARGA ================= -->
+        <section id="vista-bitacora" class="oculto">
+            <div class="cel-vista-banner cel-vista-banner--bitacora">
+                <div>
+                    <span class="cel-vista-kicker">CONTROL DIARIO</span>
+                    <h3>Bitácora de carga</h3>
+                    <p>Un renglón por teléfono y día: si se quedó cargando, si ya tiene batería
+                       o si se quedó sin carga. Es el pase de turno del módulo.</p>
+                </div>
+                <div class="cel-bitacora-acciones">
+                    <label for="bitacora-fecha">Día</label>
+                    <input type="date" id="bitacora-fecha">
+                    <button type="button" id="bitacora-hoy" class="btn-ghost">Hoy</button>
+                    <button type="button" id="btn-bitacora-exportar" class="btn-ghost cel-btn-exportar"
+                            data-permiso="cel:bitacora:exportar"
+                            title="Generar el Excel de este día">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                            <path d="M14 2v6h6M8 13l3 3m0-3-3 3m7-3v3"/>
+                        </svg>
+                        <span>Exportar día</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Aviso del día: la bitácora trabaja SIEMPRE sobre el día en
+                 curso y se limpia sola al cambiar la fecha. Nada se borra:
+                 cada día es su propio conjunto de renglones y los anteriores
+                 quedan como histórico consultable con el selector. -->
+            <div class="cel-bitacora-dia" id="bitacora-dia-panel">
+                <div class="cel-bitacora-dia-cabecera">
+                    <span class="cel-bitacora-dia-kicker">Día de captura</span>
+                    <strong id="bitacora-dia-activo">—</strong>
+                    <span class="cel-bitacora-dia-chip" id="bitacora-dia-chip">Sin capturas</span>
+                    <span class="cel-bitacora-dia-refresco" id="bitacora-dia-refresco"
+                          title="La vista se refresca sola para reflejar lo que capturan otras estaciones"></span>
+                </div>
+                <p class="cel-bitacora-dia-aviso" id="bitacora-dia-aviso">
+                    Registra <b>sólo los equipos de hoy</b>: al cambiar el día la lista se
+                    limpia automáticamente y el día anterior queda guardado como histórico
+                    (se consulta cambiando la fecha).
+                </p>
+            </div>
+
+            <div class="cel-bitacora-metricas" aria-live="polite">
+                <article class="cel-bitacora-metrica cel-bitacora-metrica--ok">
+                    <span>Con carga</span>
+                    <strong id="bitacora-con-carga">0</strong>
+                </article>
+                <article class="cel-bitacora-metrica cel-bitacora-metrica--cargando">
+                    <span>En carga</span>
+                    <strong id="bitacora-en-carga">0</strong>
+                </article>
+                <article class="cel-bitacora-metrica cel-bitacora-metrica--sin">
+                    <span>Sin carga</span>
+                    <strong id="bitacora-sin-carga">0</strong>
+                </article>
+                <article class="cel-bitacora-metrica">
+                    <span>Sin registrar</span>
+                    <strong id="bitacora-sin-registro">0</strong>
+                </article>
+            </div>
+
+            <div class="cel-bitacora-filtros">
+                <div class="filtro-group">
+                    <label for="bitacora-filtro-estado">Estado</label>
+                    <select id="bitacora-filtro-estado">
+                        <option value="">Todos</option>
+                        <option value="Con carga">Con carga</option>
+                        <option value="En carga">En carga</option>
+                        <option value="Sin carga">Sin carga</option>
+                        <option value="Sin registrar">Sin registrar</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="card-tabla" id="card-bitacora">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Teléfono</th>
+                            <th>Número</th>
+                            <th>Asignado a</th>
+                            <th>Estado de carga</th>
+                            <th>Notas</th>
+                            <th>Registrado</th>
+                            <th class="cel-col-acciones">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="bitacora-body"></tbody>
+                </table>
+            </div>
+
+            <div id="bitacora-vacio" class="empty-state oculto">
+                <div class="empty-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <rect x="2" y="7" width="16" height="10" rx="2"></rect>
+                        <line x1="21" y1="10" x2="21" y2="14"></line>
+                    </svg>
+                </div>
+                <h3>Sin teléfonos para este día</h3>
+                <p id="bitacora-vacio-texto">No hay teléfonos activos con ese criterio.</p>
+            </div>
+        </section>
+
         <!-- ================= VISTA: ELIMINADOS ================= -->
         <section id="vista-eliminados" class="oculto">
             <div class="cel-vista-banner cel-vista-banner--eliminados">
@@ -409,7 +579,8 @@
                                 <span>Nuevo</span>
                             </button>
                         </div>
-                        <select id="cel-accesorios" multiple size="3" aria-describedby="ayuda-accesorios"></select>
+                        <select id="cel-accesorios" class="cel-multiselect" multiple size="8"
+                                aria-describedby="ayuda-accesorios"></select>
                         <small class="campo-ayuda" id="ayuda-accesorios">Puedes elegir varios; usa Ctrl (Windows) o Cmd (Mac) para seleccionar más de uno.</small>
                     </div>
 
@@ -443,6 +614,43 @@
                             </button>
                         </div>
                         <select id="cel-compania"><option value="">— Seleccionar compañía —</option></select>
+                    </div>
+
+                    <!-- Varias líneas por teléfono. El número principal sigue
+                         siendo "No. Teléfono"; aquí se agregan las demás y se
+                         dice qué WhatsApp tiene cada una. -->
+                    <div class="campo-full" id="cel-lineas-wrap">
+                        <div class="campo-etiqueta">
+                            <label>Líneas del teléfono</label>
+                            <!-- Es parte de la captura del teléfono, no del
+                                 catálogo: comparte permiso con Guardar y no
+                                 con la captura rápida de catálogos. -->
+                            <button type="button" id="btn-agregar-linea" class="btn-cat-inline"
+                                    data-permiso="cel:crear|cel:editar"
+                                    title="Agregar otra línea al mismo teléfono">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                <span>Agregar línea</span>
+                            </button>
+                        </div>
+                        <div class="cel-lineas-tabla">
+                            <div class="cel-lineas-cabecera" aria-hidden="true">
+                                <span>Número</span>
+                                <span>Compañía</span>
+                                <span>WhatsApp</span>
+                                <span>Principal</span>
+                                <span></span>
+                            </div>
+                            <div id="cel-lineas-lista" class="cel-lineas-cuerpo"></div>
+                        </div>
+                        <p id="cel-lineas-vacio" class="cel-lineas-vacio">
+                            Sin líneas capturadas. Usa <b>Agregar línea</b>; el número
+                            principal se marca solo con el <b>No. Teléfono</b> de arriba.
+                        </p>
+                        <small class="campo-ayuda">
+                            Cada línea indica si tiene <b>WhatsApp</b> normal, <b>WhatsApp Business</b>
+                            o ninguno. La marcada como principal es la que se usa en el listado,
+                            el stock y la responsiva.
+                        </small>
                     </div>
 
                     <div class="seccion-titulo campo-full">Datos de asignación</div>
@@ -554,6 +762,28 @@
                         <textarea id="cel-observaciones" maxlength="1000" rows="3"
                                   placeholder="Notas sobre el equipo, la línea o el resguardo (opcional)"></textarea>
                     </div>
+
+                    <!-- Firma digital: sólo aparece al editar un teléfono ya
+                         guardado (necesita IdCelular). La firma se captura en
+                         la página del cliente, contra esta misma base. -->
+                    <div class="campo-full oculto" id="cel-firma-wrap">
+                        <div class="campo-etiqueta">
+                            <label>Firma digital de la responsiva</label>
+                            <button type="button" id="btn-solicitar-firma" class="btn-cat-inline"
+                                    data-permiso="cel:firma:gestionar"
+                                    title="Generar la liga para que el responsable firme">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M3 17c3 0 3-10 6-10s3 10 6 10 3-4 6-4"/>
+                                </svg>
+                                <span>Solicitar firma</span>
+                            </button>
+                        </div>
+                        <div id="cel-firma-lista" class="cel-firma-lista"></div>
+                        <p id="cel-firma-vacio" class="cel-lineas-vacio">
+                            Sin solicitudes de firma. Al solicitarla se genera una liga
+                            que se comparte con el responsable del teléfono.
+                        </p>
+                    </div>
                 </div>
 
                 <div id="mensaje" class="alert oculto"></div>
@@ -661,6 +891,50 @@
                         <span>Ver movimientos</span>
                     </button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= MODAL DETALLE TÉCNICO (USB / ADB) =================
+         Muestra la ficha que el teléfono reportó al darlo de alta por USB
+         (CelularesEquiposAdb / vw_CelularesEquiposAdbFicha) y las últimas
+         lecturas del mismo equipo. Sólo lectura: el IMEI nunca se lee del
+         teléfono ni se muestra aquí.
+         Lo llena celulares-renderer.js (abrirDetalleTecnico). -->
+    <div id="modal-detalle-tecnico" class="modal-overlay" style="display:none;">
+        <div class="modal-base modal-lg">
+            <div class="modal-header">
+                <div class="modal-header-content">
+                    <div class="modal-header-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                             stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+                            <rect x="9" y="9" width="6" height="6"></rect>
+                            <line x1="9" y1="1" x2="9" y2="4"></line>
+                            <line x1="15" y1="1" x2="15" y2="4"></line>
+                            <line x1="9" y1="20" x2="9" y2="23"></line>
+                            <line x1="15" y1="20" x2="15" y2="23"></line>
+                            <line x1="20" y1="9" x2="23" y2="9"></line>
+                            <line x1="20" y1="14" x2="23" y2="14"></line>
+                            <line x1="1" y1="9" x2="4" y2="9"></line>
+                            <line x1="1" y1="14" x2="4" y2="14"></line>
+                        </svg>
+                    </div>
+                    <h3 id="detalle-tec-titulo">Ficha técnica</h3>
+                </div>
+                <button type="button" id="detalle-tec-cerrar" class="btn-cerrar-modal" aria-label="Cerrar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="modal-body">
+                <!-- Aviso de degradación: falta la tabla/vista, o el equipo
+                     todavía no tiene ninguna lectura por USB. -->
+                <div id="detalle-tec-aviso" class="cel-tec-aviso oculto"></div>
+                <!-- Secciones que arma celulares-renderer.js -->
+                <div id="detalle-tec-cuerpo" class="cel-tec"></div>
             </div>
         </div>
     </div>

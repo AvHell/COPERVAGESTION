@@ -57,6 +57,17 @@ Ejecuta en este orden (todos son idempotentes y aditivos):
 
 Regla de la IP: lo **estático** es inventario duro (`Manual`/confiable). Lo que entregue **DHCP** o un **controlador WiFi** es volátil (`EsConfiable = 0`) y la interfaz lo oculta por defecto tras la casilla *Incluir volátiles*. Detalles de diseño en `docs/control-general-unificado.md`; el prompt para que el colector reporte diademas y los campos nuevos está en `docs/colector-diademas.md`.
 
+### Migraciones de Celulares
+
+El módulo de Celulares (teléfonos) y su alta por USB se montan con scripts aditivos e idempotentes, en este orden:
+
+1. `scripts/celulares-modulo.sql` — tablas propias del módulo (`CelularesMarcas`, `CelularesModelos`, `CelularesEquipos`, `CelularesHistorial`, stock de números y SIM). Sólo lee `ActivoFijo*` y `Usuarios` por JOIN.
+2. `scripts/celulares-adb.sql` — `dbo.CelularesEquiposAdb` (bitácora de la detección + **35 columnas de ficha técnica**: RAM, almacenamiento, CPU, pantalla, batería, cuentas, apps, compilación, `PropiedadesJson`) y la vista de sólo lectura `dbo.vw_CelularesEquiposAdbFicha` (última lectura por teléfono). La sección 3.3 normaliza las lecturas viejas a la capacidad comercial (`12,288 MB` = 12 GB, `524,288 MB` = 512 GB) y limpia procesadores inválidos; es idempotente.
+3. `scripts/celulares-catalogos.sql` — agrega `IdMarcaCelular` a `CelularesModelos` (con índice y FK) y siembra sistemas operativos y modelos reales por marca, para que el mapeo automático de marca/modelo tenga contra qué comparar.
+4. `scripts/celulares-marca-alias.sql` — `dbo.CelularesMarcaAlias`: los sinónimos de marca aprendidos del propio equipo. Opcional: sin la tabla el módulo funciona igual, pero no aprende alias nuevos.
+
+El módulo **nunca lee el IMEI**: `IMEI1`/`IMEI2` sólo se capturan a mano. Referencia completa en `docs/celulares-adb.md`.
+
 
 La fecha de mantenimiento queda fijada al día actual para los usuarios sin el permiso **Modificar fecha del mantenimiento**. Un administrador puede asignar ese permiso desde la gestión de roles.
 

@@ -42,6 +42,16 @@ const activoFijoDetalleDB     = require('../ActivoFijo/consultas/detalle');
 /* Módulo de Celulares: aislado del inventario general de Activo Fijo. */
 const celularesDB             = require('../ActivoFijo/consultas/celulares');
 const celularPDF              = require('../ActivoFijo/consultas/celular-pdf');
+/* Alta de celulares conectados por USB: la lógica de ADB y la de base de
+   datos están separadas (ver los dos archivos). */
+const celularesAdb            = require('../ActivoFijo/consultas/celulares-adb');
+const celularesAdbDB          = require('../ActivoFijo/consultas/celulares-adb-db');
+/* Correo de la liga de firma: el destinatario SIEMPRE lo escribe el usuario
+   del sistema; la configuración SMTP se guarda cifrada (DPAPI). */
+const celularesCorreo         = require('../ActivoFijo/consultas/celulares-correo');
+/* Ruta donde está publicada la página de firma (raíz del sitio o carpeta).
+   Sin secretos: es una URL pública y se guarda sin cifrar. */
+const celularesFirmaPagina    = require('../ActivoFijo/consultas/celulares-firma-pagina');
 
 /* =========================================================
    RUTAS
@@ -419,7 +429,10 @@ const RUTAS_MODULOS = {
     activofijo_importar: { basePath: HTML_AF, archivo: 'importar.html', permiso: 'activofijo_importar', titulo: 'Importar Masivo - Activo Fijo' },
     /* Los teléfonos celulares viven en su propio módulo: el inventario
        general ya no permite darlos de alta. */
-    activofijo_celulares: { basePath: HTML_AF, archivo: 'celulares.html', permiso: 'celulares', titulo: 'Celulares' }
+    activofijo_celulares: { basePath: HTML_AF, archivo: 'celulares.html', permiso: 'celulares', titulo: 'Celulares' },
+    /* Alta asistida: lee el teléfono por USB con ADB y captura el resto a
+       mano. Reutiliza el permiso del módulo de celulares. */
+    activofijo_celulares_adb: { basePath: HTML_AF, archivo: 'celulares-adb.html', permiso: 'celulares', titulo: 'Alta de celulares por USB' }
 };
 
 async function navegarModuloEnVentana(win, modulo) {
@@ -1204,6 +1217,19 @@ ipcMain.handle('cel-inventario', async (_e, filtros) => {
     }
 });
 
+/* Ficha técnica del equipo: lo que el teléfono reportó por USB/ADB y que
+   sólo se consulta desde el botón "Ver detalle" del listado. Se exige el
+   mismo permiso que para ver el listado. */
+ipcMain.handle('cel-detalle-tecnico', async (_e, id) => {
+    const err = requerirPermiso(['cel:listado:ver', 'celulares'], 'cel:listado:ver');
+    if (err) return err;
+    try {
+        return await celularesDB.obtenerDetalleTecnico(id);
+    } catch (error) {
+        return { ok: false, mensaje: error.message };
+    }
+});
+
 ipcMain.handle('cel-obtener',    async (_e, id) => {
     const err = requerirPermiso(['cel:listado:ver', 'celulares'], 'cel:listado:ver');
     if (err) return err;
@@ -1222,28 +1248,51 @@ ipcMain.handle('cel-actualizar', async (_e, id, datos) => {
     return await celularesDB.actualizar(id, datos, usuarioActual?.IdUsuario);
 });
 
+/* Dar de baja, restaurar y purgar NUNCA deben rechazar la promesa: si la
+   capa de datos falla (permiso, FK, esquema incompleto) el renderer tiene
+   que recibir { ok:false, mensaje } y mostrarlo. Sin este try/catch el
+   error viajaba como rechazo y la pantalla sólo pintaba un mensaje vacío. */
 ipcMain.handle('cel-eliminar',   async (_e, id, motivo) => {
     const err = requerirSesion('cel:eliminar');
     if (err) return err;
-    return await celularesDB.eliminar(id, usuarioActual?.IdUsuario, motivo || null);
+    try {
+        return await celularesDB.eliminar(id, usuarioActual?.IdUsuario, motivo || null);
+    } catch (error) {
+        console.error('[Celulares] Error al eliminar:', error);
+        return { ok: false, mensaje: `No se pudo eliminar el teléfono: ${error.message}` };
+    }
 });
 
 ipcMain.handle('cel-restaurar',  async (_e, id) => {
     const err = requerirSesion('cel:restaurar');
     if (err) return err;
-    return await celularesDB.restaurar(id, usuarioActual?.IdUsuario);
+    try {
+        return await celularesDB.restaurar(id, usuarioActual?.IdUsuario);
+    } catch (error) {
+        console.error('[Celulares] Error al restaurar:', error);
+        return { ok: false, mensaje: `No se pudo restaurar el teléfono: ${error.message}` };
+    }
 });
 
 ipcMain.handle('cel-eliminar-definitivo', async (_e, id) => {
     const err = requerirSesion('cel:eliminar');
     if (err) return err;
-    return await celularesDB.eliminarDefinitivo(id, usuarioActual?.IdUsuario);
+    try {
+        return await celularesDB.eliminarDefinitivo(id, usuarioActual?.IdUsuario);
+    } catch (error) {
+        console.error('[Celulares] Error al eliminar definitivamente:', error);
+        return { ok: false, mensaje: `No se pudo eliminar definitivamente: ${error.message}` };
+    }
 });
 
 ipcMain.handle('cel-historial',  async (_e, id) => {
     const err = requerirSesion('cel:historial');
     if (err) return err;
-    return await celularesDB.historial(id);
+    try {
+        return await celularesDB.historial(id);
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo leer el historial: ${error.message}` };
+    }
 });
 
 /* ---------- stock de números (chips) y trazabilidad ---------- */
@@ -1269,6 +1318,16 @@ ipcMain.handle('cel-stock-baja', async (_e, datos) => {
     return await celularesDB.bajaNumero(datos || {}, usuarioActual?.IdUsuario);
 });
 
+ipcMain.handle('cel-stock-editar', async (_e, datos) => {
+    const err = requerirSesion('cel:stock:editar');
+    if (err) return err;
+    try {
+        return await celularesDB.actualizarStockNumero(datos || {}, usuarioActual?.IdUsuario);
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo actualizar el número: ${error.message}` };
+    }
+});
+
 ipcMain.handle('cel-numero-cambiar', async (_e, datos) => {
     const err = requerirSesion('cel:stock:cambiar');
     if (err) return err;
@@ -1282,6 +1341,169 @@ ipcMain.handle('cel-numero-movimientos', async (_e, filtros) => {
         return await celularesDB.movimientosNumero(filtros || {});
     } catch (error) {
         return { ok: false, mensaje: error.message };
+    }
+});
+
+/* ---------- bitácora de carga (control diario) ----------
+   Un renglón por teléfono y día: si se quedó cargando, si tiene carga
+   o si se quedó sin batería. La tabla la crea
+   scripts/celulares-bitacora.sql. */
+ipcMain.handle('cel-bitacora-listar', async (_e, filtros) => {
+    const err = requerirPermiso(['cel:bitacora:ver', 'cel:listado:ver', 'celulares'],
+        'cel:bitacora:ver');
+    if (err) return err;
+    try {
+        return await celularesDB.listarBitacora(filtros || {});
+    } catch (error) {
+        return { ok: false, mensaje: error.message };
+    }
+});
+
+ipcMain.handle('cel-bitacora-guardar', async (_e, datos) => {
+    const err = requerirSesion('cel:bitacora:editar');
+    if (err) return err;
+    try {
+        return await celularesDB.guardarBitacora(datos || {}, usuarioActual?.IdUsuario);
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo guardar la bitácora: ${error.message}` };
+    }
+});
+
+ipcMain.handle('cel-bitacora-eliminar', async (_e, id) => {
+    const err = requerirSesion('cel:bitacora:editar');
+    if (err) return err;
+    try {
+        return await celularesDB.eliminarBitacora(id);
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo quitar el registro: ${error.message}` };
+    }
+});
+
+/* Excel de UN día: es el reporte que se entrega al cierre del turno.
+   Sólo se exportan los renglones CAPTURADOS de ese día: si nadie
+   registró carga todavía, el reporte no se genera (no tiene sentido
+   entregar una hoja llena de "Sin registrar"). */
+ipcMain.handle('cel-bitacora-exportar', async (_e, filtros = {}) => {
+    const err = requerirPermiso(
+        ['cel:bitacora:exportar', 'cel:bitacora:ver', 'celulares'],
+        'cel:bitacora:exportar');
+    if (err) return err;
+    try {
+        const todas = await celularesDB.listarBitacora(filtros || {});
+        if (!Array.isArray(todas)) {
+            return { ok: false, mensaje: todas?.mensaje || 'No se pudo leer la bitácora del día.' };
+        }
+        const filas = todas.filter(f => f.EstadoCarga);
+        const dia = todas[0]?.Fecha
+            ? String(todas[0].Fecha).slice(0, 10)
+            : (filtros.fecha || new Date().toISOString().slice(0, 10));
+        if (!filas.length) {
+            return {
+                ok: false,
+                sinRegistros: true,
+                dia,
+                mensaje: `La bitácora del ${dia} no tiene registros de carga capturados. ` +
+                          'Registra al menos un equipo del día antes de exportar.'
+            };
+        }
+
+        const columnas = [
+            { header: 'Día', key: 'Fecha', width: 13 },
+            { header: 'Teléfono', key: 'NombreTelefono', width: 26 },
+            { header: 'Número', key: 'NoTelefono', width: 16 },
+            { header: 'Asignado a', key: 'UsuarioAsignado', width: 28 },
+            { header: 'Estado de carga', key: 'EstadoCarga', width: 18 },
+            { header: 'Notas', key: 'Notas', width: 40 },
+            { header: 'Registrado por', key: 'Usuario', width: 24 },
+            { header: 'Registrado el', key: 'FechaRegistro', width: 20 }
+        ];
+
+        const libro = new ExcelJS.Workbook();
+        libro.creator = 'Inventario Equipos';
+        libro.created = new Date();
+        const hoja = libro.addWorksheet('Bitácora', {
+            views: [{ state: 'frozen', ySplit: 4 }]
+        });
+        hoja.columns = columnas.map(c => ({ key: c.key, width: c.width }));
+
+        const conCarga    = filas.filter(f => f.EstadoCarga === 'Con carga').length;
+        const sinCarga    = filas.filter(f => f.EstadoCarga === 'Sin carga').length;
+        const enCarga     = filas.filter(f => f.EstadoCarga === 'En carga').length;
+        /* Pendientes del día: equipos activos que nadie registró. Van en
+           el encabezado como aviso, pero NO como renglones del Excel. */
+        const sinRegistro = Math.max(0, todas.length - filas.length);
+
+        hoja.mergeCells(1, 1, 1, columnas.length);
+        hoja.getCell(1, 1).value = `BITÁCORA DE CARGA · ${dia}`;
+        hoja.getCell(1, 1).font = { name: 'Poppins', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
+        hoja.getCell(1, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+        hoja.getCell(1, 1).alignment = { vertical: 'middle' };
+        hoja.getRow(1).height = 30;
+
+        hoja.mergeCells(2, 1, 2, columnas.length);
+        hoja.getCell(2, 1).value =
+            `Con carga ${conCarga} · En carga ${enCarga} · Sin carga ${sinCarga} · ` +
+            `${filas.length} registrados de ${todas.length} teléfonos · ` +
+            `Sin registrar ${sinRegistro} (no incluidos) · ` +
+            `Generado ${new Date().toLocaleString('es-MX')}`;
+        hoja.getCell(2, 1).font = { name: 'Poppins', size: 10, color: { argb: 'FF475569' }, italic: true };
+        hoja.getCell(2, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
+        hoja.getCell(2, 1).alignment = { vertical: 'middle', wrapText: true };
+        hoja.getRow(2).height = 24;
+
+        hoja.addRow([]);
+        const filaEncabezados = hoja.addRow(columnas.map(c => c.header));
+        filaEncabezados.height = 28;
+        filaEncabezados.eachCell(celda => {
+            celda.font = { name: 'Poppins', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+            celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } };
+            celda.alignment = { vertical: 'middle', wrapText: true };
+            celda.border = { bottom: { style: 'medium', color: { argb: 'FF14B8A6' } } };
+        });
+
+        const TONO_ESTADO = {
+            'Con carga': 'FFECFDF5',
+            'Sin carga': 'FFFEF2F2',
+            'En carga':  'FFFFFBEB'
+        };
+        filas.forEach(fila => {
+            const row = hoja.addRow(columnas.map(c => {
+                if (c.key === 'Fecha') return dia;
+                if (c.key === 'EstadoCarga') return fila.EstadoCarga || 'Sin registrar';
+                return fila[c.key] ?? '';
+            }));
+            row.height = 22;
+            const tono = TONO_ESTADO[fila.EstadoCarga];
+            row.eachCell({ includeEmpty: true }, celda => {
+                celda.font = { name: 'Poppins', size: 10, color: { argb: 'FF334155' } };
+                celda.alignment = { vertical: 'top', wrapText: true };
+                celda.border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
+                if (tono) celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: tono } };
+            });
+        });
+
+        hoja.autoFilter = {
+            from: { row: 4, column: 1 },
+            to: { row: hoja.rowCount, column: columnas.length }
+        };
+        hoja.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+
+        const carpetaDescargas = path.join(os.homedir(), 'Downloads');
+        const { canceled, filePath } = await dialog.showSaveDialog({
+            title: 'Exportar bitácora del día',
+            defaultPath: path.join(
+                fs.existsSync(carpetaDescargas) ? carpetaDescargas : os.homedir(),
+                `Bitacora_Carga_${dia}.xlsx`
+            ),
+            filters: [{ name: 'Libro de Excel', extensions: ['xlsx'] }]
+        });
+        if (canceled || !filePath) return { ok: false, cancelado: true };
+
+        await libro.xlsx.writeFile(filePath);
+        return { ok: true, ruta: filePath, dia, filas: filas.length };
+    } catch (error) {
+        console.error('[Celulares] Error exportando la bitácora:', error);
+        return { ok: false, mensaje: `No se pudo exportar la bitácora: ${error.message}` };
     }
 });
 
@@ -1321,6 +1543,265 @@ ipcMain.handle('cel-catalogo-eliminar', async (_e, clave, id) => {
     return await celularesDB.eliminarCatalogo(clave, id);
 });
 
+/* ---------- gerente y coordinador por cartera ---------- */
+ipcMain.handle('cel-responsables-carteras', async () => {
+    const err = requerirPermiso(['cel:cat:ver', 'celulares'], 'cel:cat:ver');
+    if (err) return err;
+    try {
+        return { ok: true, filas: await celularesDB.responsablesCarteras() };
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudieron leer los responsables por cartera: ${error.message}` };
+    }
+});
+
+ipcMain.handle('cel-responsables-cartera-guardar', async (_e, datos) => {
+    const err = requerirSesion('cel:cat:editar');
+    if (err) return err;
+    try {
+        return await celularesDB.guardarResponsablesCartera(datos || {});
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudieron guardar los responsables: ${error.message}` };
+    }
+});
+
+/* ---------- líneas del teléfono (WhatsApp normal / Business) ---------- */
+/* La lectura va dentro del equipo (cel-obtener ya devuelve Lineas), pero el
+   modal de edición también pide sólo las líneas al abrirse, sin recargar
+   todo el listado. */
+ipcMain.handle('cel-lineas-listar', async (_e, idCelular) => {
+    const err = requerirPermiso(['cel:listado:ver', 'celulares'], 'cel:listado:ver');
+    if (err) return err;
+    try {
+        return { ok: true, filas: await celularesDB.lineasDeCelular(idCelular) };
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudieron leer las líneas: ${error.message}` };
+    }
+});
+
+/* ---------- firma digital de la responsiva ---------- */
+/* La firma se captura en la página del cliente contra ESTA base; aquí sólo
+   se crea la solicitud, se consulta el estado y se cancela. */
+ipcMain.handle('cel-firma-solicitar', async (_e, idCelular, datos) => {
+    const err = requerirPermiso(['cel:firma:gestionar', 'cel:editar', 'celulares'],
+        'cel:firma:gestionar');
+    if (err) return err;
+    try {
+        /* Si el teléfono todavía no tiene responsiva, el backend la genera en
+           este momento: el logo sale de Formatos, igual que en "Ver PDF". */
+        const logo = leerLogoPDF();
+        return await celularesDB.solicitarFirma(idCelular, {
+            ...(datos || {}),
+            logo: logo ? logo.bytes : null
+        }, usuarioActual?.IdUsuario);
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo solicitar la firma: ${error.message}` };
+    }
+});
+
+ipcMain.handle('cel-firma-listar', async (_e, idCelular) => {
+    const err = requerirPermiso(['cel:listado:ver', 'cel:pdf', 'celulares'], 'cel:listado:ver');
+    if (err) return err;
+    try {
+        /* Al consultar el estado de la firma se aprovecha para estamparla en
+           la responsiva: la respuesta ya viaja con la versión firmada. */
+        await sellarFirmaDeCelular(idCelular);
+        return { ok: true, filas: await celularesDB.listarFirmas(idCelular) };
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudieron leer las firmas: ${error.message}` };
+    }
+});
+
+ipcMain.handle('cel-firma-pendientes', async (_e, filtros) => {
+    const err = requerirPermiso(['cel:listado:ver', 'celulares'], 'cel:listado:ver');
+    if (err) return err;
+    try {
+        return { ok: true, ...(await celularesDB.pendientesFirma(filtros || {})) };
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudieron leer las firmas pendientes: ${error.message}` };
+    }
+});
+
+ipcMain.handle('cel-firma-cancelar', async (_e, idFirma, motivo) => {
+    const err = requerirPermiso(['cel:firma:gestionar', 'celulares'],
+        'cel:firma:gestionar');
+    if (err) return err;
+    try {
+        return await celularesDB.cancelarFirma(idFirma, usuarioActual?.IdUsuario, motivo || null);
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo cancelar la firma: ${error.message}` };
+    }
+});
+
+/* Abre la liga de firma en el navegador del sistema. El renderer nunca
+   recibe la URL del servidor como algo ejecutable: sólo se abre. */
+ipcMain.handle('cel-firma-abrir', async (_e, url) => {
+    const err = requerirPermiso(['cel:listado:ver', 'celulares'], 'cel:listado:ver');
+    if (err) return err;
+    try {
+        const destino = String(url || celularesDB.urlPaginaFirma() || '').trim();
+        if (!/^https?:\/\//i.test(destino)) {
+            return { ok: false, mensaje: 'La liga de firma no es válida.' };
+        }
+        await shell.openExternal(destino);
+        return { ok: true };
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo abrir la liga de firma: ${error.message}` };
+    }
+});
+
+/* ---------- correo de la liga de firma ----------
+   El destinatario lo captura el usuario del sistema: aquí sólo se valida y
+   se manda. La configuración SMTP se guarda cifrada, nunca en el renderer. */
+ipcMain.handle('cel-firma-enviar-correo', async (_e, idFirma, correo) => {
+    const err = requerirPermiso(['cel:firma:gestionar', 'celulares'],
+        'cel:firma:gestionar');
+    if (err) return err;
+    try {
+        return await celularesCorreo.enviarFirmaPorCorreo(
+            idFirma, correo, usuarioActual?.IdUsuario);
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo enviar el correo: ${error.message}` };
+    }
+});
+
+/* Estado del correo saliente: dice si está configurado y cuál es el
+   remitente. No incluye la contraseña ni la devuelve nunca. */
+ipcMain.handle('cel-correo-estado', async () => {
+    const err = requerirPermiso(['cel:firma:gestionar', 'celulares'],
+        'cel:firma:gestionar');
+    if (err) return err;
+    try {
+        return { ok: true, ...celularesCorreo.estadoCorreo() };
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo leer la configuración del correo: ${error.message}` };
+    }
+});
+
+ipcMain.handle('cel-correo-configurar', async (_e, datos) => {
+    const err = requerirPermiso(['cel:firma:gestionar', 'celulares'],
+        'cel:firma:gestionar');
+    if (err) return err;
+    try {
+        return await celularesCorreo.configurarCorreo(datos || {});
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo guardar la configuración del correo: ${error.message}` };
+    }
+});
+
+ipcMain.handle('cel-correo-probar', async () => {
+    const err = requerirPermiso(['cel:firma:gestionar', 'celulares'],
+        'cel:firma:gestionar');
+    if (err) return err;
+    try {
+        return await celularesCorreo.probarCorreo();
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo probar el correo: ${error.message}` };
+    }
+});
+
+/* ---------- ruta de la página pública de firma ----------
+   Dónde quedó publicada FirmaCelular.html (raíz del sitio o una carpeta).
+   Se lee en cada llamada, así que guardarla aplica al instante: no hay que
+   reiniciar la app ni tocar variables de entorno. */
+ipcMain.handle('cel-firma-pagina-estado', async () => {
+    const err = requerirPermiso(['cel:firma:gestionar', 'celulares'],
+        'cel:firma:gestionar');
+    if (err) return err;
+    try {
+        const config = celularesDB.configPaginaFirma();
+        return {
+            ok: true,
+            estado: {
+                ...config,
+                urlPagina: celularesDB.urlPaginaFirma(),
+                handler: celularesFirmaPagina.RUTA_HANDLER
+            }
+        };
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo leer la ruta de la página de firma: ${error.message}` };
+    }
+});
+
+ipcMain.handle('cel-firma-pagina-guardar', async (_e, datos) => {
+    const err = requerirPermiso(['cel:firma:gestionar', 'celulares'],
+        'cel:firma:gestionar');
+    if (err) return err;
+    try {
+        return celularesDB.guardarPaginaFirma(datos || {});
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo guardar la ruta: ${error.message}` };
+    }
+});
+
+/* Prueba real: pide la página y el handler con un token que no existe.
+   Así se distingue «falta subir el archivo» de «el hosting no compila». */
+ipcMain.handle('cel-firma-pagina-probar', async (_e, datos) => {
+    const err = requerirPermiso(['cel:firma:gestionar', 'celulares'],
+        'cel:firma:gestionar');
+    if (err) return err;
+    try {
+        return await celularesDB.probarPaginaFirma(datos || null);
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo probar la página de firma: ${error.message}` };
+    }
+});
+
+/* =========================================================
+   IPC: ALTA DE CELULARES POR USB (ADB)
+   ---------------------------------------------------------
+   Canales claros por responsabilidad:
+     adb:*  → hablan con el teléfono (no tocan la base)
+     db:*   → hablan con SQL Server (no tocan ADB)
+   El renderer sólo ve estos canales a través del preload.
+   ========================================================= */
+ipcMain.handle('adb:list-devices', async () => {
+    /* Dar de alta un celular requiere el mismo permiso que capturarlo. */
+    const err = requerirPermiso(['cel:crear', 'celulares'], 'cel:crear');
+    if (err) return err;
+    try {
+        return await celularesAdb.listarDispositivos();
+    } catch (error) {
+        return { ok: false, codigo: 'ADB_ERROR', mensaje: error.message };
+    }
+});
+
+ipcMain.handle('adb:read-properties', async (_e, serie, modo) => {
+    const err = requerirPermiso(['cel:crear', 'cel:editar', 'celulares'], 'cel:crear');
+    if (err) return err;
+    try {
+        /* `modo` es 'adb' o 'fastboot'. Si no llega, la capa ADB decide:
+           intenta adb y, si el teléfono está en el bootloader, prueba
+           fastboot. */
+        return await celularesAdb.leerPropiedades(serie, modo);
+    } catch (error) {
+        return { ok: false, codigo: 'ADB_ERROR', mensaje: error.message };
+    }
+});
+
+ipcMain.handle('db:load-catalogs', async () => {
+    const err = requerirPermiso(['cel:crear', 'cel:cat:ver', 'celulares'], 'cel:crear');
+    if (err) return err;
+    return await celularesAdbDB.cargarCatalogos();
+});
+
+ipcMain.handle('db:map-celular', async (_e, detectado) => {
+    const err = requerirPermiso(['cel:crear', 'cel:editar', 'celulares'], 'cel:crear');
+    if (err) return err;
+    return await celularesAdbDB.mapearDetectado(detectado || {});
+});
+
+ipcMain.handle('db:buscar-serie', async (_e, serie) => {
+    const err = requerirPermiso(['cel:crear', 'cel:editar', 'celulares'], 'cel:crear');
+    if (err) return err;
+    return await celularesAdbDB.buscarPorSerie(serie);
+});
+
+ipcMain.handle('db:save-celular', async (_e, datos) => {
+    const err = requerirSesion('cel:crear');
+    if (err) return err;
+    return await celularesAdbDB.guardarCelular(datos || {}, usuarioActual?.IdUsuario);
+});
+
 /* ---------- PDF de la responsiva de celular ---------- */
 async function construirPDFCelular(idCelular) {
     /* Nombre completo del usuario del sistema (antes se imprimía la
@@ -1334,7 +1815,18 @@ async function construirPDFCelular(idCelular) {
     if (!datos) return { ok: false, mensaje: 'Teléfono no encontrado.' };
     /* Sin logo el PDF se genera igual: conserva el recuadro "LOGOTIPO". */
     const logo = leerLogoPDF();
-    const pdf = await celularPDF.generarPDFResponsivaCelular({ ...datos, logo: logo ? logo.bytes : null });
+    /* Si el responsable ya firmó, el PDF sale con su firma estampada en
+       RECIBE. Antes "Ver PDF" y "Guardar PDF" armaban SIEMPRE el documento
+       sin firma: se imprimía la responsiva en blanco aunque el teléfono
+       estuviera firmado. `firmaVigente` sólo entrega la firma de la versión
+       vigente, así que una asignación nueva no arrastra la firma anterior. */
+    const vigente = await celularesDB.firmaVigente(idCelular).catch(() => null);
+    const pdf = await celularPDF.generarPDFResponsivaCelular({
+        ...datos,
+        logo: logo ? logo.bytes : null,
+        firma: vigente ? vigente.firma : null,
+        fechaRecibe: vigente ? vigente.fechaFirma : null
+    });
     return { ok: true, bytes: pdf.bytes, nombreArchivo: pdf.nombreArchivo };
 }
 
@@ -1384,6 +1876,32 @@ ipcMain.handle('cel-guardar-pdf', async (_e, idCelular) => {
 });
 
 /* ---------- Versiones de responsivas firmadas de celulares ---------- */
+
+/* Estampar en el PDF la firma que se capturó en el teléfono, como VERSIÓN
+   NUEVA (botón explícito "Guardar copia firmada").
+
+   Ojo: esto ESCRIBE en la base, así que ya NO se llama al abrir el listado
+   ni el modal de versiones. Antes se invocaba en cada lectura y, como la
+   comparación de fechas nunca se cumplía (la firma se guarda en UTC y la
+   versión en hora de México), cada clic creaba otra versión: la tabla se
+   llenaba sola con sólo ver la responsiva. Abrir y descargar ahora arman el
+   PDF sellado en memoria (responsivaFirmadaEnMemoria) sin escribir nada. */
+async function sellarFirmaDeCelular(idCelular) {
+    try {
+        const logo = leerLogoPDF();
+        const res = await celularesDB.sellarResponsivaFirmada(
+            idCelular, usuarioActual?.IdUsuario, { logo: logo ? logo.bytes : null });
+        if (res && res.ok === false && !res.omitido) {
+            console.warn('[Celulares] No se pudo estampar la firma:', res.mensaje);
+        }
+        return res;
+    } catch (error) {
+        console.warn('[Celulares] No se pudo estampar la firma:', error.message);
+        return null;
+    }
+}
+
+/* Sólo lectura: ver el modal de versiones NUNCA debe escribir. */
 ipcMain.handle('cel-responsivas-listar', async (_e, idCelular) => {
     const err = requerirSesion('cel:pdf');
     if (err) return err;
@@ -1437,12 +1955,23 @@ ipcMain.handle('cel-responsiva-subir', async (event, idCelular) => {
 async function entregarVersionResponsivaFirmada(idCelular, idVersion, abrir) {
     const documento = await celularesDB.obtenerResponsivaVersion(idCelular, idVersion);
     if (!documento) return { ok: false, mensaje: 'No se encontró esa versión de la responsiva.' };
-    const contenido = Buffer.isBuffer(documento.Contenido)
+    let contenido = Buffer.isBuffer(documento.Contenido)
         ? documento.Contenido
         : Buffer.from(documento.Contenido || []);
     if (contenido.subarray(0, 5).toString('ascii') !== '%PDF-') {
         return { ok: false, mensaje: 'La versión almacenada no contiene un PDF válido.' };
     }
+
+    /* La firma se estampa AL MOMENTO de abrir o descargar, en memoria: es lo
+       que garantiza que el documento que ve el usuario tenga el trazo sin
+       escribir una versión nueva en la base. Si esa versión no tiene firma
+       digital, se entrega el PDF guardado tal cual. */
+    const logo = leerLogoPDF();
+    const sellada = await celularesDB.responsivaFirmadaEnMemoria(idCelular, idVersion, {
+        logo: logo ? logo.bytes : null,
+        idUsuario: usuarioActual?.IdUsuario
+    }).catch(() => null);
+    if (sellada && sellada.bytes) contenido = sellada.bytes;
 
     if (abrir) {
         const rutaTemporal = path.join(os.tmpdir(),
@@ -1470,6 +1999,9 @@ ipcMain.handle('cel-responsiva-abrir', async (_e, idCelular, idVersion) => {
     const err = requerirSesion('cel:pdf');
     if (err) return err;
     try {
+        /* Por si se abre la responsiva sin pasar por el listado: así la
+           versión que se muestra ya trae la firma estampada. */
+        await sellarFirmaDeCelular(idCelular);
         return await entregarVersionResponsivaFirmada(idCelular, idVersion, true);
     } catch (error) {
         console.error('Error abriendo responsiva firmada de celular:', error);
@@ -1481,6 +2013,7 @@ ipcMain.handle('cel-responsiva-guardar', async (_e, idCelular, idVersion) => {
     const err = requerirSesion('cel:pdf');
     if (err) return err;
     try {
+        await sellarFirmaDeCelular(idCelular);
         return await entregarVersionResponsivaFirmada(idCelular, idVersion, false);
     } catch (error) {
         console.error('Error descargando responsiva firmada de celular:', error);

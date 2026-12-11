@@ -8,3 +8,12 @@ dist/
 # Local database credentials and app configuration must never be committed.
 src/js/db/db-credentials.dat
 src/js/db/*.local.js
+
+# Binarios de ADB empaquetados en Extras/ (adb.exe, fastboot.exe y las DLL),
+# hoy dentro de la subcarpeta Extras/platform-tools/ tal como los distribuye
+# Google. SÍ se versionan: viajan dentro del instalador (build.extraResources)
+# y así el equipo destino no necesita Android Platform Tools. Si prefieres no
+# cargarlos en el repositorio, descomenta las dos líneas siguientes y copia
+# los archivos a Extras/platform-tools/ antes de cada "npm run dist".
+# Extras/**/*.exe
+# Extras/**/*.dll

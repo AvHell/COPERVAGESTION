@@ -14,6 +14,14 @@ let puestos          = [];
 let puestosEntrega   = [];
 let usuariosEntrega  = [];
 let usuariosAsignados = [];
+/* Personas del catálogo ya enriquecidas con sus carteras (tabla puente
+   ActivoFijoUsuariosCarteras). Es la única fuente del buscador de personas. */
+let personas = [];
+let personaElegida = null;
+/* Últimos valores puestos por el autollenado: si el usuario no los cambió a
+   mano, al elegir otra cartera se pueden reemplazar sin pisar su captura. */
+let puestoAutollenado = '';
+let correoAutollenado = '';
 let catalogosResponsiva = {};
 let modoEdicion      = false;
 let idEditando       = null;
@@ -69,7 +77,12 @@ const notaEstatus      = document.getElementById('nota-estatus');
 const selMotivo        = document.getElementById('motivo');
 const selProyecto      = document.getElementById('proyecto');
 const selDescripcion   = document.getElementById('descripcion');
+/* Persona que recibe: un solo input con coincidencias. El nombre elegido se
+   guarda en `#nombre-recibe` (hidden) para no tocar el resto del formulario. */
 const inpNombreRecibe  = document.getElementById('nombre-recibe');
+const inpPersonaBuscar = document.getElementById('persona-buscar');
+const panelPersonas    = document.getElementById('persona-coincidencias');
+const contCarteraChips = document.getElementById('cartera-chips');
 const selPuestoRecibe  = document.getElementById('puesto-recibe');
 const inpCorreoRecibe  = document.getElementById('correo-recibe');
 const selCartera       = document.getElementById('cartera');
@@ -80,7 +93,6 @@ const inpObservaciones = document.getElementById('observaciones');
 const infoActivo       = document.getElementById('info-activo');
 const btnCatalogosResp = document.getElementById('btn-catalogos-responsiva');
 const inpBuscarActivo        = document.getElementById('buscar-activo');
-const inpBuscarNombreRecibe  = document.getElementById('buscar-nombre-recibe');
 const inpBuscarNombreEntrega = document.getElementById('buscar-nombre-entrega');
 
 /* =========================================================
@@ -165,8 +177,185 @@ function conectarBuscadorSelect(input, select) {
     });
 }
 
+/* =========================================================
+   BUSCADOR DE PERSONAS (un solo input, con coincidencias)
+   ---------------------------------------------------------
+   Antes había DOS controles para lo mismo: un <select> con todo el
+   catálogo de usuarios y un input aparte que sólo ocultaba opciones.
+   Ahora hay un único input: escribe nombre, cartera o correo y se
+   despliegan las coincidencias; al elegir una, se llenan solos el
+   puesto, el correo y la cartera (o los chips, si atiende varias).
+   ========================================================= */
+const MAX_COINCIDENCIAS_PERSONA = 40;
+
+function personaPorNombre(nombre) {
+    const buscado = normalizarBusqueda(nombre);
+    if (!buscado) return null;
+    return personas.find(p => normalizarBusqueda(p.Nombre) === buscado) || null;
+}
+
+/* Lo que se compara con lo que escribe el usuario: nombre, correos y el
+   nombre de cada cartera que atiende. */
+function textoBuscablePersona(p) {
+    return normalizarBusqueda([
+        p?.Nombre,
+        p?.Correo,
+        ...(p?.Carteras || []).flatMap(c => [c.Cartera, c.Correo])
+    ].filter(Boolean).join(' '));
+}
+
+function coincidenciasPersona(texto) {
+    const q = normalizarBusqueda(texto);
+    const lista = q ? personas.filter(p => textoBuscablePersona(p).includes(q)) : personas.slice();
+    /* Quien empieza con lo escrito va primero: es lo que se busca al teclear. */
+    return lista
+        .sort((a, b) => {
+            const ia = q && normalizarBusqueda(a.Nombre).startsWith(q) ? 0 : 1;
+            const ib = q && normalizarBusqueda(b.Nombre).startsWith(q) ? 0 : 1;
+            return ia - ib || String(a.Nombre).localeCompare(String(b.Nombre), 'es');
+        })
+        .slice(0, MAX_COINCIDENCIAS_PERSONA);
+}
+
+function ocultarCoincidenciasPersonas() {
+    if (!panelPersonas) return;
+    panelPersonas.classList.add('oculto');
+    inpPersonaBuscar?.setAttribute('aria-expanded', 'false');
+}
+
+function pintarCoincidenciasPersonas() {
+    if (!panelPersonas) return;
+    const lista = coincidenciasPersona(inpPersonaBuscar?.value || '');
+    if (!lista.length) {
+        panelPersonas.innerHTML = '<li class="persona-vacia">Sin coincidencias. Revisa el catálogo <b>Usuarios asignados</b>.</li>';
+    } else {
+        panelPersonas.innerHTML = lista.map(p => {
+            const carteras = (p.Carteras || []).map(c => c.Cartera).filter(Boolean);
+            const detalle = [
+                carteras.length ? carteras.join(' · ') : 'Sin cartera registrada todavía',
+                p.Correo || ''
+            ].filter(Boolean).join(' — ');
+            return `<li class="persona-opcion" role="option" aria-selected="false"
+                        data-nombre="${escaparHTML(p.Nombre)}">
+                        <span class="persona-opcion-nombre">${escaparHTML(p.Nombre)}</span>
+                        <span class="persona-opcion-detalle">${escaparHTML(detalle)}</span>
+                    </li>`;
+        }).join('');
+    }
+    panelPersonas.classList.remove('oculto');
+    inpPersonaBuscar?.setAttribute('aria-expanded', 'true');
+}
+
+/* Chips de cartera: sólo aparecen cuando la persona atiende más de una, que
+   es el caso en que hay que decidir a cuál va esta responsiva. */
+function pintarChipsCartera(lista) {
+    if (!contCarteraChips) return;
+    const carterasPersona = Array.isArray(lista) ? lista : [];
+    if (carterasPersona.length < 2) {
+        contCarteraChips.innerHTML = '';
+        contCarteraChips.classList.add('oculto');
+        return;
+    }
+    contCarteraChips.innerHTML =
+        `<span class="cartera-chips-etiqueta">Atiende ${carterasPersona.length} carteras:</span>` +
+        carterasPersona.map(c => {
+            const activo = String(c.IdCartera) === String(selCartera.value);
+            return `<button type="button" class="cartera-chip${activo ? ' activo' : ''}"
+                        data-id-cartera="${escaparHTML(c.IdCartera)}">${escaparHTML(c.Cartera)}</button>`;
+        }).join('');
+    contCarteraChips.classList.remove('oculto');
+}
+
+/* Aplica la cartera elegida a los campos del formulario. Puesto y correo sólo
+   se sobrescriben si siguen con el valor que puso el autollenado (o vacíos):
+   así nunca se pisa una captura manual. */
+function aplicarCarteraPersona(cartera) {
+    if (!cartera) return;
+    if (cartera.IdCartera != null &&
+        [...selCartera.options].some(o => String(o.value) === String(cartera.IdCartera))) {
+        selCartera.value = String(cartera.IdCartera);
+    }
+    if (cartera.IdPuesto != null &&
+        [...selPuestoRecibe.options].some(o => String(o.value) === String(cartera.IdPuesto))) {
+        if (!selPuestoRecibe.value || selPuestoRecibe.value === puestoAutollenado) {
+            selPuestoRecibe.value = String(cartera.IdPuesto);
+            puestoAutollenado = selPuestoRecibe.value;
+        }
+    }
+    if (cartera.Correo) {
+        const actual = inpCorreoRecibe.value.trim();
+        if (!actual || actual === correoAutollenado) {
+            inpCorreoRecibe.value = cartera.Correo;
+            correoAutollenado = cartera.Correo;
+        }
+    }
+}
+
+function autollenarDesdePersona(persona) {
+    const carterasPersona = persona?.Carteras || [];
+    pintarChipsCartera(carterasPersona);
+    const principal = carterasPersona.find(c => c.Predeterminada) || carterasPersona[0] || null;
+    if (principal) aplicarCarteraPersona(principal);
+}
+
+/* Selección definitiva de la persona (clic, Enter o carga de una responsiva). */
+function elegirPersona(nombre) {
+    const texto = String(nombre ?? '').trim();
+    personaElegida = personaPorNombre(texto) || (texto ? { Nombre: texto, Carteras: [] } : null);
+    inpNombreRecibe.value = personaElegida?.Nombre || '';
+    if (inpPersonaBuscar && inpPersonaBuscar.value !== inpNombreRecibe.value) {
+        inpPersonaBuscar.value = inpNombreRecibe.value;
+    }
+    ocultarCoincidenciasPersonas();
+    autollenarDesdePersona(personaElegida);
+}
+
+if (inpPersonaBuscar) {
+    inpPersonaBuscar.addEventListener('input', () => {
+        /* Si lo escrito ya no es la persona elegida, se invalida la selección
+           hasta escoger una coincidencia: no se guarda un nombre a medias. */
+        if (normalizarBusqueda(inpPersonaBuscar.value) !== normalizarBusqueda(inpNombreRecibe.value)) {
+            inpNombreRecibe.value = '';
+            personaElegida = null;
+        }
+        pintarCoincidenciasPersonas();
+    });
+    inpPersonaBuscar.addEventListener('focus', pintarCoincidenciasPersonas);
+    inpPersonaBuscar.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { ocultarCoincidenciasPersonas(); return; }
+        if (e.key !== 'Enter') return;
+        /* Enter elige la primera coincidencia; nunca envía el formulario. */
+        e.preventDefault();
+        const primera = panelPersonas?.querySelector('.persona-opcion');
+        if (primera && !panelPersonas.classList.contains('oculto')) {
+            elegirPersona(primera.getAttribute('data-nombre'));
+        } else if (inpPersonaBuscar.value.trim()) {
+            elegirPersona(inpPersonaBuscar.value);
+        }
+    });
+    document.addEventListener('click', (e) => {
+        if (!panelPersonas || panelPersonas.classList.contains('oculto')) return;
+        if (panelPersonas.contains(e.target) || e.target === inpPersonaBuscar) return;
+        ocultarCoincidenciasPersonas();
+    });
+}
+
+panelPersonas?.addEventListener('click', (e) => {
+    const opcion = e.target.closest('.persona-opcion');
+    if (opcion) elegirPersona(opcion.getAttribute('data-nombre'));
+});
+
+contCarteraChips?.addEventListener('click', (e) => {
+    const chip = e.target.closest('.cartera-chip');
+    if (!chip) return;
+    const cartera = (personaElegida?.Carteras || [])
+        .find(c => String(c.IdCartera) === chip.getAttribute('data-id-cartera'));
+    if (!cartera) return;
+    aplicarCarteraPersona(cartera);
+    pintarChipsCartera(personaElegida.Carteras);
+});
+
 conectarBuscadorSelect(inpBuscarActivo, selActivo);
-conectarBuscadorSelect(inpBuscarNombreRecibe, inpNombreRecibe);
 conectarBuscadorSelect(inpBuscarNombreEntrega, selNombreEntrega);
 
 function mostrarMensaje(texto, tipo) {
@@ -276,20 +465,17 @@ function aplicarReglasActivo(activo) {
 /* =========================================================
    CARGAR CATÁLOGOS AUXILIARES
    ========================================================= */
-/* Llena el DDL de "quién recibe" con el catálogo Usuarios asignados.
-   Si el valor guardado ya no está activo en el catálogo se conserva como
-   opción histórica para no perder el dato al editar. */
+/* Deja seleccionada a la persona que recibe. Si el valor guardado ya no
+   está activo en el catálogo se respeta tal cual (no se pierde el dato al
+   editar) pero sin carteras conocidas: el autollenado simplemente no aplica. */
 function poblarUsuariosAsignados(valorSeleccionado = '') {
-    const valor = String(valorSeleccionado ?? '');
-    const opciones = usuariosAsignados.map(x => `<option value="${escaparHTML(x.Nombre)}">${escaparHTML(x.Nombre)}</option>`).join('');
-    const faltaHistorico = valor && !usuariosAsignados.some(x => String(x.Nombre) === valor);
-    inpNombreRecibe.innerHTML = '<option value="">— Seleccionar usuario —</option>' +
-        opciones +
-        (faltaHistorico
-            ? `<option value="${escaparHTML(valor)}" selected>${escaparHTML(valor)} (no está en el catálogo)</option>`
-            : '');
+    const valor = String(valorSeleccionado ?? '').trim();
     inpNombreRecibe.value = valor;
-    filtrarOpciones(inpNombreRecibe, inpBuscarNombreRecibe?.value);
+    if (inpPersonaBuscar) inpPersonaBuscar.value = valor;
+    personaElegida = personaPorNombre(valor);
+    ocultarCoincidenciasPersonas();
+    if (personaElegida) autollenarDesdePersona(personaElegida);
+    else pintarChipsCartera([]);
 }
 
 async function cargarCatalogos() {
@@ -305,7 +491,7 @@ async function cargarCatalogos() {
             areaEntrega: selAreaEntrega.value,
             nombreRecibe: inpNombreRecibe.value
         };
-        const [c, motivos, proyectos, descripciones, areas, usuarios, puestosLista, puestosEntregaLista, usuariosAsignadosLista] = await Promise.all([
+        const [c, motivos, proyectos, descripciones, areas, usuarios, puestosLista, puestosEntregaLista, usuariosAsignadosLista, personasLista] = await Promise.all([
             window.api.activoFijo.responsivas.listarCarteras(),
             window.api.activoFijo.responsivas.listarCatalogo('motivosResponsiva'),
             window.api.activoFijo.responsivas.listarCatalogo('proyectosResponsiva'),
@@ -314,9 +500,13 @@ async function cargarCatalogos() {
             window.api.activoFijo.responsivas.listarUsuariosEntrega(),
             window.api.activoFijo.responsivas.listarCatalogo('puestos'),
             window.api.activoFijo.responsivas.listarCatalogo('puestosEntregaResponsiva'),
-            window.api.activoFijo.responsivas.listarCatalogo('usuariosAsignados')
+            window.api.activoFijo.responsivas.listarCatalogo('usuariosAsignados'),
+            /* Personas + carteras/puesto/correo (tabla puente N:M). Si la tabla
+               no está aplicada, el backend devuelve las personas sin carteras
+               y todo sigue funcionando como antes. */
+            window.api.activoFijo.responsivas.listarPersonas()
         ]);
-        const listas = [c, motivos, proyectos, descripciones, areas, usuarios, puestosLista, puestosEntregaLista, usuariosAsignadosLista];
+        const listas = [c, motivos, proyectos, descripciones, areas, usuarios, puestosLista, puestosEntregaLista, usuariosAsignadosLista, personasLista];
         const errorCarga = listas.find(lista => !Array.isArray(lista));
         if (errorCarga) throw new Error(errorCarga?.mensaje || 'El servidor devolvió datos inválidos para los catálogos.');
         carteras = c;
@@ -324,6 +514,7 @@ async function cargarCatalogos() {
         puestosEntrega = puestosEntregaLista;
         usuariosEntrega = usuarios;
         usuariosAsignados = usuariosAsignadosLista;
+        personas = personasLista;
         catalogosResponsiva = {
             motivosResponsiva: motivos,
             proyectosResponsiva: proyectos,
@@ -698,8 +889,20 @@ const CATALOGOS_INLINE_RESPONSIVA = {
         lista: () => usuariosAsignados,
         etiqueta: 'Nombre completo del usuario', placeholder: 'Ej. Juan Pérez López',
         after: (id, datos) => {
-            limpiarBuscadorSelect(inpBuscarNombreRecibe, inpNombreRecibe);
-            poblarUsuariosAsignados(datos.Nombre);
+            /* La persona recién creada entra al buscador con sus datos vacíos:
+               su cartera/puesto/correo se aprenden al guardar la responsiva. */
+            const nombre = String(datos?.Nombre ?? '').trim();
+            if (nombre && !personaPorNombre(nombre)) {
+                personas.push({
+                    IdUsuarioAsignado: id ?? null,
+                    Nombre: nombre,
+                    Carteras: [],
+                    IdCartera: null, Cartera: null,
+                    IdPuesto: null,  Puesto: null,
+                    Correo: null
+                });
+            }
+            poblarUsuariosAsignados(nombre);
         }
     },
     puestos: {
@@ -1205,6 +1408,8 @@ function limpiarFormulario() {
     selProyecto.value = '';
     selDescripcion.value = '';
     poblarUsuariosAsignados('');
+    puestoAutollenado = '';
+    correoAutollenado = '';
     selPuestoRecibe.value = '';
     inpCorreoRecibe.value = '';
     selCartera.value = '';
@@ -1224,7 +1429,6 @@ function limpiarFormulario() {
     infoActivo.innerHTML = '';
     selActivo.disabled = false;
     limpiarBuscadorSelect(inpBuscarActivo, selActivo);
-    limpiarBuscadorSelect(inpBuscarNombreRecibe, inpNombreRecibe);
     limpiarBuscadorSelect(inpBuscarNombreEntrega, selNombreEntrega);
     aplicarReglasActivo(null);
 }
@@ -1288,9 +1492,14 @@ async function abrirEdicion(id) {
     selProyecto.value      = r.NombreProyecto ?? '';
     selDescripcion.value   = r.DescripcionSolicitud ?? '';
     poblarUsuariosAsignados(r.NombreRecibe ?? '');
+    /* Los datos de la responsiva guardada mandan sobre lo que autollenó el
+       catálogo: sólo se respeta lo capturado en su momento. */
+    puestoAutollenado = '';
+    correoAutollenado = '';
     selPuestoRecibe.value  = r.IdPuesto != null ? String(r.IdPuesto) : '';
     inpCorreoRecibe.value  = r.CorreoRecibe ?? '';
     selCartera.value       = r.IdCartera != null ? String(r.IdCartera) : '';
+    pintarChipsCartera(personaElegida?.Carteras || []);
     inpObservaciones.value = r.Observaciones ?? '';
     selNombreEntrega.value = r.IdUsuarioEntrega != null ? String(r.IdUsuarioEntrega) : '';
     selPuestoEntrega.value = String(puestosEntrega.find(x => x.Nombre === r.PuestoEntrega)?.IdPuestoEntregaResponsiva ?? '');
@@ -1402,6 +1611,12 @@ formulario.addEventListener('submit', async (e) => {
     if (!inpFechaAsig.value) {
         mostrarMensaje('La fecha de asignación es obligatoria.', 'error');
         return;
+    }
+    /* Quien escribe el nombre completo sin pulsar una coincidencia no debe
+       quedarse atorado: aquí se resuelve contra el catálogo (y de paso se
+       autollenan cartera, puesto y correo). */
+    if (!inpNombreRecibe.value.trim() && inpPersonaBuscar?.value.trim()) {
+        elegirPersona(inpPersonaBuscar.value);
     }
     if (!inpNombreRecibe.value.trim()) {
         mostrarMensaje('El nombre de quien recibe es obligatorio.', 'error');
@@ -1733,6 +1948,16 @@ async function eliminarDefinitivoResponsiva(id, folio) {
    ========================================================= */
 document.getElementById('btn-volver').addEventListener('click', () => {
     window.api.volverMenu();
+});
+
+/* Altas de celulares sin salir de Responsivas: el equipo que se acaba de
+   asignar casi siempre es un teléfono, así que el alta por USB y el módulo
+   de Celulares se abren desde aquí (mismas rutas y permisos del menú). */
+document.getElementById('btn-alta-usb')?.addEventListener('click', () => {
+    window.api.navegarModulo('activofijo_celulares_adb');
+});
+document.getElementById('btn-celulares')?.addEventListener('click', () => {
+    window.api.navegarModulo('activofijo_celulares');
 });
 
 /* =========================================================

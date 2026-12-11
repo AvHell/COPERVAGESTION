@@ -3150,51 +3150,9 @@ tr.fila-inactiva:hover > td.acciones-tabla {
     margin-top: 8px;
 }
 
-.buscador-usuario {
-    position: relative;
-    display: flex;
-    align-items: center;
-}
-.buscador-usuario > svg {
-    position: absolute;
-    left: 11px;
-    width: 14px;
-    height: 14px;
-    color: var(--gray-400);
-    pointer-events: none;
-}
-.buscador-usuario input[type="text"] {
-    width: 100%;
-    padding: 9px 34px 9px 32px;
-    font-family: inherit;
-    font-size: 0.82rem;
-    color: var(--gray-800);
-    background: #fff;
-    border: 1px solid var(--gray-200);
-    border-radius: 9px;
-    transition: all 0.15s ease;
-}
-.buscador-usuario input[type="text"]:hover:not(:focus) { border-color: var(--gray-300); }
-.buscador-usuario input[type="text"]:focus {
-    outline: none;
-    border-color: var(--tierra-oliva);
-    box-shadow: 0 0 0 4px rgba(37,99,235,0.15);
-}
-.buscador-usuario .btn-limpiar {
-    position: absolute;
-    right: 6px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    background: transparent;
-    border: none;
-    border-radius: 6px;
-    cursor: pointer;
-    color: var(--gray-400);
-}
-.buscador-usuario .btn-limpiar:hover { background: var(--gray-100); color: var(--gray-700); }
+/* El buscador de personas vive en css/buscador-personas.css (.persona-combo,
+   .persona-coincidencias, .cartera-chips), compartido con Responsivas y
+   Celulares. */
 
 /* Pista del contexto deducido del hostname (cartera / sitio) */
 .contexto-auto {

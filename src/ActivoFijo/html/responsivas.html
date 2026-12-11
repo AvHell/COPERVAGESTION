@@ -88,6 +88,26 @@
                         </svg>
                     </button>
                 </div>
+                <!-- Altas que salen de esta pantalla: el celular por USB (ADB)
+                     y el módulo de Celulares, sin volver al menú principal. -->
+                <button type="button" id="btn-alta-usb" class="btn-ghost"
+                        title="Dar de alta un celular conectado por USB (lee la ficha técnica)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="2.5"></circle>
+                        <path d="M12 2v6M12 16v6"></path>
+                        <path d="M5.5 5.5 9 9M15 15l3.5 3.5"></path>
+                        <path d="M18.5 5.5 15 9M9 15l-3.5 3.5"></path>
+                    </svg>
+                    <span>Alta por USB</span>
+                </button>
+                <button type="button" id="btn-celulares" class="btn-ghost"
+                        title="Abrir el módulo de Celulares (inventario de teléfonos)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="6" y="2" width="12" height="20" rx="3"></rect>
+                        <line x1="11" y1="18" x2="13" y2="18"></line>
+                    </svg>
+                    <span>Celulares</span>
+                </button>
                 <button type="button" id="btn-catalogos-responsiva" class="btn-ghost">
                     Administrar catálogos
                 </button>
@@ -239,20 +259,31 @@
 
                     <div class="seccion-titulo campo-full">Información de quien recibe</div>
 
+                    <!-- Un solo buscador de personas: escribe nombre, cartera o
+                         correo y se despliegan las coincidencias. Al elegir, se
+                         llenan solos la cartera, el puesto y el correo. -->
                     <div class="campo-full">
                         <div class="campo-etiqueta">
-                            <label for="nombre-recibe">Nombre completo <span class="req">*</span></label>
+                            <label for="persona-buscar">Nombre completo <span class="req">*</span></label>
                             <button type="button" class="btn-cat-inline" data-cat="usuariosAsignados" data-permiso="activofijo_responsivas" title="Agregar un usuario nuevo al catálogo sin salir de esta responsiva">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                                 <span>Nuevo</span>
                             </button>
                         </div>
-                        <input type="search" id="buscar-nombre-recibe" class="buscador-select"
-                               placeholder="Filtrar por nombre…" autocomplete="off">
-                        <select id="nombre-recibe" required>
-                            <option value="">— Seleccionar usuario —</option>
-                        </select>
-                        <small class="campo-ayuda">Se alimenta del catálogo <b>Usuarios asignados</b> de Activo Fijo.</small>
+                        <div class="persona-combo">
+                            <input type="search" id="persona-buscar" class="buscador-select"
+                                   placeholder="Escribe nombre, cartera o correo…" autocomplete="off"
+                                   role="combobox" aria-expanded="false" aria-autocomplete="list"
+                                   aria-controls="persona-coincidencias">
+                            <!-- El nombre elegido vive aquí para no tocar el resto del formulario -->
+                            <input type="hidden" id="nombre-recibe" value="">
+                            <ul id="persona-coincidencias" class="persona-coincidencias oculto"
+                                role="listbox" aria-label="Coincidencias de personas"></ul>
+                        </div>
+                        <small class="campo-ayuda" id="persona-ayuda">
+                            Se alimenta del catálogo <b>Usuarios asignados</b> de Activo Fijo. Al elegir a
+                            la persona se llenan solos su cartera, puesto y correo.
+                        </small>
                     </div>
                     <div class="campo-item">
                         <div class="campo-etiqueta">
@@ -277,6 +308,9 @@
                             </button>
                         </div>
                         <select id="cartera" required><option value="">— Seleccionar cartera —</option></select>
+                        <!-- Si la persona atiende varias carteras, aquí se elige a cuál
+                             corresponde esta responsiva (un clic, sin buscar en el DDL). -->
+                        <div id="cartera-chips" class="cartera-chips oculto"></div>
                     </div>
                     <div class="campo-full">
                         <label for="observaciones">Observaciones</label>

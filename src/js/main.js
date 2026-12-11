@@ -1060,6 +1060,12 @@ ipcMain.handle('af-resp-catalogo-crear',      async (_e, clave, datos) => { cons
 ipcMain.handle('af-resp-catalogo-actualizar', async (_e, clave, id, datos) => { const err = requerirSesion('activofijo_responsivas'); if (err) return err; return await activoFijoResponsivasDB.actualizarCatalogoResponsiva(clave, id, datos); });
 ipcMain.handle('af-resp-catalogo-eliminar',   async (_e, clave, id) => { const err = requerirSesion('activofijo_responsivas'); if (err) return err; return await activoFijoResponsivasDB.eliminarCatalogoResponsiva(clave, id); });
 ipcMain.handle('af-resp-lista-usuarios-entrega', async ()            => { const err = requerirSesion('activofijo_responsivas'); if (err) return err; return await activoFijoResponsivasDB.listarUsuariosEntrega(); });
+    /* Personas con su(s) cartera(s): un solo buscador en vez de dos listas.
+       Lo consumen Responsivas, el inventario de Activo Fijo y los dos módulos
+       de Celulares, así que se acepta el permiso de cualquiera de ellos: es
+       sólo lectura del catálogo compartido de personas. */
+    ipcMain.handle('af-resp-lista-personas', async ()                   => { const err = requerirPermiso(['activofijo_responsivas', 'activofijo_activos', 'celulares'], 'activofijo_responsivas'); if (err) return err; return await activoFijoResponsivasDB.listarPersonas(); });
+    ipcMain.handle('af-resp-persona-cartera-guardar', async (_e, datos) => { const err = requerirSesion('activofijo_responsivas'); if (err) return err; return await activoFijoResponsivasDB.guardarRelacionPersonaCartera(datos || {}); });
 
 /* =========================================================
    IPC: IMPORTACIÓN AF

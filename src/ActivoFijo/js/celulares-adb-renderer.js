@@ -36,6 +36,10 @@
     let usuarioSesion = null;
     let guardando = false;
 
+    /* Buscador único de personas (src/ActivoFijo/js/buscador-personas.js).
+       Se crea en iniciar(), cuando el DOM ya existe. */
+    let buscadorPersona = null;
+
     /* Líneas del teléfono que se está dando de alta. La principal es la del
        campo «No. Teléfono»; aquí se capturan las demás (WhatsApp normal y
        Business). Se guardan en CelularesEquiposLineas. */
@@ -75,10 +79,21 @@
         });
         $('adb-modo').addEventListener('change', poblarDispositivos);
         $('adb-marca').addEventListener('change', () => filtrarModelos());
-        $('adb-buscar-usuario').addEventListener('input', ev => {
-            llenarSelect($('adb-usuario'), filtrarPorTexto(catalogos.usuariosAsignados, ev.target.value),
-                '— Seleccionar usuario —');
-        });
+        /* El usuario asignado se elige con un solo buscador (nombre, cartera o
+           correo); #adb-usuario queda oculto como depósito del Id elegido. */
+        buscadorPersona = window.BuscadorPersonas
+            ? window.BuscadorPersonas.crear({
+                buscar:  'adb-persona-buscar',
+                panel:   'adb-persona-coincidencias',
+                valor:   'adb-usuario',
+                cartera: 'adb-cartera',
+                puesto:  'adb-puesto',
+                correo:  'adb-correo',
+                chips:   'adb-cartera-chips',
+                /* La cartera manda sobre gerente y coordinador. */
+                alCambiarCartera: () => aplicarResponsablesCartera(false)
+            })
+            : null;
         $('formulario-adb').addEventListener('submit', guardar);
         $('btn-limpiar').addEventListener('click', () => limpiarFormulario(true));
 
@@ -113,8 +128,32 @@
         }
         $('adb-asigno').value = nombreUsuario(usuarioSesion) || '—';
 
+        /* Catálogo de personas (una sola consulta); si falla, el buscador
+           permite escribir el nombre a mano. */
+        window.BuscadorPersonas?.cargar();
+
         await cargarCatalogos();
         estado('Conecta el teléfono por USB y presiona «Buscar dispositivos».', '');
+    }
+
+    /* Refleja en el buscador la persona que ya trae el <select> (edición,
+       catálogos recargados). No autollena: al editar mandan los datos
+       guardados. */
+    function sincronizarPersonaElegida() {
+        if (!buscadorPersona) return;
+        const valor = $('adb-usuario')?.value || '';
+        if (!valor) { buscadorPersona.limpiar(); return; }
+        if (window.BuscadorPersonas.personas().length) {
+            buscadorPersona.fijar(valor);
+            return;
+        }
+        /* El catálogo de personas todavía no llega: se reintenta en cuanto
+           esté, y sólo si la persona elegida no cambió mientras tanto. */
+        window.BuscadorPersonas.cargar().then(() => {
+            if (($('adb-usuario')?.value || '') !== valor) return;
+            if (document.activeElement === $('adb-persona-buscar')) return;
+            buscadorPersona.fijar(valor);
+        });
     }
 
     function nombreUsuario(usuario) {
@@ -163,6 +202,8 @@
             llenarSelect($('adb-cartera'),            catalogos.carteras,           '— Seleccionar cartera —');
             llenarSelect($('adb-puesto'),             catalogos.puestos,            '— Seleccionar puesto —');
             llenarSelect($('adb-usuario'),            catalogos.usuariosAsignados,  '— Seleccionar usuario —');
+            /* El <select> se repintó: el buscador refleja la persona elegida. */
+            sincronizarPersonaElegida();
             /* «Quién asignó» y el gestor de la responsiva salen del catálogo
                de usuarios del sistema, no del de usuarios asignados. */
             llenarSelect($('adb-gestor'),             catalogos.usuarios,           '— Seleccionar gestor del sistema —');
@@ -247,12 +288,6 @@
         return [...select.selectedOptions]
             .map(opcion => Number(opcion.value))
             .filter(id => Number.isInteger(id) && id > 0);
-    }
-
-    function filtrarPorTexto(items = [], texto = '') {
-        const busca = normalizar(texto);
-        if (!busca) return items;
-        return items.filter(item => normalizar(item.Nombre).includes(busca));
     }
 
     function normalizar(valor) {
@@ -1077,6 +1112,8 @@
 
         lectura = null;
         $('formulario-adb').reset();
+        /* reset() deja el <select> en blanco: el buscador se limpia igual. */
+        sincronizarPersonaElegida();
         /* Las líneas se capturan en un arreglo aparte: reset() no las borra. */
         lineasFormulario = [];
         renderLineasFormulario();

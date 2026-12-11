@@ -9,6 +9,9 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
     <link rel="stylesheet" href="../css/activos.css">
+    <!-- Input de personas con coincidencias y chips de cartera (misma hoja y
+         mismo JS que Celulares y Responsivas). -->
+    <link rel="stylesheet" href="../css/buscador-personas.css">
     <link rel="stylesheet" href="../../css/paginador.css">
     <link rel="stylesheet" href="../css/alertas.css">
     <link rel="stylesheet" href="../../css/ui-foundation.css">
@@ -633,20 +636,20 @@
                             </label>
 
                             <div class="usuario-picker oculto" id="usuario-picker">
-                                <div class="buscador-usuario">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                        <circle cx="11" cy="11" r="8"/>
-                                        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                                    </svg>
-                                    <input type="text" id="buscador-usuario" placeholder="Filtrar usuario por nombre...">
-                                    <button type="button" id="btn-limpiar-usuario" class="btn-limpiar oculto" title="Limpiar filtro">
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                            <line x1="18" y1="6" x2="6" y2="18"/>
-                                            <line x1="6" y1="6" x2="18" y2="18"/>
-                                        </svg>
-                                    </button>
+                                <!-- Un solo campo: se busca por nombre, cartera o
+                                     correo y al elegir se autollenan cartera y
+                                     puesto. Lo resuelve js/buscador-personas.js,
+                                     el mismo de Responsivas y Celulares. -->
+                                <div class="persona-combo">
+                                    <input type="text" id="usuario-buscar" autocomplete="off"
+                                        placeholder="Buscar persona por nombre, cartera o correo..."
+                                        role="combobox" aria-expanded="false" aria-controls="usuario-coincidencias">
+                                    <ul id="usuario-coincidencias" class="persona-coincidencias oculto" role="listbox" aria-label="Coincidencias de personas"></ul>
                                 </div>
-                                <select id="usuario-asignado"><option value="">— Seleccionar usuario —</option></select>
+                                <!-- Depósito del valor que ya guarda el formulario
+                                     (el nombre); oculto para no duplicar la entrada. -->
+                                <select id="usuario-asignado" class="oculto"><option value="">— Seleccionar usuario —</option></select>
+                                <div class="cartera-chips oculto" id="usuario-cartera-chips"></div>
                             </div>
 
                             <small class="field-hint oculto" id="nota-usuario-asignado">Lo controla la responsiva abierta: para cambiarlo, edita la responsiva o registra primero la devolución.</small>
@@ -803,6 +806,7 @@
     <!-- Regla única de formato de capacidades (TB / GB / MB) y lectura de
          discos físicos + particiones. UMD: la misma que usa el Excel. -->
     <script src="../../js/formato-almacenamiento.js"></script>
+    <script src="../js/buscador-personas.js"></script>
     <script src="../js/activos-renderer.js"></script>
 </body>
 </html>

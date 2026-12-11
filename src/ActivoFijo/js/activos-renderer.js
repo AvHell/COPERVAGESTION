@@ -70,8 +70,7 @@ const tabsCartera        = document.getElementById('tabs-cartera');
 const btnAutoasignar     = document.getElementById('btn-autoasignar');
 const chkUsuarioAsignado = document.getElementById('chk-usuario-asignado');
 const usuarioPicker      = document.getElementById('usuario-picker');
-const buscadorUsuario    = document.getElementById('buscador-usuario');
-const btnLimpiarUsuario  = document.getElementById('btn-limpiar-usuario');
+const inpUsuarioBuscar   = document.getElementById('usuario-buscar');
 const notaContextoAuto   = document.getElementById('nota-contexto-auto');
 
 /* Contenedores de las dos vistas que viven en esta misma página:
@@ -124,6 +123,13 @@ const inpSO            = document.getElementById('so');
 const inpAccesorios    = document.getElementById('accesorios');
 const inpPrecio        = document.getElementById('precio');
 const inpObservaciones = document.getElementById('observaciones');
+
+/* Buscador único de personas (js/buscador-personas.js). Sustituye al par
+   "select con todo el catálogo + input que filtraba": se escribe nombre,
+   cartera o correo y al elegir se autollena la cartera. El nombre elegido se
+   guarda en #usuario-asignado, que es lo que ya lee y escribe esta pantalla. */
+let buscadorUsuario = null;
+
 
 /* =========================================================
    UTILIDADES Y PERMISOS
@@ -446,6 +452,10 @@ async function cargarCatalogos() {
         poblarSistemasOperativos(catalogosEspecificaciones.sistemasOperativos);
         poblarCatalogoTexto(inpAccesorios, catalogosEspecificaciones.accesorios, '— Seleccionar accesorios —');
         poblarCatalogoTexto(inpUsuarioAsig, catalogosEspecificaciones.usuariosAsignados, '— Seleccionar usuario —');
+        /* Personas con sus carteras para el buscador (una sola consulta por
+           página). Si el usuario no tiene permiso o la tabla puente no está
+           aplicada, el buscador sigue funcionando por nombre. */
+        await window.BuscadorPersonas?.cargar?.();
     } catch (err) {
         toastError('No se pudieron cargar los catálogos', err.message);
     }
@@ -2493,14 +2503,24 @@ const CATALOGOS_INLINE = {
         lista: () => catalogosEspecificaciones.usuariosAsignados,
         campos: [{ nombre: 'Nombre', label: 'Nombre del usuario', requerido: true, max: 200, placeholder: 'Ej. Juan Pérez López' }],
         after: (id, datos) => {
+            const nombre = String(datos.Nombre || '').trim();
             if (chkUsuarioAsignado) chkUsuarioAsignado.checked = true;
             aplicarVisibilidadUsuario();
-            /* El buscador se limpia a propósito: si quedara un filtro activo,
-               el usuario recién creado podría no estar en la lista y la
-               selección se perdería justo después de crearlo. */
-            if (buscadorUsuario) buscadorUsuario.value = '';
-            poblarUsuarios();
-            if (inpUsuarioAsig) inpUsuarioAsig.value = datos.Nombre;
+            /* El catálogo guarda NOMBRES: sin agregar la opción, asignarle
+               el texto al <select> lo dejaría vacío y el activo se guardaría
+               sin usuario. */
+            if (inpUsuarioAsig && nombre) {
+                if (!Array.from(inpUsuarioAsig.options).some(o => o.value === nombre)) {
+                    inpUsuarioAsig.add(new Option(nombre, nombre));
+                }
+                inpUsuarioAsig.value = nombre;
+            }
+            /* La persona recién creada tampoco está en la caché del buscador:
+               se recarga para que aparezca con su nombre (y con su cartera en
+               cuanto tenga una). */
+            Promise.resolve(window.BuscadorPersonas?.cargar(true))
+                .then(() => sincronizarPersonaElegida())
+                .catch(() => sincronizarPersonaElegida());
         }
     }
 };
@@ -2868,36 +2888,35 @@ function actualizarUsuarioAsignado(tipoActual = null) {
 }
 
 /* =========================================================
-   USUARIO ASIGNADO · casilla + buscador rápido
+   USUARIO ASIGNADO · casilla + buscador de personas
    ---------------------------------------------------------
-   El catálogo de usuarios crece con cada alta, así que un <select>
-   plano ya no se puede recorrer a ojo. La casilla deja el campo
-   vacío por omisión (activo general) y, al marcarla, aparece el
-   selector con un buscador que filtra por nombre mientras se escribe.
+   El catálogo de usuarios crece con cada alta, así que un <select> plano
+   ya no se puede recorrer a ojo. La casilla deja el campo vacío por omisión
+   (activo general) y, al marcarla, aparece el buscador único de personas:
+   se escribe nombre, cartera o correo, y al elegir se autollena la cartera
+   (y los chips si la persona atiende varias).
    ========================================================= */
-function poblarUsuarios(filtro = '') {
-    if (!inpUsuarioAsig) return;
-
-    const texto = String(filtro || '').trim().toLowerCase();
-    const registros = catalogosEspecificaciones.usuariosAsignados || [];
-    const actual = inpUsuarioAsig.value;
-
-    const visibles = registros.filter(u => !texto || String(u.Nombre ?? '').toLowerCase().includes(texto));
-
-    inpUsuarioAsig.innerHTML = '<option value="">— Seleccionar usuario —</option>' +
-        visibles.map(u => `<option value="${escaparHTML(u.Nombre)}">${escaparHTML(u.Nombre)}</option>`).join('');
-
-    if (!actual) return;
-
-    /* El usuario ya elegido no debe perderse porque el filtro no lo
-       muestre: se reinserta para conservar la selección. */
-    if (!visibles.some(u => String(u.Nombre) === actual)) {
-        inpUsuarioAsig.add(new Option(actual, actual, true, true));
-    }
-    inpUsuarioAsig.value = actual;
+function crearBuscadorUsuario() {
+    if (buscadorUsuario || !window.BuscadorPersonas) return buscadorUsuario;
+    buscadorUsuario = window.BuscadorPersonas.crear({
+        buscar:    'usuario-buscar',
+        panel:     'usuario-coincidencias',
+        valor:     'usuario-asignado',
+        cartera:   'cartera',
+        chips:     'usuario-cartera-chips',
+        /* Esta pantalla guarda el NOMBRE del usuario, no su Id. */
+        tipoValor: 'nombre'
+    });
+    return buscadorUsuario;
 }
 
-/* La casilla es la única dueña de la visibilidad del selector. */
+/* Refleja en el input la persona que ya trae el formulario, sin autollenar:
+   en edición mandan los datos guardados del activo. */
+function sincronizarPersonaElegida() {
+    crearBuscadorUsuario()?.fijar(inpUsuarioAsig?.value ?? '');
+}
+
+/* La casilla es la única dueña de la visibilidad del buscador. */
 function aplicarVisibilidadUsuario() {
     const visible = !!chkUsuarioAsignado?.checked;
     if (usuarioPicker) usuarioPicker.classList.toggle('oculto', !visible);
@@ -2906,28 +2925,15 @@ function aplicarVisibilidadUsuario() {
 
 chkUsuarioAsignado?.addEventListener('change', () => {
     if (aplicarVisibilidadUsuario()) {
-        buscadorUsuario?.focus();
+        crearBuscadorUsuario();
+        inpUsuarioBuscar?.focus();
         return;
     }
 
     /* Se desmarca: el activo queda como general y sin usuario. */
+    buscadorUsuario?.limpiar();
     if (inpUsuarioAsig) inpUsuarioAsig.value = '';
-    if (buscadorUsuario) buscadorUsuario.value = '';
-    btnLimpiarUsuario?.classList.add('oculto');
-    poblarUsuarios('');
-});
-
-buscadorUsuario?.addEventListener('input', () => {
-    const texto = buscadorUsuario.value.trim();
-    btnLimpiarUsuario?.classList.toggle('oculto', !texto);
-    poblarUsuarios(texto);
-});
-
-btnLimpiarUsuario?.addEventListener('click', () => {
-    if (buscadorUsuario) buscadorUsuario.value = '';
-    btnLimpiarUsuario.classList.add('oculto');
-    poblarUsuarios('');
-    buscadorUsuario?.focus();
+    if (inpUsuarioBuscar) inpUsuarioBuscar.value = '';
 });
 
 /* Un activo está "en uso" mientras tenga una responsiva abierta: su estatus
@@ -2952,7 +2958,10 @@ function aplicarEstadoUsuarioAsignado(enUso) {
         chkUsuarioAsignado.disabled = !!enUso;
     }
     if (usuarioPicker) usuarioPicker.classList.toggle('oculto', !marcado);
+    /* El <select> es ahora el depósito oculto del nombre: el control que se
+       ve y se toca es el buscador, así que también se bloquea. */
     if (inpUsuarioAsig) inpUsuarioAsig.disabled = !!enUso;
+    if (inpUsuarioBuscar) inpUsuarioBuscar.disabled = !!enUso;
 
     document.getElementById('req-usuario-asignado')?.classList.toggle('oculto', !!enUso);
     document.getElementById('nota-usuario-asignado')?.classList.toggle('oculto', !enUso);
@@ -3065,9 +3074,11 @@ function limpiarFormulario() {
     inpUsuarioAsig.value = '';
     if (chkUsuarioAsignado) { chkUsuarioAsignado.checked = false; chkUsuarioAsignado.disabled = false; }
     if (usuarioPicker) usuarioPicker.classList.add('oculto');
-    if (buscadorUsuario) buscadorUsuario.value = '';
-    btnLimpiarUsuario?.classList.add('oculto');
-    poblarUsuarios('');
+    /* Si el buscador aún no se había creado (nadie lo abrió en esta sesión)
+       se crea aquí para poder limpiarlo por el mismo camino. */
+    const buscador = crearBuscadorUsuario();
+    if (buscador) buscador.limpiar();
+    else if (inpUsuarioBuscar) inpUsuarioBuscar.value = '';
     if (notaContextoAuto) { notaContextoAuto.classList.add('oculto'); notaContextoAuto.textContent = ''; }
     aplicarEstadoUsuarioAsignado(false);
     inpProcesador.value = '';
@@ -3180,6 +3191,9 @@ async function abrirEdicion(id) {
     inpIMEI2.value          = a.IMEI2 ?? '';
     inpNoTelefono.value     = a.NoTelefono ?? '';
     seleccionarCatalogoTexto(inpUsuarioAsig, a.UsuarioAsignado);
+    /* Refleja en el buscador la persona guardada, sin autollenar: en edición
+       mandan los datos del activo, no el catálogo. */
+    sincronizarPersonaElegida();
     seleccionarCatalogoTexto(inpProcesador, a.Procesador);
     seleccionarCatalogoTexto(inpRAM, a.MemoriaRAM);
     seleccionarCatalogoTexto(inpAlmacenamiento, a.Almacenamiento);

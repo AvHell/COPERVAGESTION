@@ -398,6 +398,234 @@ async function registrarUsuarioAsignado(nombre) {
     }
 }
 
+/* =========================================================
+   RELACIÓN PERSONA ↔ CARTERA (tabla puente)
+   ---------------------------------------------------------
+   dbo.ActivoFijoUsuariosAsignados sólo guarda el NOMBRE de la persona:
+   no dice a qué cartera pertenece. Por eso el formulario tenía dos listas
+   independientes (persona / cartera) sin relación entre ellas.
+   dbo.ActivoFijoUsuariosCarteras guarda esa relación N:M (una persona
+   puede atender varias carteras) con el puesto y el correo que usa EN ESA
+   cartera. Ver scripts/activo-fijo-usuarios-carteras.sql.
+
+   Todo degrada limpio: si la tabla no está aplicada, las personas se
+   devuelven sin carteras y el formulario sigue funcionando como antes.
+   ========================================================= */
+const TABLA_USUARIOS_CARTERAS = 'dbo.ActivoFijoUsuariosCarteras';
+
+async function relacionesPersonaCarteraDisponibles(pool) {
+    const r = await pool.request()
+        .query(`SELECT OBJECT_ID(N'${TABLA_USUARIOS_CARTERAS}', N'U') AS Id`);
+    return r.recordset[0]?.Id != null;
+}
+
+/* La columna Origen (procedencia: manual / responsiva / inventario) se
+   agregó después. Si la base todavía no la tiene, las consultas de más
+   abajo se arman sin ella y todo sigue funcionando. */
+let origenDisponibleCache = null;
+async function origenDisponible(pool) {
+    if (origenDisponibleCache !== null) return origenDisponibleCache;
+    try {
+        const r = await pool.request()
+            .query(`SELECT COL_LENGTH(N'${TABLA_USUARIOS_CARTERAS}', N'Origen') AS Largo`);
+        origenDisponibleCache = r.recordset[0]?.Largo != null;
+    } catch {
+        origenDisponibleCache = false;
+    }
+    return origenDisponibleCache;
+}
+
+async function listarRelacionesPersonaCartera() {
+    const pool = await getPool();
+    if (!await relacionesPersonaCarteraDisponibles(pool)) return [];
+    const conOrigen = await origenDisponible(pool);
+    const r = await pool.request().query(`
+        SELECT uc.IdUsuarioAsignado,
+               uc.IdCartera,
+               c.Nombre  AS Cartera,
+               uc.IdPuesto,
+               p.Nombre  AS Puesto,
+               uc.Correo,
+               uc.Predeterminada${conOrigen ? ',\n               uc.Origen' : ''}
+        FROM ${TABLA_USUARIOS_CARTERAS} uc
+        INNER JOIN dbo.ActivoFijoCarteras c ON c.IdCartera = uc.IdCartera
+        LEFT  JOIN dbo.ActivoFijoPuestos  p ON p.IdPuesto  = uc.IdPuesto
+        WHERE uc.Activo = 1
+          AND c.Activo  = 1
+        ORDER BY uc.IdUsuarioAsignado, uc.Predeterminada DESC, c.Nombre
+    `);
+    return r.recordset;
+}
+
+/* Devuelve las personas del catálogo con sus carteras y los datos de la
+   cartera principal ya "planos" (Cartera/IdPuesto/Puesto/Correo), que es
+   justo lo que el formulario necesita para autollenar al elegirla. */
+async function listarPersonas() {
+    await catalogosDB.asegurarCatalogosExtendidos();
+    const personas = await catalogosDB.listar('usuariosAsignados');
+
+    let relaciones = [];
+    try {
+        relaciones = await listarRelacionesPersonaCartera();
+    } catch (err) {
+        console.error('[Responsivas] No se pudo leer la relación persona↔cartera:', err.message);
+    }
+
+    return personas.map(p => {
+        const suyas = relaciones
+            .filter(x => Number(x.IdUsuarioAsignado) === Number(p.IdUsuarioAsignado))
+            .map(x => ({
+                IdCartera:      x.IdCartera,
+                Cartera:        x.Cartera,
+                IdPuesto:       x.IdPuesto ?? null,
+                Puesto:         x.Puesto ?? null,
+                Correo:         x.Correo ?? null,
+                Predeterminada: !!x.Predeterminada
+            }));
+        /* Predeterminada primero; si no hay, la primera por nombre. */
+        const principal = suyas.find(x => x.Predeterminada) || suyas[0] || null;
+        return {
+            IdUsuarioAsignado: p.IdUsuarioAsignado,
+            Nombre:            p.Nombre,
+            Carteras:          suyas,
+            IdCartera:         principal?.IdCartera ?? null,
+            Cartera:           principal?.Cartera ?? null,
+            IdPuesto:          principal?.IdPuesto ?? null,
+            Puesto:            principal?.Puesto ?? null,
+            Correo:            principal?.Correo ?? null
+        };
+    });
+}
+
+/* Alta / edición manual de la relación. Es la vía para dejar bien asignada
+   a la gente cuando no hay responsivas previas de las que aprender. */
+async function guardarRelacionPersonaCartera(datos) {
+    const IdUsuarioAsignado = Number(datos?.IdUsuarioAsignado) || 0;
+    const IdCartera         = Number(datos?.IdCartera) || 0;
+    const IdPuesto          = Number(datos?.IdPuesto) || null;
+    const correo            = String(datos?.Correo ?? '').trim() || null;
+    const predeterminada    = !!datos?.Predeterminada;
+
+    if (!IdUsuarioAsignado || !IdCartera) {
+        return { ok: false, mensaje: 'Indica la persona y la cartera a relacionar.' };
+    }
+
+    try {
+        const pool = await getPool();
+        if (!await relacionesPersonaCarteraDisponibles(pool)) {
+            return {
+                ok: false,
+                codigo: 'SIN_TABLA',
+                mensaje: 'Falta aplicar scripts/activo-fijo-usuarios-carteras.sql en la base de datos.'
+            };
+        }
+
+        const validos = await pool.request()
+            .input('IdUsuarioAsignado', sql.Int, IdUsuarioAsignado)
+            .input('IdCartera',         sql.Int, IdCartera)
+            .query(`
+                SELECT
+                    (SELECT COUNT(*) FROM dbo.ActivoFijoUsuariosAsignados
+                     WHERE IdUsuarioAsignado = @IdUsuarioAsignado AND Activo = 1) AS Persona,
+                    (SELECT COUNT(*) FROM dbo.ActivoFijoCarteras
+                     WHERE IdCartera = @IdCartera AND Activo = 1)               AS Cartera
+            `);
+        if (!validos.recordset[0]?.Persona || !validos.recordset[0]?.Cartera) {
+            return { ok: false, mensaje: 'La persona o la cartera ya no están activas en sus catálogos.' };
+        }
+
+        /* Sólo puede haber una predeterminada por persona (lo garantiza un
+           índice filtrado), así que primero se apagan las demás. */
+        if (predeterminada) {
+            await pool.request()
+                .input('IdUsuarioAsignado', sql.Int, IdUsuarioAsignado)
+                .query(`
+                    UPDATE ${TABLA_USUARIOS_CARTERAS}
+                       SET Predeterminada = 0, FechaModificacion = GETDATE()
+                     WHERE IdUsuarioAsignado = @IdUsuarioAsignado
+                       AND Predeterminada = 1
+                `);
+        }
+
+        const conOrigen = await origenDisponible(pool);
+        const columnas  = conOrigen
+            ? '(IdUsuarioAsignado, IdCartera, IdPuesto, Correo, Predeterminada, Activo, Origen)'
+            : '(IdUsuarioAsignado, IdCartera, IdPuesto, Correo, Predeterminada, Activo)';
+        const valores   = conOrigen
+            ? "(@IdUsuarioAsignado, @IdCartera, @IdPuesto, @Correo, @Predeterminada, 1, N'manual')"
+            : '(@IdUsuarioAsignado, @IdCartera, @IdPuesto, @Correo, @Predeterminada, 1)';
+
+        await pool.request()
+            .input('IdUsuarioAsignado', sql.Int,          IdUsuarioAsignado)
+            .input('IdCartera',         sql.Int,          IdCartera)
+            .input('IdPuesto',          sql.Int,          IdPuesto)
+            .input('Correo',            sql.NVarChar(150), correo)
+            .input('Predeterminada',    sql.Bit,          predeterminada)
+            .query(`
+                UPDATE ${TABLA_USUARIOS_CARTERAS} SET
+                    IdPuesto         = @IdPuesto,
+                    Correo           = @Correo,
+                    Predeterminada   = CASE WHEN @Predeterminada = 1 THEN 1 ELSE Predeterminada END,
+                    Activo           = 1,
+                    FechaModificacion = GETDATE()
+                WHERE IdUsuarioAsignado = @IdUsuarioAsignado
+                  AND IdCartera         = @IdCartera;
+
+                IF @@ROWCOUNT = 0
+                    INSERT INTO ${TABLA_USUARIOS_CARTERAS} ${columnas}
+                    VALUES ${valores};
+            `);
+
+        return { ok: true, mensaje: 'Relación persona ↔ cartera guardada.' };
+    } catch (err) {
+        if (err.number === 547) {
+            return { ok: false, mensaje: 'El puesto indicado ya no existe en el catálogo de puestos.' };
+        }
+        return { ok: false, mensaje: 'No se pudo guardar la relación: ' + err.message };
+    }
+}
+
+/* Aprendizaje automático: cada responsiva guardada confirma que esa persona
+   atiende esa cartera. Nunca interrumpe el guardado (mejor esfuerzo). */
+async function recordarRelacionPersona(IdUsuarioAsignado, IdCartera, IdPuesto, Correo) {
+    if (!IdUsuarioAsignado || !IdCartera) return;
+    try {
+        const pool = await getPool();
+        if (!await relacionesPersonaCarteraDisponibles(pool)) return;
+        const conOrigen = await origenDisponible(pool);
+        const columnas  = conOrigen
+            ? '(IdUsuarioAsignado, IdCartera, IdPuesto, Correo, Origen)'
+            : '(IdUsuarioAsignado, IdCartera, IdPuesto, Correo)';
+        const valores   = conOrigen
+            ? "(@IdUsuarioAsignado, @IdCartera, @IdPuesto, @Correo, N'responsiva')"
+            : '(@IdUsuarioAsignado, @IdCartera, @IdPuesto, @Correo)';
+        const subeOrigen = conOrigen
+            ? ", Origen = CASE WHEN Origen = N'inventario' THEN N'responsiva' ELSE Origen END"
+            : '';
+
+        await pool.request()
+            .input('IdUsuarioAsignado', sql.Int,           IdUsuarioAsignado)
+            .input('IdCartera',         sql.Int,           IdCartera)
+            .input('IdPuesto',          sql.Int,           IdPuesto || null)
+            .input('Correo',            sql.NVarChar(150), String(Correo ?? '').trim() || null)
+            .query(`
+                UPDATE ${TABLA_USUARIOS_CARTERAS} SET
+                    IdPuesto         = COALESCE(@IdPuesto, IdPuesto),
+                    Correo           = COALESCE(@Correo, Correo),
+                    Activo           = 1,
+                    FechaModificacion = GETDATE()${subeOrigen}
+                WHERE IdUsuarioAsignado = @IdUsuarioAsignado
+                  AND IdCartera         = @IdCartera;
+
+                IF @@ROWCOUNT = 0
+                    INSERT INTO ${TABLA_USUARIOS_CARTERAS} ${columnas}
+                    VALUES ${valores};
+            `);
+    } catch (err) {
+        console.error('[Responsivas] No se pudo aprender la relación persona↔cartera:', err.message);
+    }
+}
+
 async function listarCatalogoResponsiva(clave) {
     return catalogosDB.listar(validarCatalogoResponsiva(clave));
 }
@@ -594,6 +822,11 @@ async function crear(datos, idUsuario) {
 
         await tx.commit();
         transaccionAbierta = false;
+
+        /* La responsiva confirma la relación persona ↔ cartera: se guarda
+           para que la próxima vez el formulario la autollene sola. */
+        await recordarRelacionPersona(catalogo.IdUsuarioRecibe, datos.IdCartera, datos.IdPuesto, datos.CorreoRecibe);
+
         return { ok: true, mensaje: 'Responsiva creada correctamente.', id: result.recordset[0].Id };
     } catch (err) {
         if (tx && transaccionAbierta) {
@@ -684,6 +917,9 @@ async function actualizar(id, datos, idUsuario) {
         if (result.rowsAffected[0] === 0) {
             return { ok: false, mensaje: 'La responsiva ya no existe.' };
         }
+
+        await recordarRelacionPersona(catalogo.IdUsuarioRecibe, datos.IdCartera, datos.IdPuesto, datos.CorreoRecibe);
+
         return { ok: true, mensaje: 'Responsiva actualizada correctamente.' };
     } catch (err) {
         return { ok: false, mensaje: 'Error al actualizar: ' + err.message };
@@ -1003,4 +1239,5 @@ module.exports = {
     activosDisponibles, crear, actualizar, devolver, eliminar, eliminarDefinitivo,
     listarCarteras, listarPuestos, listarUsuariosEntrega,
     listarCatalogoResponsiva, crearCatalogoResponsiva, actualizarCatalogoResponsiva, eliminarCatalogoResponsiva,
+    listarPersonas, guardarRelacionPersonaCartera,
 };

@@ -180,8 +180,10 @@
     const inpImei2          = $('cel-imei2');
     const inpTelefono       = $('cel-telefono');
     const selCompania       = $('cel-compania');
+    /* El usuario asignado se elige con un solo buscador (nombre, cartera o
+       correo); #cel-usuario queda oculto como depósito del Id elegido. */
     const selUsuario        = $('cel-usuario');
-    const inpBuscarUsuario  = $('buscar-cel-usuario');
+    const inpBuscarPersona  = $('cel-persona-buscar');
     /* Puesto del responsable: catálogo dbo.ActivoFijoPuestos (obligatorio). */
     const selPuesto         = $('cel-puesto');
     const inpCorreo         = $('cel-correo');
@@ -509,7 +511,53 @@
         });
     }
 
-    conectarBuscadorSelect(inpBuscarUsuario, selUsuario);
+    /* =========================================================
+       BUSCADOR ÚNICO DE PERSONAS (nombre, cartera o correo)
+       ---------------------------------------------------------
+       Sustituye al par <select> + input de filtro. Al elegir a la persona se
+       autollenan cartera, puesto y correo desde la tabla puente
+       dbo.ActivoFijoUsuariosCarteras; si atiende varias carteras aparecen
+       chips. El Id sigue guardándose en #cel-usuario, así que leerFormulario()
+       y la carga en edición no cambian.
+       ========================================================= */
+    const buscadorPersona = window.BuscadorPersonas
+        ? window.BuscadorPersonas.crear({
+            buscar:  inpBuscarPersona,
+            panel:   'cel-persona-coincidencias',
+            valor:   selUsuario,
+            cartera: selCartera,
+            puesto:  selPuesto,
+            correo:  inpCorreo,
+            chips:   'cel-cartera-chips',
+            /* La cartera manda sobre gerente y coordinador. */
+            alCambiarCartera: () => aplicarResponsablesCartera(false)
+        })
+        : null;
+
+    /* Refleja en el buscador la persona que ya trae el <select> (edición,
+       catálogos recargados). No autollena: en edición mandan los datos
+       guardados. */
+    function sincronizarPersonaElegida() {
+        if (!buscadorPersona) return;
+        const valor = selUsuario?.value || '';
+        if (!valor) { buscadorPersona.limpiar(); return; }
+        if (window.BuscadorPersonas.personas().length) {
+            buscadorPersona.fijar(valor);
+            return;
+        }
+        /* El catálogo de personas todavía no llega: se reintenta en cuanto
+           esté, y sólo si el campo sigue vacío (no se pisa lo que escriba el
+           usuario mientras tanto). */
+        window.BuscadorPersonas.cargar().then(() => {
+            if ((selUsuario?.value || '') !== valor) return;
+            if (document.activeElement === inpBuscarPersona) return;
+            buscadorPersona.fijar(valor);
+        });
+    }
+
+    /* Una sola consulta por pantalla; si falla, el campo se escribe a mano. */
+    window.BuscadorPersonas?.cargar();
+
 
     /* Las líneas telefónicas sólo aceptan dígitos y máximo 10: respaldo del
        pattern del HTML cuando el valor se pega desde otra aplicación
@@ -595,7 +643,8 @@
         llenarSelect(selPuesto,      catalogos.puestos || [],             '— Seleccionar puesto —',       seleccion.puesto);
         llenarSelect(selGestor,      catalogos.usuarios || [],            '— Seleccionar gestor del sistema —', seleccion.gestor);
         pintarAsigno(seleccion.asigno);
-        filtrarOpciones(selUsuario, inpBuscarUsuario?.value);
+        /* El <select> se repintó: el buscador refleja la persona elegida. */
+        sincronizarPersonaElegida();
         actualizarRequerimientoGestor();
         /* La cartera manda sobre gerente y coordinador: al repintar los
            selects se vuelve a recortar la lista a sus responsables. */
@@ -1822,14 +1871,11 @@
         modoEdicion = false;
         idEditando = null;
         if (formulario) formulario.reset();
-        if (inpBuscarUsuario) inpBuscarUsuario.value = '';
-        filtrarOpciones(selUsuario, '');
+        sincronizarPersonaElegida();
     }
 
     function limpiarFormulario() {
         if (formulario) formulario.reset();
-        if (inpBuscarUsuario) inpBuscarUsuario.value = '';
-        filtrarOpciones(selUsuario, '');
         /* En el alta, "quién asignó" se muestra con el usuario de la sesión;
            el valor real lo vuelve a fijar el backend. */
         pintarSelectsFormulario({ asigno: nombreUsuarioSesion() });
@@ -1875,7 +1921,6 @@
         idEditando = equipo.IdCelular;
         modalTitulo.textContent = `Editar ${equipo.NombreTelefono || 'teléfono'}`;
         if (formulario) formulario.reset();
-        if (inpBuscarUsuario) inpBuscarUsuario.value = '';
 
         pintarSelectsFormulario({
             marca: equipo.IdMarcaCelular ?? '',

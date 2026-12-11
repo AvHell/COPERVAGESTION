@@ -1950,3 +1950,96 @@ body {
     line-height: 1.45;
     margin-top: 1px;
 }
+
+/* =========================================================
+   BUSCADOR DE PERSONAS CON COINCIDENCIAS
+   Un solo input para "quién recibe": escribe nombre, cartera o
+   correo y se despliega el panel de coincidencias. Sustituye a
+   los dos controles anteriores (select completo + input filtro).
+   ========================================================= */
+.persona-combo {
+    position: relative;
+}
+
+.persona-coincidencias {
+    position: absolute;
+    top: calc(100% - 6px);
+    left: 0;
+    right: 0;
+    z-index: 40;
+    max-height: 260px;
+    overflow-y: auto;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    background: #fff;
+    border: 1.5px solid var(--gray-200);
+    border-radius: 12px;
+    box-shadow: 0 14px 32px rgba(17, 24, 39, 0.16);
+}
+
+.persona-opcion {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: background 0.14s ease;
+}
+.persona-opcion + .persona-opcion { margin-top: 2px; }
+.persona-opcion:hover,
+.persona-opcion.activa { background: var(--gray-50, #f6f7f4); }
+.persona-opcion[aria-selected="true"] { background: rgba(110,123,91,0.14); }
+
+.persona-opcion-nombre {
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--gray-800);
+}
+.persona-opcion-detalle {
+    font-size: 0.74rem;
+    color: var(--gray-500);
+    line-height: 1.35;
+}
+
+.persona-vacia {
+    padding: 10px 12px;
+    font-size: 0.78rem;
+    color: var(--gray-500);
+}
+
+/* Chips de cartera: aparecen sólo cuando la persona atiende varias y hay
+   que decidir a cuál corresponde esta responsiva. */
+.cartera-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.cartera-chips-etiqueta {
+    font-size: 0.72rem;
+    color: var(--gray-500);
+}
+
+.cartera-chip {
+    padding: 4px 11px;
+    border: 1.5px solid var(--gray-300);
+    border-radius: 999px;
+    background: #fff;
+    font-family: inherit;
+    font-size: 0.74rem;
+    color: var(--gray-700);
+    cursor: pointer;
+    transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+.cartera-chip:hover { border-color: var(--tierra-oliva); }
+.cartera-chip.activo {
+    background: var(--tierra-oliva);
+    border-color: var(--tierra-oliva);
+    color: #fff;
+    font-weight: 600;
+}
+.cartera-chip:focus-visible { outline: 2px solid var(--tierra-oro); outline-offset: 2px; }

@@ -422,7 +422,10 @@ contextBridge.exposeInMainWorld('api', {
             crearCatalogo: (clave, datos) => ipcRenderer.invoke('af-resp-catalogo-crear', clave, datos),
             actualizarCatalogo: (clave, id, datos) => ipcRenderer.invoke('af-resp-catalogo-actualizar', clave, id, datos),
             eliminarCatalogo: (clave, id) => ipcRenderer.invoke('af-resp-catalogo-eliminar', clave, id),
-            listarUsuariosEntrega: () => ipcRenderer.invoke('af-resp-lista-usuarios-entrega')
+            listarUsuariosEntrega: () => ipcRenderer.invoke('af-resp-lista-usuarios-entrega'),
+            /* Personas con sus carteras (tabla puente persona ↔ cartera) */
+            listarPersonas: () => ipcRenderer.invoke('af-resp-lista-personas'),
+            guardarPersonaCartera: datos => ipcRenderer.invoke('af-resp-persona-cartera-guardar', datos)
         },
         importacion: {
             opciones: () => ipcRenderer.invoke('af-import-opciones'),

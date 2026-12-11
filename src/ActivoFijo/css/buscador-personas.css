@@ -1,0 +1,132 @@
+/* =========================================================
+   BUSCADOR ÚNICO DE PERSONAS — estilos compartidos
+   ---------------------------------------------------------
+   Lo usan celulares.html, celulares-adb.html y activos.html para el input
+   con coincidencias y los chips de cartera de
+   src/ActivoFijo/js/buscador-personas.js.
+
+   Responsivas tiene su propia copia en css/responsivas.css (esa pantalla se
+   diseñó antes y sus clases ya están afinadas ahí); aquí viven las mismas
+   clases para no duplicarlas en tres hojas de estilo.
+   ========================================================= */
+
+.persona-combo {
+    position: relative;
+}
+
+/* El input se pinta aquí (y no con el .buscador-select de responsivas.css)
+   para que la misma caja funcione en celulares.html, celulares-adb.html y
+   activos.html sin depender del formulario que las contiene. */
+.persona-combo input[type="text"],
+.persona-combo input[type="search"] {
+    width: 100%;
+    height: 40px;
+    padding: 9px 14px;
+    font-family: inherit;
+    font-size: 0.84rem;
+    color: var(--gray-800, #1f2937);
+    background: #fff;
+    border: 1.5px solid var(--gray-200, #dfe1da);
+    border-radius: 11px;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.persona-combo input[type="text"]::placeholder,
+.persona-combo input[type="search"]::placeholder { color: var(--gray-400, #9ca3af); }
+.persona-combo input[type="text"]:hover:not(:focus):not(:disabled),
+.persona-combo input[type="search"]:hover:not(:focus):not(:disabled) { border-color: var(--gray-300, #d1d5db); }
+.persona-combo input[type="text"]:focus,
+.persona-combo input[type="search"]:focus {
+    outline: none;
+    border-color: var(--tierra-oliva, #6e7b5b);
+    box-shadow: 0 0 0 4px rgba(110, 123, 91, 0.15);
+}
+.persona-combo input[type="text"]:disabled,
+.persona-combo input[type="search"]:disabled {
+    background: var(--gray-100, #f3f4f6);
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.persona-coincidencias {
+    position: absolute;
+    z-index: 40;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    max-height: 290px;
+    overflow-y: auto;
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    background: #fff;
+    border: 1px solid var(--gray-200, #dfe1da);
+    border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+.persona-opcion {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.persona-opcion + .persona-opcion { margin-top: 2px; }
+.persona-opcion:hover,
+.persona-opcion.activa { background: var(--gray-50, #f6f7f4); }
+.persona-opcion[aria-selected="true"] { background: rgba(110, 123, 91, 0.14); }
+
+.persona-opcion-nombre {
+    font-weight: 600;
+    color: var(--gray-900, #1f2937);
+}
+
+.persona-opcion-detalle {
+    font-size: 12px;
+    color: var(--gray-500, #6b7280);
+}
+
+.persona-vacia {
+    padding: 10px;
+    font-size: 13px;
+    color: var(--gray-500, #6b7280);
+}
+
+/* Chips de cartera: aparecen sólo cuando la persona atiende varias y hay
+   que decidir a cuál corresponde el registro. */
+.cartera-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.cartera-chips-etiqueta {
+    font-size: 12px;
+    color: var(--gray-500, #6b7280);
+}
+
+.cartera-chip {
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--gray-700, #374151);
+    background: #fff;
+    border: 1px solid var(--gray-200, #dfe1da);
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.cartera-chip:hover { border-color: var(--tierra-oliva, #6e7b5b); }
+.cartera-chip.activo {
+    color: #fff;
+    background: var(--tierra-oliva, #6e7b5b);
+    border-color: var(--tierra-oliva, #6e7b5b);
+}
+.cartera-chip:focus-visible {
+    outline: 2px solid var(--tierra-oro, #c8a24a);
+    outline-offset: 2px;
+}

@@ -11,6 +11,7 @@
     <!-- Tema, header, tablas y modales se heredan de la hoja de responsivas. -->
     <link rel="stylesheet" href="../css/responsivas.css">
     <link rel="stylesheet" href="../css/celulares.css">
+    <link rel="stylesheet" href="../css/buscador-personas.css">
     <link rel="stylesheet" href="../../css/paginador.css">
     <link rel="stylesheet" href="../css/alertas.css">
     <link rel="stylesheet" href="../../css/ui-foundation.css">
@@ -657,17 +658,29 @@
 
                     <div class="campo-full">
                         <div class="campo-etiqueta">
-                            <label for="cel-usuario">Usuario asignado</label>
+                            <label for="cel-persona-buscar">Usuario asignado</label>
                             <button type="button" class="btn-cat-inline" data-cat="usuariosAsignados"
                                     title="Agregar un usuario asignado nuevo sin salir de esta captura">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                                 <span>Nuevo</span>
                             </button>
                         </div>
-                        <input type="search" id="buscar-cel-usuario" class="buscador-select"
-                               placeholder="Filtrar por nombre…" autocomplete="off">
-                        <select id="cel-usuario"><option value="">— Seleccionar usuario —</option></select>
-                        <small class="campo-ayuda">Usa el catálogo organizacional compartido de usuarios asignados.</small>
+                        <!-- Un solo buscador: nombre, cartera o correo. El valor
+                             elegido se sigue guardando en #cel-usuario, así que
+                             el guardado y la edición no cambian. -->
+                        <div class="persona-combo">
+                            <input type="search" id="cel-persona-buscar" class="buscador-select"
+                                   placeholder="Escribe nombre, cartera o correo…" autocomplete="off"
+                                   role="combobox" aria-expanded="false" aria-autocomplete="list"
+                                   aria-controls="cel-persona-coincidencias">
+                            <select id="cel-usuario" class="oculto"><option value="">— Seleccionar usuario —</option></select>
+                            <ul id="cel-persona-coincidencias" class="persona-coincidencias oculto"
+                                role="listbox" aria-label="Coincidencias de personas"></ul>
+                        </div>
+                        <small class="campo-ayuda">
+                            Usa el catálogo organizacional compartido de usuarios asignados. Al elegir a
+                            la persona se llenan solos su cartera, puesto y correo.
+                        </small>
                     </div>
 
                     <div class="campo-item">
@@ -693,6 +706,9 @@
                     <div class="campo-item">
                         <label for="cel-cartera">Cartera</label>
                         <select id="cel-cartera"><option value="">— Seleccionar cartera —</option></select>
+                        <!-- Si la persona atiende varias carteras, aquí se elige a
+                             cuál corresponde este teléfono (un clic). -->
+                        <div id="cel-cartera-chips" class="cartera-chips oculto"></div>
                     </div>
 
                     <div class="campo-item">
@@ -942,6 +958,7 @@
     <script src="../../js/vivo.js"></script>
     <script src="../../js/paginador.js"></script>
     <script src="../../js/permisos-ui.js"></script>
+    <script src="../js/buscador-personas.js"></script>
     <script src="../js/celulares-renderer.js"></script>
 </body>
 </html>

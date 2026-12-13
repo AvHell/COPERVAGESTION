@@ -1830,7 +1830,13 @@ async function construirPDFCelular(idCelular) {
     const pdf = await celularPDF.generarPDFResponsivaCelular({
         ...datos,
         logo: logo ? logo.bytes : null,
+        /* Firma vieja = trazo en PNG. Firma nueva = constancia con folio y QR:
+           el PDF dibuja ese mismo QR, así que lo impreso y lo que se escanea
+           llevan a la misma página de verificación. */
         firma: vigente ? vigente.firma : null,
+        firmaQR: vigente ? vigente.firmaQR : null,
+        folio: vigente ? vigente.folio : null,
+        observacionesFirmante: vigente ? vigente.observacionesFirmante : null,
         fechaRecibe: vigente ? vigente.fechaFirma : null
     });
     return { ok: true, bytes: pdf.bytes, nombreArchivo: pdf.nombreArchivo };

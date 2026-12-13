@@ -953,6 +953,44 @@
         box-shadow: 0 24px 60px -14px rgba(15, 23, 42, .28) !important;
         font-family: Poppins, system-ui, sans-serif !important;
       }
+
+      /* ---------- El diálogo nunca se sale de la ventana ----------
+         Cada página fija su ancho con !important (480, 540, 820, 980, 1060
+         px…). Al achicar o minimizar la ventana ese ancho ya no cabe y el
+         diálogo se recorta: los botones quedan fuera de la pantalla y "ya no
+         sale correctamente". Aquí no se cambia el ancho de diseño, sólo se
+         le pone techo al tamaño de la ventana y se permite el scroll interno.
+         La especificidad (.swal2-container .swal2-popup:not(.swal2-toast))
+         le gana a las reglas de cada hoja y esta hoja se inyecta al final. */
+      .swal2-container.app-swal-container,
+      .swal2-container:has(.swal2-popup:not(.swal2-toast)) {
+        padding: 12px !important;
+        box-sizing: border-box !important;
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+      }
+      .swal2-container .swal2-popup:not(.swal2-toast) {
+        max-width: calc(100vw - 24px) !important;
+        max-height: calc(100vh - 24px) !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        box-sizing: border-box !important;
+        margin: auto !important;
+      }
+      /* En ventanas muy bajas, el título y las acciones se quedan pegados */
+      @media (max-height: 520px) {
+        .swal2-container.app-swal-container,
+        .swal2-container:has(.swal2-popup:not(.swal2-toast)) {
+          align-items: start !important;
+          padding: 8px !important;
+        }
+        .swal2-container .swal2-popup:not(.swal2-toast) { max-height: calc(100vh - 16px) !important; }
+      }
+      /* Los avisos cortos (toasts) también se topan con el borde */
+      .swal2-container.global-toast-container .swal2-popup.swal2-toast.cl-toast {
+        max-width: calc(100vw - 24px) !important;
+        box-sizing: border-box !important;
+      }
       .swal2-container .swal2-popup:not(.swal2-toast) .swal2-title {
         margin: 0 !important;
         padding: 24px 56px 10px !important;

@@ -287,10 +287,102 @@ function codigoClienteDeHostname(hostname) {
     return letras ? letras[0] : null;
 }
 
+/* Clave de comparación de nombres: mayúsculas, sin acentos y sin los
+   separadores que el catálogo escribe de una forma y el cliente de otra
+   (A TRATO / ATRATO · AT&T / ATT · PALACIO DE HIERRO / PALACIO). */
+function claveNombre(texto) {
+    return String(texto ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '');
+}
+
+/* El código del cliente en `Clientes` y el nombre de la cartera en
+   `ActivoFijoCarteras` NO siempre coinciden (PHIE → PALACIO DE HIERRO,
+   MEGA → MEGACABLE, ADAMA → ADAMANTINE). Estos alias son la parte que la
+   comparación automática no puede adivinar; el resto lo resuelve
+   `emparejarCartera()` por nombre normalizado y por prefijo. */
+const ALIAS_CARTERA = {
+    PHIE:  'PALACIO DE HIERRO',
+    MEGA:  'MEGACABLE',
+    ADAMA: 'ADAMANTINE'
+};
+
+/* Prefijos de hostname que el inventario escribe de una forma y el catálogo
+   de `Clientes` de otra. A diferencia del resto de la inferencia, esto es una
+   corrección FORZADA: AGT-DID125 y AGT-DIDI120 son el mismo cliente, así que
+   `DID` cae siempre en DIDI (y TOYL en TOYLT) en vez de quedarse sin cartera
+   por un hostname mal capturado. Llave = prefijo del hostname, valor = código
+   real en `Clientes`. */
+const ALIAS_CODIGO = {
+    DID:  'DIDI',
+    TOYL: 'TOYLT'
+};
+
+/* Prefijo del hostname ya corregido (DID → DIDI). */
+function codigoCanonico(codigo) {
+    const clave = String(codigo ?? '').trim().toUpperCase();
+    if (!clave) return clave;
+    return ALIAS_CODIGO[clave] || clave;
+}
+
+/* Distancia de edición: tolera un hostname mal tecleado (TPLAYY → TPLAY).
+   Sólo se usa con prefijos de 4+ letras y cuando el ganador es único. */
+function distanciaEdicion(a, b) {
+    const fila = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+        let previa = fila[0];
+        fila[0] = i;
+        for (let j = 1; j <= b.length; j++) {
+            const actual = fila[j];
+            fila[j] = Math.min(
+                fila[j] + 1,
+                fila[j - 1] + 1,
+                previa + (a[i - 1] === b[j - 1] ? 0 : 1)
+            );
+            previa = actual;
+        }
+    }
+    return fila[b.length];
+}
+
+/* Cartera que le toca a un cliente. Orden de decisión:
+   1. alias explícito del código,
+   2. nombre normalizado idéntico (A TRATO ≡ ATRATO, AT&T ≡ ATT),
+   3. cartera cuyo nombre empieza por el del cliente (PALACIO →
+      PALACIO DE HIERRO, MEGA → MEGACABLE, ADAMA → ADAMANTINE).
+   Si el paso 3 deja varias candidatas gana la más corta (la genérica) y
+   si sigue habiendo empate no se opina: mejor sin cartera que con la
+   equivocada. */
+function emparejarCartera(codigo, nombreCliente, carteras) {
+    const alias = ALIAS_CARTERA[String(codigo ?? '').trim().toUpperCase()];
+    if (alias) {
+        const clave = claveNombre(alias);
+        const encontrada = carteras.find(c => c.clave === clave);
+        if (encontrada) return encontrada.id;
+    }
+
+    const clave = claveNombre(nombreCliente);
+    if (!clave) return null;
+
+    const exacta = carteras.filter(c => c.clave === clave);
+    if (exacta.length === 1) return exacta[0].id;
+
+    /* Prefijo sólo con nombres de 3+ letras: con dos se dispara de más. */
+    if (clave.length < 3) return null;
+    const porPrefijo = carteras
+        .filter(c => c.clave.startsWith(clave))
+        .sort((a, b) => a.clave.length - b.clave.length);
+    if (!porPrefijo.length) return null;
+    if (porPrefijo.length > 1 && porPrefijo[0].clave.length === porPrefijo[1].clave.length) return null;
+    return porPrefijo[0].id;
+}
+
 /* Clientes + carteras + sitios en un solo viaje: es la tabla de verdad
    para decidir a qué cartera pertenece un hostname. */
 async function contextoClientes(pool) {
-    const mapa = { porCodigo: new Map(), codigos: [], idSitioPorDefecto: null };
+    const mapa = { porCodigo: new Map(), codigos: [], carteras: [], idSitioPorDefecto: null };
     try {
         const [cli, car, sit] = await Promise.all([
             pool.request().query('SELECT Codigo, Nombre FROM Clientes'),
@@ -298,10 +390,14 @@ async function contextoClientes(pool) {
             pool.request().query('SELECT IdSitio, Nombre FROM ActivoFijoSitios WHERE Activo = 1')
         ]);
 
-        const carteraPorNombre = new Map();
-        for (const c of car.recordset || []) {
-            carteraPorNombre.set(String(c.Nombre ?? '').trim().toUpperCase(), c.IdCartera);
-        }
+        const carteras = (car.recordset || []).map(c => ({
+            id: c.IdCartera,
+            nombre: c.Nombre,
+            clave: claveNombre(c.Nombre)
+        })).filter(c => c.clave);
+        /* También sirven de respaldo cuando el prefijo no es un cliente
+           (REDES, CALIDAD): ver `inferirDeHostname`. */
+        mapa.carteras = carteras;
 
         for (const c of cli.recordset || []) {
             const codigo = String(c.Codigo ?? '').trim().toUpperCase();
@@ -309,7 +405,7 @@ async function contextoClientes(pool) {
             mapa.porCodigo.set(codigo, {
                 codigo,
                 cliente: c.Nombre,
-                idCartera: carteraPorNombre.get(String(c.Nombre ?? '').trim().toUpperCase()) ?? null
+                idCartera: emparejarCartera(codigo, c.Nombre, carteras)
             });
         }
 
@@ -330,23 +426,71 @@ async function contextoClientes(pool) {
 }
 
 /* Traduce un hostname a su cliente/cartera. Devuelve nulls cuando el
-   prefijo no corresponde a ningún cliente del catálogo. */
+   prefijo no corresponde a ningún cliente del catálogo.
+   Orden de decisión (de más a menos confiable):
+     0. corrección forzada del prefijo (ALIAS_CODIGO: DID → DIDI),
+     1. código exacto en `Clientes`,
+     2. prefijo truncado (TOYL → TOYLT),
+     3. prefijo con cola (NATURA → NATR),
+     4. una letra mal tecleada, si el ganador es único,
+     5. cartera homónima del prefijo (REDES, CALIDADP → CALIDAD).
+   Nunca inventa: si dos candidatos empatan se queda sin cartera. */
 function inferirDeHostname(hostname, mapa) {
-    const codigo = codigoClienteDeHostname(hostname);
-    const vacio = { hostname: hostname || null, codigo: codigo, cliente: null, idCartera: null };
+    const codigo = codigoCanonico(codigoClienteDeHostname(hostname));
+    const vacio = { hostname: hostname || null, codigo: codigo || null, cliente: null, idCartera: null };
 
     if (!codigo || !mapa || !mapa.porCodigo) return vacio;
 
     let info = mapa.porCodigo.get(codigo) || null;
+
     if (!info) {
-        /* Respaldo: prefijo más largo que coincida (códigos con número). */
+        /* Respaldo 1: el prefijo está truncado (TOYL → TOYLT). Se queda con
+           el código del catálogo más corto que empiece por él; con menos de
+           3 letras se dispara de más, así que no se opina. */
+        const porDelante = codigo.length >= 3
+            ? mapa.codigos.filter(c => c.startsWith(codigo) && c !== codigo)
+            : [];
+        if (porDelante.length) info = mapa.porCodigo.get(porDelante[porDelante.length - 1]) || null;
+    }
+    if (!info) {
+        /* Respaldo 2: el prefijo trae cola (NATURA → NATR). Gana el código
+           más largo que quepa dentro, porque `codigos` va de largo a corto. */
         for (const c of mapa.codigos) {
             if (codigo.startsWith(c)) { info = mapa.porCodigo.get(c); break; }
         }
     }
+    if (!info && codigo.length >= 4) {
+        /* Respaldo 3: una sola letra mal tecleada, y sólo si no hay duda. */
+        const parecidos = (mapa.codigos || []).filter(c =>
+            Math.abs(c.length - codigo.length) <= 1 && distanciaEdicion(codigo, c) === 1);
+        if (parecidos.length === 1) info = mapa.porCodigo.get(parecidos[0]) || null;
+    }
 
-    if (!info) return vacio;
-    return { hostname: hostname || null, codigo: info.codigo, cliente: info.cliente, idCartera: info.idCartera };
+    if (info) {
+        return { hostname: hostname || null, codigo: info.codigo, cliente: info.cliente, idCartera: info.idCartera };
+    }
+
+    /* Respaldo 4: no hay cliente con ese prefijo, pero sí una cartera con su
+       nombre (REDES → cartera REDES, CALIDADP → cartera CALIDAD). Vale en los
+       dos sentidos; con 4+ letras para no adivinar y sin opinar si empatan. */
+    if (codigo.length >= 4) {
+        const clave = claveNombre(codigo);
+        const candidatas = (mapa.carteras || [])
+            .filter(c => c.clave.startsWith(clave) || clave.startsWith(c.clave))
+            .sort((a, b) => a.clave.length - b.clave.length);
+        const unica = candidatas.length === 1
+            || (candidatas.length > 1 && candidatas[0].clave.length < candidatas[1].clave.length);
+        if (unica) {
+            return {
+                hostname: hostname || null,
+                codigo,
+                cliente: candidatas[0].nombre,
+                idCartera: candidatas[0].id
+            };
+        }
+    }
+
+    return vacio;
 }
 
 /* Hostname ya guardado de un activo (para no pedirlo al usuario). */
@@ -432,10 +576,16 @@ async function autoasignar() {
         let actualizados = 0;
         let sinCliente = 0;
         let conCartera = 0;
+        const huerfanos = new Set();
 
         for (const f of filas) {
             const inf = inferirDeHostname(f.Hostname, mapa);
-            if (!inf.idCartera) sinCliente++;
+            if (!inf.idCartera) {
+                sinCliente++;
+                /* Se guarda el prefijo sin cartera: es lo único que el
+                   usuario necesita para darlo de alta en Clientes/Carteras. */
+                if (inf.codigo) huerfanos.add(inf.codigo);
+            }
 
             const idCartera = f.IdCartera || inf.idCartera || null;
             const idSitio = f.IdSitio || mapa.idSitioPorDefecto || null;
@@ -460,13 +610,16 @@ async function autoasignar() {
             if (inf.idCartera) conCartera++;
         }
 
+        const detalle = [...huerfanos].sort().slice(0, 6);
         return {
             ok: true,
             total: filas.length,
             actualizados,
             conCartera,
             sinCliente,
-            mensaje: `Se actualizaron ${actualizados} de ${filas.length} equipos con hostname (${conCartera} con cartera, ${sinCliente} sin cliente en el prefijo).`
+            huerfanos: [...huerfanos].sort(),
+            mensaje: `Se actualizaron ${actualizados} de ${filas.length} equipos con hostname (${conCartera} con cartera, ${sinCliente} sin cliente en el prefijo)`
+                + (detalle.length ? `. Sin cartera en el catálogo: ${detalle.join(', ')}${huerfanos.size > detalle.length ? '…' : ''}.` : '.')
         };
     } catch (err) {
         return { ok: false, mensaje: 'Error al autoasignar: ' + err.message };
@@ -602,7 +755,14 @@ async function listar(filtros = {}) {
         ${lectura.joins.join('\n        ')}
         ${red.join}
         WHERE ${where}
-        ORDER BY af.IdActivoFijoEQ DESC
+        /* El inventario se lee por hostname (es el nombre con el que el
+           colector identifica al equipo, y el que se dicta por teléfono).
+           Los equipos que aún no tienen hostname caen al final, ordenados
+           por número de serie, para que no se mezclen con el resto. */
+        ORDER BY CASE WHEN Hostname IS NULL OR LTRIM(RTRIM(Hostname)) = '' THEN 1 ELSE 0 END,
+                 Hostname,
+                 af.NoSerie,
+                 af.IdActivoFijoEQ
     `);
 
     /* Cada activo sigue valiendo 1: las piezas sólo se cuentan para
@@ -780,7 +940,8 @@ async function crear(datos, idUsuario) {
         agregar('IMEI1',               sql.NVarChar(50),  datos.IMEI1 || null);
         agregar('IMEI2',               sql.NVarChar(50),  datos.IMEI2 || null);
         agregar('NoTelefono',          sql.NVarChar(50),  datos.NoTelefono || null);
-        agregar(CAMPO_ACCESORIOS,      sql.NVarChar(300), datos.Accesorios || null);
+        agregar(CAMPO_ACCESORIOS,      sql.NVarChar(300),
+                catalogosDB.textoRespaldoAccesorios(datos.Accesorios));
         agregar('PrecioActivo',        sql.Decimal(18,2), datos.PrecioActivo ?? null);
         agregar('IdEstado',            sql.Int,           IdEstado);
         agregar('IdEstatus',           sql.Int,           IdEstatus);
@@ -997,7 +1158,13 @@ async function actualizar(id, datos, idUsuario) {
             else if (longitud !== null)    sqlType = tipoSqlFn(longitud);
             else                           sqlType = tipoSqlFn;
 
-            request.input(paramName, sqlType, datos[jsKey]);
+            /* Accesorios llega completo (los nombres van a la tabla puente
+               más abajo); aquí sólo se recorta la columna de respaldo, que
+               es NVARCHAR(300). */
+            const valorCampo = colName === CAMPO_ACCESORIOS
+                ? catalogosDB.textoRespaldoAccesorios(datos[jsKey])
+                : datos[jsKey];
+            request.input(paramName, sqlType, valorCampo);
             sets.push(`${colName} = @${paramName}`);
         }
 

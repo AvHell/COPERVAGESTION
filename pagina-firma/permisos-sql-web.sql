@@ -11,7 +11,14 @@
        SELECT en  dbo.CelularesResponsivaVersiones   (para mostrar el PDF)
        SELECT en  dbo.CelularesMarcas / Modelos / Companias
        SELECT en  dbo.ActivoFijoUsuariosAsignados
+       SELECT en  dbo.ActivoFijoCarteras             (la cartera del equipo,
+                                                     sale en la constancia)
        UPDATE en  dbo.CelularesFirmas                (sólo al firmar)
+
+   Orden obligatorio: primero se corre la migración
+   scripts/celulares-firma-constancia.sql (agrega FolioFirma, QrTexto,
+   ObservacionesFirmante y FirmaMetodo) y DESPUÉS este script. Al revés
+   falla el GRANT por columna porque todavía no existen.
 
    Lo que NO puede hacer: INSERT, DELETE, ni tocar ninguna otra tabla.
    -------------------------------------------------------------------------
@@ -58,11 +65,16 @@ GRANT SELECT ON dbo.CelularesMarcas                TO [usuario_web_firma];
 GRANT SELECT ON dbo.CelularesModelos               TO [usuario_web_firma];
 GRANT SELECT ON dbo.CelularesCompanias             TO [usuario_web_firma];
 GRANT SELECT ON dbo.ActivoFijoUsuariosAsignados    TO [usuario_web_firma];
+GRANT SELECT ON dbo.ActivoFijoCarteras             TO [usuario_web_firma];
 GO
 
-/* Sólo puede actualizar estas columnas, no toda la fila. */
+/* Sólo puede actualizar estas columnas, no toda la fila.
+   FirmaTexto queda por las firmas viejas (PNG dibujado); las nuevas ya no
+   escriben ahí. Las cuatro últimas las agrega la migración
+   scripts/celulares-firma-constancia.sql. */
 GRANT UPDATE (Estado, FechaFirma, NombreFirmante, CorreoFirmante,
-              FirmaTexto, HashDocumento, IpCliente)
+              FirmaTexto, HashDocumento, IpCliente,
+              FolioFirma, QrTexto, ObservacionesFirmante, FirmaMetodo)
     ON dbo.CelularesFirmas TO [usuario_web_firma];
 GO
 

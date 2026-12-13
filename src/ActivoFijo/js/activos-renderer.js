@@ -450,7 +450,7 @@ async function cargarCatalogos() {
         poblarCatalogoTexto(inpRAM, catalogosEspecificaciones.memoriasRam, '— Seleccionar memoria —');
         poblarCatalogoTexto(inpAlmacenamiento, catalogosEspecificaciones.almacenamientos, '— Seleccionar almacenamiento —');
         poblarSistemasOperativos(catalogosEspecificaciones.sistemasOperativos);
-        poblarCatalogoTexto(inpAccesorios, catalogosEspecificaciones.accesorios, '— Seleccionar accesorios —');
+        poblarCatalogoAccesorios(inpAccesorios, catalogosEspecificaciones.accesorios);
         poblarCatalogoTexto(inpUsuarioAsig, catalogosEspecificaciones.usuariosAsignados, '— Seleccionar usuario —');
         /* Personas con sus carteras para el buscador (una sola consulta por
            página). Si el usuario no tiene permiso o la tabla puente no está
@@ -474,6 +474,95 @@ function seleccionarCatalogoTexto(select, valor) {
         select.add(option);
     }
     select.value = texto;
+}
+
+/* ---------------------------------------------------------
+   ACCESORIOS: <select MULTIPLE>
+   Un activo lleva VARIOS accesorios (relación N:M en
+   ActivoFijoEquiposAccesorios), así que este control no se comporta como
+   los catálogos de texto simple:
+   - no lleva opción vacía (selección vacía = "sin accesorios"),
+   - el valor viaja como ARREGLO de nombres, no como texto,
+   - al editar se marcan una por una, porque asignar `.value` con
+     "Cargador, Cable" dejaba la selección vacía.
+   --------------------------------------------------------- */
+
+/* Misma normalización que hace el proceso principal (listaAccesorios): lo
+   guardado antes como texto libre venía separado por coma, punto y coma,
+   barra o salto de línea. */
+function listaAccesoriosTexto(valor) {
+    const crudo = Array.isArray(valor) ? valor : String(valor ?? '').split(/[,;\n|]/);
+    const vistos = new Set();
+    const lista = [];
+    for (const item of crudo) {
+        const texto = String(item ?? '').trim();
+        if (!texto) continue;
+        const llave = texto.toUpperCase();
+        if (vistos.has(llave)) continue;
+        vistos.add(llave);
+        lista.push(texto);
+    }
+    return lista;
+}
+
+function accesoriosSeleccionados(select) {
+    if (!select) return [];
+    return Array.from(select.selectedOptions || [])
+        .map(option => String(option.value).trim())
+        .filter(Boolean);
+}
+
+function limpiarAccesorios(select) {
+    if (!select) return;
+    Array.prototype.forEach.call(select.options, option => { option.selected = false; });
+}
+
+/* Repuebla conservando lo que estaba marcado: la cascada por tipo y el alta
+   de un catálogo nuevo vuelven a llamar aquí y no deben perder la
+   selección del usuario. */
+function poblarCatalogoAccesorios(select, registros) {
+    if (!select) return;
+    const previos = accesoriosSeleccionados(select);
+    const lista = Array.isArray(registros) ? registros : [];
+    select.innerHTML = lista.map(registro =>
+        `<option value="${escaparHTML(registro.Nombre)}">${escaparHTML(registro.Nombre)}</option>`).join('');
+    if (previos.length) seleccionarAccesorios(select, previos);
+}
+
+function seleccionarAccesorios(select, valor) {
+    if (!select) return;
+    const nombres = listaAccesoriosTexto(valor);
+    limpiarAccesorios(select);
+    for (const nombre of nombres) {
+        const llave = nombre.toUpperCase();
+        const opcion = Array.prototype.find.call(select.options,
+            option => String(option.value).toUpperCase() === llave);
+        if (opcion) { opcion.selected = true; continue; }
+        /* Nombre que ya no está en el catálogo (o se dio de baja): se agrega
+           marcado y deshabilitado para no perder lo guardado al editar. */
+        const nueva = new Option(`${nombre} (inactivo)`, nombre, true, true);
+        nueva.disabled = true;
+        select.add(nueva);
+    }
+}
+
+/* El IMEI son SÓLO dígitos (15, hasta 17 con el sufijo de verificación).
+   El maxlength del HTML corta lo que se teclea, pero NO lo que se pega: aquí
+   se descarta cualquier otra cosa y se respeta el tope del campo, así una
+   etiqueta completa pegada por error no llega a la base. */
+function engancharSoloDigitos(...inputs) {
+    for (const input of inputs.filter(Boolean)) {
+        if (input.__soloDigitos) continue;
+        input.__soloDigitos = true;
+        input.addEventListener('input', () => {
+            const tope = Number(input.getAttribute('maxlength')) || 0;
+            const limpio = input.value.replace(/\D/g, '').slice(0, tope || input.value.length);
+            if (limpio !== input.value) input.value = limpio;
+        });
+        input.addEventListener('blur', () => {
+            input.value = input.value.replace(/\D/g, '');
+        });
+    }
 }
 
 /* El SO se identifica por Nombre + BuildSO: dos filas del catálogo pueden
@@ -2496,7 +2585,20 @@ const CATALOGOS_INLINE = {
     accesorios: {
         titulo: 'Accesorio', porId: false,
         select: () => inpAccesorios, lista: () => catalogosEspecificaciones.accesorios,
-        campos: [{ nombre: 'Nombre', label: 'Nombre del accesorio', requerido: true, max: 300, placeholder: 'Ej. Cargador 65W USB-C' }]
+        campos: [{ nombre: 'Nombre', label: 'Nombre del accesorio', requerido: true, max: 300, placeholder: 'Ej. Cargador 65W USB-C' }],
+        /* Es multiselección: se repuebla y se MARCA el recién creado sin
+           desmarcar los que el usuario ya había elegido (el camino genérico
+           asigna `.value`, que en un múltiple borraría el resto). */
+        after: (id, datos) => {
+            const nombre = String(datos.Nombre || '').trim();
+            const elegidos = accesoriosSeleccionados(inpAccesorios);
+            if (nombre && !elegidos.some(x => x.toUpperCase() === nombre.toUpperCase())) {
+                elegidos.push(nombre);
+            }
+            poblarCatalogoAccesorios(inpAccesorios, catalogosEspecificaciones.accesorios);
+            seleccionarAccesorios(inpAccesorios, elegidos);
+            inpAccesorios.dispatchEvent(new Event('change', { bubbles: true }));
+        }
     },
     usuariosAsignados: {
         titulo: 'Usuario asignado', porId: false,
@@ -3085,7 +3187,7 @@ function limpiarFormulario() {
     inpRAM.value = '';
     inpAlmacenamiento.value = '';
     inpSO.value = '';
-    inpAccesorios.value = '';
+    limpiarAccesorios(inpAccesorios);
     inpPrecio.value = '';
     inpObservaciones.value = '';
     actualizarCamposPorTipo().catch(() => {});
@@ -3198,7 +3300,7 @@ async function abrirEdicion(id) {
     seleccionarCatalogoTexto(inpRAM, a.MemoriaRAM);
     seleccionarCatalogoTexto(inpAlmacenamiento, a.Almacenamiento);
     seleccionarSistemaOperativo(a);
-    seleccionarCatalogoTexto(inpAccesorios, a.Accesorios);
+    seleccionarAccesorios(inpAccesorios, a.Accesorios);
     inpPrecio.value         = a.PrecioActivo ?? '';
     inpObservaciones.value  = a.Observaciones ?? '';
 
@@ -3304,8 +3406,10 @@ formulario.addEventListener('submit', async (e) => {
     if (reqs.especificaciones.obligatorio && (!inpProcesador.value || !inpRAM.value || !inpAlmacenamiento.value || !inpSO.value)) {
         mostrarMensaje('Selecciona procesador, memoria RAM, almacenamiento y sistema operativo del catálogo.', 'error'); return;
     }
-    if (reqs.accesorios.obligatorio && !inpAccesorios.value) {
-        mostrarMensaje('Selecciona los accesorios del catálogo.', 'error'); return;
+    /* Es un <select multiple>: `.value` sólo devuelve la primera opción
+       marcada, así que lo seleccionado se cuenta con selectedOptions. */
+    if (reqs.accesorios.obligatorio && !accesoriosSeleccionados(inpAccesorios).length) {
+        mostrarMensaje('Selecciona al menos un accesorio del catálogo.', 'error'); return;
     }
     
     const campoUsuarioVisible = !document.querySelector('.campo-usuario-asignado')?.classList.contains('oculto');
@@ -3355,6 +3459,12 @@ formulario.addEventListener('submit', async (e) => {
        dejarlas fuera conserva lo guardado en vez de vaciarlo. */
     const soEnviar = soNum !== null || soCatalogo.length > 0;
 
+    /* Accesorios: viaja la LISTA de nombres elegidos (relación N:M). El
+       texto de respaldo de la columna lo arma el proceso principal con
+       textoRespaldoAccesorios(); aquí no se concatena nada. */
+    const accesoriosElegidos = accesoriosSeleccionados(inpAccesorios);
+
+
 
     const datos = {
         IdTipo:          idTipo,
@@ -3379,7 +3489,7 @@ formulario.addEventListener('submit', async (e) => {
         Procesador:      inpProcesador.value.trim() || null,
         MemoriaRAM:      inpRAM.value.trim() || null,
         Almacenamiento:  inpAlmacenamiento.value.trim() || null,
-        Accesorios:      inpAccesorios.value.trim() || null,
+        Accesorios:      accesoriosElegidos.length ? accesoriosElegidos : null,
         Observaciones:   inpObservaciones.value.trim() || null
     };
 
@@ -4899,6 +5009,10 @@ const CatalogosUI = (() => {
    ========================================================= */
 (async () => {
     await aplicarPermisos();
+
+    /* IMEI y teléfono: el maxlength del HTML no detiene lo PEGADO, así que
+       se descarta del lado del campo todo lo que no sea dígito. */
+    engancharSoloDigitos(inpIMEI1, inpIMEI2, inpNoTelefono);
 
     CatalogosUI.inicializar();
 

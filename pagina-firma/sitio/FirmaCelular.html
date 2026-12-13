@@ -8,7 +8,7 @@
 <title>Firma de responsiva · Celulares</title>
 <!-- El ?v= cambia con cada paquete: obliga al teléfono a bajar la versión
      nueva del CSS/JS en vez de seguir usando la que tenía en caché. -->
-<link rel="stylesheet" href="/css/firma-celular.css?v=2026-12-12e">
+<link rel="stylesheet" href="/css/firma-celular.css?v=2026-12-20c">
 </head>
 <body class="fc-body">
 
@@ -19,12 +19,13 @@
 
      RUTAS · TODO EN LA RAÍZ DEL SITIO
      ---------------------------------
-     Las tres rutas de abajo son ABSOLUTAS desde la raíz del sitio (empiezan
-     con "/"), no relativas a esta página. El .zip se descomprime EN LA RAÍZ
-     del hosting y queda así:
+     Las rutas de abajo son ABSOLUTAS desde la raíz del sitio (empiezan con
+     "/"), no relativas a esta página. El .zip se descomprime EN LA RAÍZ del
+     hosting y queda así:
 
         /FirmaCelular.html         ← esta página
         /css/firma-celular.css     ← hoja de estilos
+        /js/qr.js                  ← generador de QR (dibuja la constancia)
         /js/firma-celular.js       ← este JavaScript
         /firma.aspx                ← la API (lo único que toca SQL Server)
 
@@ -32,6 +33,15 @@
      constante SERVICIO de js/firma-celular.js. No hay nada más.
 
      Liga que se comparte:   https://TU-HOST/FirmaCelular.html?token=<Token>
+
+     YA NO SE DIBUJA LA FIRMA
+     ------------------------
+     Quitar el recuadro para dibujar con el dedo fue a propósito: la firma es
+     el CONSENTIMIENTO de la persona. Al pulsar "Firmar responsiva" el
+     servidor genera un folio único y un código QR que apunta a la constancia
+     verificable (firma.aspx?a=ver&token=...). Ese QR es lo que se imprime en
+     la responsiva y lo que cualquiera puede escanear para ver quién firmó,
+     qué equipo recibió, cuándo y qué observaciones dejó.
      ========================================================================= -->
 
 <main class="fc-card">
@@ -62,10 +72,26 @@
         <p class="fc-hint fc-oculto" id="fc-error-detalle"></p>
     </div>
 
-    <!-- ---------- aviso de éxito ---------- -->
+    <!-- ---------- aviso de éxito + constancia ---------- -->
     <div class="fc-alert fc-alert-ok fc-oculto" id="fc-exito" role="status">
         <strong id="fc-exito-titulo"></strong>
         <p id="fc-exito-texto"></p>
+
+        <div class="fc-constancia fc-oculto" id="fc-constancia-caja">
+            <canvas class="fc-qr" id="fc-qr" width="240" height="240"
+                    aria-label="Código QR de la constancia de firma"></canvas>
+            <div class="fc-constancia-datos">
+                <p class="fc-folio">Folio <strong id="fc-folio">—</strong></p>
+                <a class="fc-link" id="fc-constancia" href="#" target="_blank" rel="noopener">
+                    Abrir mi constancia de firma
+                </a>
+                <p class="fc-hint">
+                    Guarda esta liga o escanea el código: ahí queda registrado quién
+                    firmó, qué equipo recibió, cuándo y qué observaciones dejaste.
+                </p>
+                <p class="fc-hint fc-aviso fc-oculto" id="fc-constancia-aviso"></p>
+            </div>
+        </div>
     </div>
 
     <!-- ---------- ficha + formulario ---------- -->
@@ -134,21 +160,25 @@
                    editar. Ahí se envía la copia de la responsiva.</p>
             </div>
 
+            <!-- Sólo la persona que recibe el equipo escribe aquí: es SU
+                 observación sobre SU asignación. Va a la constancia y al PDF. -->
             <div class="fc-campo">
-                <div class="fc-campo-head">
-                    <label for="fc-canvas">Firma <span class="fc-req">*</span></label>
-                    <button type="button" class="fc-btn-limpiar" id="fc-limpiar">Limpiar</button>
-                </div>
-                <canvas class="fc-canvas" id="fc-canvas" width="900" height="300" tabindex="0"
-                        aria-label="Recuadro para firmar con el dedo o el ratón"></canvas>
-                <p class="fc-hint">Firma con el dedo (pantalla táctil) o con el ratón.</p>
+                <label for="fc-observaciones">
+                    Observaciones sobre tu asignación
+                    <span class="fc-opcional">(opcional)</span>
+                </label>
+                <textarea id="fc-observaciones" name="observaciones" rows="4" maxlength="600"
+                          placeholder="Ejemplo: el equipo tiene una rayadura en la pantalla; no incluye audífonos."></textarea>
+                <p class="fc-hint" id="fc-observaciones-nota">
+                    Máximo 600 caracteres. Lo que escribas aquí queda en tu constancia de firma.
+                </p>
             </div>
 
             <label class="fc-acepto" for="fc-acepto">
                 <input type="checkbox" id="fc-acepto" name="acepto" value="1" required>
                 <span>
-                    Acepto la responsiva y el resguardo del equipo descrito arriba, y
-                    respondo por su uso y conservación.
+                    Acepto la responsiva y el resguardo del equipo descrito arriba, y doy mi
+                    consentimiento de firma. Respondo por su uso y conservación.
                 </span>
             </label>
 
@@ -156,13 +186,15 @@
 
             <button type="submit" class="fc-btn" id="fc-firmar">Firmar responsiva</button>
             <p class="fc-pie">
-                Tu firma se guarda junto con la fecha, la dirección IP y la huella del documento firmado.
+                Tu consentimiento se guarda con la fecha, la dirección IP, un folio único y el
+                código QR de tu constancia.
             </p>
         </form>
     </section>
 
 </main>
 
-<script src="/js/firma-celular.js?v=2026-12-12e" defer></script>
+<script src="/js/qr.js?v=2026-12-19b" defer></script>
+<script src="/js/firma-celular.js?v=2026-12-20c" defer></script>
 </body>
 </html>

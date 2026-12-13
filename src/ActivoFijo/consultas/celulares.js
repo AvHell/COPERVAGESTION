@@ -273,12 +273,24 @@ const JOINS = `
                 ).value('.', 'nvarchar(max)'), 1, 1, N'') AS IdAccesorios
         ) ac
         OUTER APPLY (
-            SELECT TOP (1) r.IdVersionResponsiva, r.NumeroVersion, r.FechaCarga
+            /* La versión vigente es la del RESPONSABLE actual, no la de la
+               revisión actual. Antes se exigía la misma RevisionResponsiva y
+               eso escondía la responsiva entera: la revisión sube sola cuando
+               se renombra un catálogo (modelo, accesorio…) y ninguna versión
+               guardada la cumplía, así que el APPLY devolvía NULL y el estado
+               caía en "Pendiente de firma" aunque el teléfono ya estuviera
+               firmado. Ahora se prefiere la revisión al día y, si todavía no
+               hay versión de esa revisión, se muestra la última del mismo
+               responsable (la firmada). Al cambiar de responsable sigue sin
+               haber versión suya: eso sí debe decir "Pendiente de firma". */
+            SELECT TOP (1) r.IdVersionResponsiva, r.NumeroVersion, r.FechaCarga,
+                           r.RevisionResponsiva
             FROM dbo.${TABLA_RESPONSIVAS} r
             WHERE r.IdCelular = e.IdCelular
               AND r.IdUsuarioAsignado = e.IdUsuarioAsignado
-              AND r.RevisionResponsiva = e.RevisionResponsiva
-            ORDER BY r.NumeroVersion DESC
+            ORDER BY CASE WHEN r.RevisionResponsiva = e.RevisionResponsiva
+                          THEN 0 ELSE 1 END,
+                     r.NumeroVersion DESC
         ) rv
         OUTER APPLY (
             SELECT COUNT(*) AS Total
@@ -363,7 +375,17 @@ async function listar(filtros = {}) {
         FROM dbo.${TABLA} e
         ${JOINS}
         WHERE ${where.join(' AND ')}
-        ORDER BY car.Nombre, ma.Nombre, e.NombreTelefono, e.NoTelefono
+        /* Mismo criterio que Inventario de Activo Fijo: agrupado por cartera.
+           Los equipos sin cartera van al final (en SQL Server los NULL salen
+           primero al ordenar ascendente) y dentro de cada cartera se ordena
+           por marca y nombre del teléfono para que la tabla no "baile". */
+        ORDER BY CASE WHEN car.Nombre IS NULL OR LTRIM(RTRIM(car.Nombre)) = '' THEN 1 ELSE 0 END,
+                 car.Nombre,
+                 CASE WHEN ma.Nombre IS NULL THEN 1 ELSE 0 END, ma.Nombre,
+                 CASE WHEN e.NombreTelefono IS NULL OR LTRIM(RTRIM(e.NombreTelefono)) = '' THEN 1 ELSE 0 END,
+                 e.NombreTelefono,
+                 e.NoTelefono,
+                 e.IdCelular
     `);
     return r.recordset;
 }
@@ -920,6 +942,12 @@ async function crear(datos = {}, idUsuario) {
         const lineaDuplicada = await validarLineasUnicas(pool, limpios.Lineas);
         if (lineaDuplicada) return { ok: false, mensaje: lineaDuplicada };
 
+        /* El número principal y cada línea ocupan un renglón del inventario de
+           números: se revisa antes de la transacción para que el rechazo sea
+           claro y la captura no quede a medias. */
+        const stockBloqueado = await validarStockDeLineas(pool, limpios.NoTelefono, limpios.Lineas);
+        if (stockBloqueado) return { ok: false, mensaje: stockBloqueado };
+
         const tx = new sql.Transaction(pool);
         await tx.begin();
         let idCelular;
@@ -1002,12 +1030,16 @@ async function crear(datos = {}, idUsuario) {
                     VALUES (@IdCelular, ${AHORA_MEXICO}, @IdUsuario, @Usuario, @Campo, @Despues)
                 `);
 
-            await asegurarStockAsignado(pool, {
-                numero:       limpios.NoTelefono,
-                idCompania:   limpios.IdCompaniaCelular,
+            /* Cada línea del teléfono ocupa un número del stock, no sólo el
+               principal (antes una segunda línea se quedaba como "Disponible"
+               y el mismo número se ofrecía para otro equipo). */
+            await sincronizarStockDeLineas(pool, {
                 idCelular,
+                idCompania:   limpios.IdCompaniaCelular,
                 idUsuario,
-                nombreUsuario: nombreAlta
+                nombreUsuario: nombreAlta,
+                principal:    nuevo.NoTelefono,
+                numeros:      [nuevo.NoTelefono, ...(Array.isArray(nuevo.Lineas) ? nuevo.Lineas : [])]
             });
         }
 
@@ -1049,6 +1081,11 @@ async function actualizar(id, datos, idUsuario) {
         const conLineas = await lineasDisponibles(pool);
         const lineaDuplicada = await validarLineasUnicas(pool, limpios.Lineas, id);
         if (lineaDuplicada) return { ok: false, mensaje: lineaDuplicada };
+
+        /* Revisión del inventario de números: no se puede asignar aquí un
+           número dado de baja ni uno que ya vive en otro teléfono activo. */
+        const stockBloqueado = await validarStockDeLineas(pool, limpios.NoTelefono, limpios.Lineas, id);
+        if (stockBloqueado) return { ok: false, mensaje: stockBloqueado };
 
         /* ¿Cambió el responsable? Sólo en la reasignación se reescribe
            quién asignó; el resto de las ediciones conserva al autor
@@ -1160,32 +1197,22 @@ async function actualizar(id, datos, idUsuario) {
         const despues = await obtener(id);
         await registrarHistorial(id, antes, despues, idUsuario);
 
-        /* El stock sigue al teléfono: si el número se cambió desde el
-           formulario, el anterior regresa al stock disponible y el nuevo
-           queda asignado (con su movimiento registrado). */
+        /* El stock sigue al teléfono completo: el principal y cada línea
+           quedan asignados, y los números que se cambiaron o se quitaron
+           regresan al stock disponible (con su movimiento registrado). */
         const nombreUsuario = await nombreUsuarioSistema(pool, idUsuario);
-        const numeroAntes   = texto(antes.NoTelefono);
-        const numeroDespues = texto(despues?.NoTelefono);
+        const lineasAntes   = Array.isArray(antes.Lineas) ? antes.Lineas : [];
+        const lineasDespues = Array.isArray(despues?.Lineas) ? despues.Lineas : [];
 
-        if (numeroAntes && numeroAntes !== numeroDespues) {
-            await liberarNumeroDeTelefono(pool, {
-                numero: numeroAntes,
-                idCelular: id,
-                idUsuario,
-                equipoOrigen: antes,
-                nombreUsuario,
-                motivo: 'Número anterior reemplazado desde la edición del teléfono'
-            });
-        }
-        if (numeroDespues) {
-            await asegurarStockAsignado(pool, {
-                numero:       numeroDespues,
-                idCompania:   despues?.IdCompaniaCelular,
-                idCelular:    id,
-                idUsuario,
-                nombreUsuario
-            });
-        }
+        await sincronizarStockDeLineas(pool, {
+            idCelular:    id,
+            idCompania:   despues?.IdCompaniaCelular,
+            idUsuario,
+            nombreUsuario,
+            principal:    despues?.NoTelefono,
+            numeros:      [despues?.NoTelefono, ...lineasDespues],
+            numerosAntes: [antes.NoTelefono, ...lineasAntes]
+        });
 
         return { ok: true, mensaje: 'Teléfono actualizado correctamente.' };
     } catch (err) {
@@ -1235,6 +1262,12 @@ async function restaurar(id, idUsuario) {
         const duplicado = await validarDuplicados(pool, actual, id);
         if (duplicado) return { ok: false, mensaje: `No se puede restaurar: ${duplicado}` };
 
+        /* Si el número (o alguna línea) se asignó a otro teléfono activo
+           mientras este estaba eliminado, restaurarlo dejaría el mismo número
+           en dos equipos. */
+        const stockBloqueado = await validarStockDeLineas(pool, actual.NoTelefono, actual.Lineas, id);
+        if (stockBloqueado) return { ok: false, mensaje: `No se puede restaurar: ${stockBloqueado}` };
+
         const r = await pool.request()
             .input('Id',        sql.Int, id)
             .input('IdUsuario', sql.Int, idUsuario ?? null)
@@ -1251,12 +1284,15 @@ async function restaurar(id, idUsuario) {
         if (r.rowsAffected[0] === 0) {
             return { ok: false, mensaje: 'El teléfono no está en Eliminados.' };
         }
-        await asegurarStockAsignado(pool, {
-            numero: actual.NoTelefono,
-            idCompania: actual.IdCompaniaCelular,
-            idCelular: id,
+        /* Al restaurar, el teléfono vuelve con todas sus líneas: cada una
+           recupera su renglón del stock. */
+        await sincronizarStockDeLineas(pool, {
+            idCelular:    id,
+            idCompania:   actual.IdCompaniaCelular,
             idUsuario,
-            nombreUsuario: await nombreUsuarioSistema(pool, idUsuario)
+            nombreUsuario: await nombreUsuarioSistema(pool, idUsuario),
+            principal:    actual.NoTelefono,
+            numeros:      [actual.NoTelefono, ...(Array.isArray(actual.Lineas) ? actual.Lineas : [])]
         });
         return { ok: true, mensaje: 'Teléfono restaurado correctamente.' };
     } catch (err) {
@@ -1472,16 +1508,100 @@ function resumenOmitidos(omitidos = []) {
     return ' Omitidos: ' + omitidos.map(o => `${o.numero} (${o.motivo})`).join('; ') + '.';
 }
 
+/* Renglón del stock de un número. `null` cuando el stock no está instalado
+   o el número todavía no existe: en los dos casos se puede capturar. */
+async function filaStockDeNumero(pool, numero) {
+    const limpio = numeroTelefono(numero);
+    if (!limpio) return null;
+    if (!(await stockEnBD())) return null;
+
+    const r = await pool.request()
+        .input('Numero', sql.NVarChar(30), limpio)
+        .query(`
+            SELECT TOP 1 s.IdStockNumero, s.NoTelefono, s.Estado, s.IdCelular,
+                   e.NombreTelefono, e.Activo
+            FROM dbo.${TABLA_STOCK} s
+            LEFT JOIN dbo.${TABLA} e ON e.IdCelular = s.IdCelular
+            WHERE s.NoTelefono = @Numero
+        `);
+    return r.recordset[0] ?? null;
+}
+
+/* ¿El número se puede asignar a este teléfono? Devuelve el motivo por el que
+   NO se puede, o null si todo está en orden.
+
+   Se revisa ANTES de guardar (alta, edición y restauración) para que el
+   mensaje salga claro y la captura no quede a medias; el stock se escribe
+   después del commit con `asegurarStockAsignado`, que aplica el mismo
+   criterio. Antes el alta "robaba" en silencio un número asignado a otro
+   equipo y revivía números dados de baja definitiva. */
+async function validarStockAsignable(pool, numero, idCelular = null) {
+    const limpio = numeroTelefono(numero);
+    if (!limpio) return null;
+    if (!(await stockEnBD())) return null;
+
+    const fila = await filaStockDeNumero(pool, limpio);
+    if (!fila) return null;
+
+    /* Baja definitiva: se reingresa a propósito desde Inventario de números,
+       no como efecto colateral de capturar un teléfono. */
+    if (fila.Estado === ESTADOS_STOCK.BAJA) {
+        return `El número ${limpio} está dado de baja definitiva en el stock. ` +
+            'Reingrésalo con "Agregar números" desde Inventario de números antes de asignarlo.';
+    }
+
+    /* Asignado a otro teléfono que sigue activo: el número es físico y no
+       puede estar en dos equipos. Si el teléfono anterior ya no existe (o
+       está eliminado) sí se puede reasignar. */
+    if (fila.Estado === ESTADOS_STOCK.ASIGNADO &&
+        fila.IdCelular && Number(fila.IdCelular) !== Number(idCelular || 0) &&
+        Number(fila.Activo) === 1) {
+        return `El número ${limpio} ya está asignado al teléfono ` +
+            `"${texto(fila.NombreTelefono) || 'sin nombre'}". ` +
+            'Cámbialo desde ese equipo (ver su detalle en Inventario de números → ' +
+            '"Cambiar número") antes de asignarlo aquí.';
+    }
+
+    return null;
+}
+
+/* Misma revisión para el número principal y todas las líneas del teléfono:
+   cada línea también ocupa un renglón del stock. */
+async function validarStockDeLineas(pool, numeroPrincipal, lineas, idCelular = null) {
+    const numeros = [numeroPrincipal];
+    if (Array.isArray(lineas)) lineas.forEach(l => numeros.push(l && l.NoTelefono));
+
+    const vistos = new Set();
+    for (const numero of numeros) {
+        const limpio = numeroTelefono(numero);
+        if (!limpio || vistos.has(limpio)) continue;
+        vistos.add(limpio);
+        const motivo = await validarStockAsignable(pool, limpio, idCelular);
+        if (motivo) return motivo;
+    }
+    return null;
+}
+
 /* Deja el número del teléfono como "Asignado" en el stock, creando el
    renglón si se capturó directo en el formulario. Nunca interrumpe el
    alta/edición del teléfono: si el stock no está instalado o falla, sólo
-   se avisa en consola. */
+   se avisa en consola. Devuelve false cuando no se pudo asignar. */
 async function asegurarStockAsignado(pool, opciones = {}) {
     const numero = numeroTelefono(opciones.numero);
-    if (!numero) return;
+    if (!numero) return false;
     try {
-        if (!(await stockEnBD())) return;
+        if (!(await stockEnBD())) return false;
         const { idCelular, idCompania, idUsuario, nombreUsuario } = opciones;
+        const motivo = texto(opciones.motivo) || 'Número asignado al teléfono';
+
+        /* Baja definitiva o número en otro equipo activo: no se toca el
+           stock (la captura ya se rechazó antes de guardar). */
+        const bloqueo = await validarStockAsignable(pool, numero, idCelular);
+        if (bloqueo) {
+            console.warn('⚠️  Stock: ' + bloqueo);
+            return false;
+        }
+
         const equipo = opciones.equipoOrigen || await datosAsignacion(pool, idCelular);
 
         const encontrado = await pool.request()
@@ -1509,7 +1629,7 @@ async function asegurarStockAsignado(pool, opciones = {}) {
             idStock = ins.recordset[0].Id;
         } else {
             /* Ya estaba asignado a este mismo teléfono: no hay nada que hacer. */
-            if (fila.Estado === ESTADOS_STOCK.ASIGNADO && Number(fila.IdCelular) === Number(idCelular)) return;
+            if (fila.Estado === ESTADOS_STOCK.ASIGNADO && Number(fila.IdCelular) === Number(idCelular)) return true;
             await pool.request()
                 .input('Id',         sql.Int,  idStock)
                 .input('IdCelular',  sql.Int,  idCelular)
@@ -1539,12 +1659,14 @@ async function asegurarStockAsignado(pool, opciones = {}) {
             UsuarioDestino:           equipo?.UsuarioAsignado ?? null,
             IdCarteraDestino:         equipo?.IdCartera ?? null,
             CarteraDestino:           equipo?.Cartera ?? null,
-            Motivo:                   'Número asignado al teléfono',
+            Motivo:                   motivo,
             IdUsuario:                idUsuario ?? null,
             Usuario:                  nombreUsuario ?? null
         });
+        return true;
     } catch (err) {
         console.warn('⚠️  No se pudo sincronizar el stock del número:', err.message);
+        return false;
     }
 }
 
@@ -1561,9 +1683,14 @@ async function liberarNumeroDeTelefono(pool, opciones = {}) {
 
         const encontrado = await pool.request()
             .input('Numero', sql.NVarChar(30), numero)
-            .query(`SELECT TOP 1 IdStockNumero, Estado FROM dbo.${TABLA_STOCK} WHERE NoTelefono = @Numero`);
+            .query(`SELECT TOP 1 IdStockNumero, Estado, IdCelular
+                    FROM dbo.${TABLA_STOCK} WHERE NoTelefono = @Numero`);
         const fila = encontrado.recordset[0];
-        if (!fila) return;
+        if (!fila) return false;
+
+        /* El renglón debe ser de este teléfono (o estar libre): si el número
+           ya se reasignó a otro equipo, no se libera por error. */
+        if (fila.IdCelular && Number(fila.IdCelular) !== Number(idCelular || 0)) return false;
 
         if (aBaja) {
             await pool.request()
@@ -1604,8 +1731,55 @@ async function liberarNumeroDeTelefono(pool, opciones = {}) {
             IdUsuario:                idUsuario ?? null,
             Usuario:                  nombreUsuario ?? null
         });
+        return true;
     } catch (err) {
         console.warn('⚠️  No se pudo liberar el número del stock:', err.message);
+        return false;
+    }
+}
+
+/* Toda línea del teléfono ocupa un renglón del stock: el número principal y
+   los adicionales. Antes sólo se registraba el principal, así que una segunda
+   línea quedaba como "Disponible" y el mismo número se ofrecía para otro
+   equipo (y al guardar salía un error que no se entendía).
+   `numerosAntes` devuelve al stock las líneas que se quitaron al editar. */
+async function sincronizarStockDeLineas(pool, opciones = {}) {
+    const { idCelular, idCompania, idUsuario, nombreUsuario } = opciones;
+
+    const normalizar = lista => [...new Set(
+        (Array.isArray(lista) ? lista : [])
+            .map(n => numeroTelefono(n && typeof n === 'object' ? n.NoTelefono : n))
+            .filter(Boolean)
+    )];
+
+    const actuales  = normalizar(opciones.numeros);
+    const previos   = normalizar(opciones.numerosAntes);
+    const principal = numeroTelefono(opciones.principal);
+
+    for (const numero of actuales) {
+        await asegurarStockAsignado(pool, {
+            numero,
+            idCompania,
+            idCelular,
+            idUsuario,
+            nombreUsuario,
+            /* El principal lleva el motivo del alta; las líneas dicen que
+               son una línea del mismo teléfono. */
+            motivo: numero === principal && opciones.motivo
+                ? opciones.motivo
+                : 'Línea del teléfono asignada'
+        });
+    }
+
+    for (const numero of previos) {
+        if (actuales.includes(numero)) continue;
+        await liberarNumeroDeTelefono(pool, {
+            numero,
+            idCelular,
+            idUsuario,
+            nombreUsuario,
+            motivo: 'Línea quitada desde la edición del teléfono'
+        });
     }
 }
 
@@ -1659,6 +1833,10 @@ async function listarStock(filtros = {}) {
                s.IdCelular,
                e.NombreTelefono,
                e.IMEI1,
+               /* 1 = el número ya vive en un teléfono activo: la UI lo marca
+                  y no lo ofrece para asignar. */
+               CASE WHEN e.IdCelular IS NOT NULL AND e.Activo = 1
+                    THEN 1 ELSE 0 END AS EnEquipo,
                e.IdUsuarioAsignado,
                ua.Nombre AS UsuarioAsignado,
                e.IdCartera,
@@ -2465,8 +2643,7 @@ async function insertarVersionResponsiva(idCelular, archivo, idUsuario, opciones
                            FechaFirma = ${AHORA_MEXICO},
                            NombreFirmante = COALESCE(NULLIF(LTRIM(RTRIM(NombreFirmante)), N''), @Nombre),
                            IdResponsivaVersion = @IdVersion,
-                           HashDocumento = @Hash,
-                           Observaciones = N'Firma recibida en papel (responsiva cargada al sistema).'
+                           HashDocumento = @Hash
                      WHERE IdCelular = @IdCelular
                        AND Estado = N'Pendiente'
                 `);
@@ -2489,7 +2666,7 @@ async function insertarVersionResponsiva(idCelular, archivo, idUsuario, opciones
                          HashDocumento, Observaciones, IdUsuarioSolicita,
                          FechaSolicitud, FechaFirma)
                     VALUES (@IdCelular, N'Firmada', @IdVersion, @Nombre,
-                            @Hash, N'Firma recibida en papel (responsiva cargada al sistema).',
+                            @Hash, NULL,
                             @IdUsuario, ${AHORA_MEXICO}, ${AHORA_MEXICO})
                 `);
         }
@@ -2583,29 +2760,34 @@ async function sellarResponsivaFirmada(idCelular, idUsuario, datos = {}) {
         return { ok: false, mensaje: 'Falta aplicar scripts/celulares-lineas-firmas.sql.' };
     }
 
+    const hayConstancia = await columnasConstanciaFirma(pool);
     const lectura = await pool.request()
         .input('IdCelular', sql.Int, id)
         .query(`
+            /* IdFirmaCelular, Token y FechaFolio los agrega
+               columnasDeConstancia(): no se piden dos veces. */
             SELECT TOP (1)
-                   f.IdFirmaCelular, f.IdResponsivaVersion, f.FirmaTexto,
+                   f.IdResponsivaVersion, f.FirmaTexto,
                    f.HashDocumento,
                    CONVERT(varchar(19), f.FechaFirma, 120)   AS FechaFirma,
                    CONVERT(varchar(19), v.FechaCarga, 120)   AS FechaCargaVersion,
                    v.HashContenido                           AS HashVersion
+                   ${columnasDeConstancia(hayConstancia)}
             FROM dbo.${TABLA_FIRMAS} f
             LEFT JOIN dbo.${TABLA_RESPONSIVAS} v
                    ON v.IdVersionResponsiva = f.IdResponsivaVersion
             WHERE f.IdCelular = @IdCelular
               AND f.Estado = N'Firmada'
-              AND f.FirmaTexto IS NOT NULL
+              ${filtroTieneFirma(hayConstancia)}
             ORDER BY f.IdFirmaCelular DESC
         `);
     const firma = lectura.recordset[0];
     if (!firma) {
         return { ok: false, mensaje: 'Este teléfono no tiene una firma digital registrada.' };
     }
-    if (!texto(firma.FirmaTexto)) {
-        return { ok: false, mensaje: 'La firma registrada no tiene el trazo guardado.' };
+    const firmaDatos = datosDeFirma(firma);
+    if (!firmaDatos.firma && !firmaDatos.firmaQR) {
+        return { ok: false, mensaje: 'La firma registrada no tiene el trazo ni la constancia guardados.' };
     }
 
     /* ¿YA ESTABA SELLADA?
@@ -2648,7 +2830,11 @@ async function sellarResponsivaFirmada(idCelular, idUsuario, datos = {}) {
         pdf = await celularPDF.generarPDFResponsivaCelular({
             ...base,
             logo: datos.logo || null,
-            firma: firma.FirmaTexto,
+            /* Firma vieja = trazo; firma nueva = constancia con QR y folio. */
+            firma: firmaDatos.firma,
+            firmaQR: firmaDatos.firmaQR,
+            folio: firmaDatos.folio,
+            observacionesFirmante: firmaDatos.observacionesFirmante,
             /* La fecha de RECIBE es la de la firma; la de ENTREGA la resuelve
                el generador con la fecha de asignación del teléfono. */
             fechaRecibe: fechaFirma || null
@@ -2708,22 +2894,35 @@ async function firmaVigente(idCelular) {
     const idVersion = Number(equipo?.IdVersionResponsiva) || 0;
     if (!equipo || !idVersion) return null;
 
+    /* La firma ya no es un trazo: la actual es un consentimiento con folio y
+       liga de verificación (QrTexto). "Tener firma" pasa a ser "tiene trazo O
+       tiene constancia", y el SELECT pide las columnas de la constancia sólo
+       si la migración ya corrió (columnasDeConstancia devuelve CAST(NULL...)
+       cuando no, para que la consulta no truene). */
+    const hayConstancia = await columnasConstanciaFirma(pool);
     const r = await pool.request()
         .input('IdCelular', sql.Int, id)
         .input('IdVersion', sql.Int, idVersion)
         .query(`
-            SELECT TOP (1) FirmaTexto,
-                   CONVERT(varchar(19), FechaFirma, 120) AS FechaFirma
-            FROM dbo.${TABLA_FIRMAS}
-            WHERE IdCelular = @IdCelular
-              AND IdResponsivaVersion = @IdVersion
-              AND Estado = N'Firmada'
-              AND FirmaTexto IS NOT NULL
-            ORDER BY IdFirmaCelular DESC
+            SELECT TOP (1) f.FirmaTexto,
+                   CONVERT(varchar(19), f.FechaFirma, 120) AS FechaFirma
+                   ${columnasDeConstancia(hayConstancia)}
+            FROM dbo.${TABLA_FIRMAS} f
+            WHERE f.IdCelular = @IdCelular
+              AND f.IdResponsivaVersion = @IdVersion
+              AND f.Estado = N'Firmada'
+              ${filtroTieneFirma(hayConstancia)}
+            ORDER BY f.IdFirmaCelular DESC
         `);
-    const fila = r.recordset[0];
-    if (!fila || !texto(fila.FirmaTexto)) return null;
-    return { firma: fila.FirmaTexto, fechaFirma: texto(fila.FechaFirma) || null };
+    const datos = datosDeFirma(r.recordset[0]);
+    if (!datos.firma && !datos.firmaQR) return null;
+    return {
+        firma: datos.firma,
+        firmaQR: datos.firmaQR,
+        folio: datos.folio,
+        observacionesFirmante: datos.observacionesFirmante,
+        fechaFirma: datos.fechaFirma
+    };
 }
 
 /* RESPONSIVA CON LA FIRMA ESTAMPADA, ARMADA AL MOMENTO (sin escribir nada)
@@ -2745,21 +2944,25 @@ async function responsivaFirmadaEnMemoria(idCelular, idVersion, datos = {}) {
     const pool = await getPool();
     if (!(await firmasDisponibles(pool))) return null;
 
+    /* Mismo criterio que firmaVigente: vale el trazo (firmas viejas) o la
+       constancia con QR y folio (firmas nuevas). */
+    const hayConstancia = await columnasConstanciaFirma(pool);
     const r = await pool.request()
         .input('IdCelular', sql.Int, id)
         .input('IdVersion', sql.Int, version)
         .query(`
-            SELECT TOP (1) FirmaTexto,
-                   CONVERT(varchar(19), FechaFirma, 120) AS FechaFirma
-            FROM dbo.${TABLA_FIRMAS}
-            WHERE IdCelular = @IdCelular
-              AND IdResponsivaVersion = @IdVersion
-              AND Estado = N'Firmada'
-              AND FirmaTexto IS NOT NULL
-            ORDER BY IdFirmaCelular DESC
+            SELECT TOP (1) f.FirmaTexto,
+                   CONVERT(varchar(19), f.FechaFirma, 120) AS FechaFirma
+                   ${columnasDeConstancia(hayConstancia)}
+            FROM dbo.${TABLA_FIRMAS} f
+            WHERE f.IdCelular = @IdCelular
+              AND f.IdResponsivaVersion = @IdVersion
+              AND f.Estado = N'Firmada'
+              ${filtroTieneFirma(hayConstancia)}
+            ORDER BY f.IdFirmaCelular DESC
         `);
-    const fila = r.recordset[0];
-    if (!fila || !texto(fila.FirmaTexto)) return null;
+    const firmaDatos = datosDeFirma(r.recordset[0]);
+    if (!firmaDatos.firma && !firmaDatos.firmaQR) return null;
 
     const generadoPor = await nombreUsuarioSistema(pool, datos.idUsuario ?? null);
     const base = await obtenerParaPDF(id, generadoPor);
@@ -2769,12 +2972,15 @@ async function responsivaFirmadaEnMemoria(idCelular, idVersion, datos = {}) {
         const pdf = await celularPDF.generarPDFResponsivaCelular({
             ...base,
             logo: datos.logo || null,
-            firma: fila.FirmaTexto,
-            fechaRecibe: texto(fila.FechaFirma) || null
+            firma: firmaDatos.firma,
+            firmaQR: firmaDatos.firmaQR,
+            folio: firmaDatos.folio,
+            observacionesFirmante: firmaDatos.observacionesFirmante,
+            fechaRecibe: firmaDatos.fechaFirma
         });
         return { bytes: pdf.bytes, nombreArchivo: pdf.nombreArchivo };
     } catch (_) {
-        /* Si el trazo no se puede leer, se entrega el PDF guardado. */
+        /* Si la firma no se puede leer, se entrega el PDF guardado. */
         return null;
     }
 }
@@ -2865,6 +3071,95 @@ async function columnasCorreoFirma(pool) {
         _firmasConCorreo = false;
     }
     return _firmasConCorreo;
+}
+
+/* ¿Ya se aplicó scripts/celulares-firma-constancia.sql?
+   Esa migración agrega FolioFirma, QrTexto, ObservacionesFirmante y
+   FirmaMetodo. La firma dejó de ser un trazo dibujado: hoy lo que se guarda
+   es el consentimiento con folio y QR, así que el "¿tiene firma?" ya no se
+   puede preguntar sólo con FirmaTexto. Mientras la migración no esté, todo
+   sigue funcionando con las firmas viejas. */
+let _firmasConConstancia = null;
+async function columnasConstanciaFirma(pool) {
+    if (_firmasConConstancia === true) return true;
+    try {
+        const r = await (pool || await getPool()).request().query(
+            `SELECT CASE WHEN COL_LENGTH(N'dbo.${TABLA_FIRMAS}', N'QrTexto') IS NULL
+                         THEN 0 ELSE 1 END AS Tiene`
+        );
+        _firmasConConstancia = Boolean(r.recordset[0] && r.recordset[0].Tiene);
+    } catch (_) {
+        _firmasConConstancia = false;
+    }
+    return _firmasConConstancia;
+}
+
+/* Columnas de la constancia y el filtro de "tiene firma", según si la
+   migración ya corrió. Devuelven texto listo para pegar en el SELECT. */
+function columnasDeConstancia(hayConstancia) {
+    /* Token, Id y fecha del folio se piden SIEMPRE: con ellos se reconstruye
+       la constancia (folio + liga del QR) cuando la migración todavía no está
+       aplicada o cuando la fila es anterior a ella. Sin esto, la firma por
+       consentimiento se quedaba sin folio ni QR y el PDF salía sin constancia
+       aunque la firma sí existiera en la base. */
+    const base = ', CONVERT(varchar(36), f.Token) AS Token'
+        + ', f.IdFirmaCelular'
+        + ', CONVERT(varchar(8), COALESCE(f.FechaFirma, f.FechaSolicitud), 112) AS FechaFolio';
+    return hayConstancia
+        ? base + ', f.FolioFirma, f.QrTexto, f.ObservacionesFirmante'
+        : base
+          + ', CAST(NULL AS NVARCHAR(MAX)) AS FolioFirma'
+          + ', CAST(NULL AS NVARCHAR(MAX)) AS QrTexto'
+          + ', CAST(NULL AS NVARCHAR(MAX)) AS ObservacionesFirmante';
+}
+
+/* ¿La fila acredita una firma? La firma actual es un CONSENTIMIENTO: no deja
+   trazo (FirmaTexto) y, sin la migración de la constancia, tampoco QrTexto.
+   Lo que sí escribe siempre firma.aspx es FechaFirma en el mismo UPDATE que
+   pone Estado = 'Firmada', así que ése es el dato que vale. Antes se exigía
+   FirmaTexto y una firma por consentimiento quedaba invisible: el PDF salía
+   sin firmar y "Ver responsiva" decía que no había firma. */
+function filtroTieneFirma(hayConstancia) {
+    return hayConstancia
+        ? 'AND (f.FirmaTexto IS NOT NULL OR f.QrTexto IS NOT NULL OR f.FechaFirma IS NOT NULL)'
+        : 'AND (f.FirmaTexto IS NOT NULL OR f.FechaFirma IS NOT NULL)';
+}
+
+/* Folio reconstruido con el MISMO criterio que firma.aspx y que el paso 3 de
+   scripts/celulares-firma-constancia.sql: FRM-AAAAMMDD-<IdFirmaCelular>. */
+function folioDeRespaldo(fila) {
+    const fecha = texto(fila && fila.FechaFolio);
+    const id = Number(fila && fila.IdFirmaCelular);
+    if (!/^\d{8}$/.test(fecha)) return null;
+    if (!Number.isInteger(id) || id <= 0) return null;
+    return `FRM-${fecha}-${id}`;
+}
+
+/* Liga verificable de la constancia: la MISMA que codifica el QR de
+   firma.aspx (LigaDeConstancia). Sólo se usa cuando la base no la guardó. */
+function ligaConstancia(token) {
+    const t = texto(token);
+    if (!t) return null;
+    try {
+        return `${firmapagina.urlHandler(configPaginaFirma())}?a=ver&token=${encodeURIComponent(t)}`;
+    } catch (_) {
+        return null;
+    }
+}
+
+/* Lo que el PDF necesita para imprimir la constancia: el trazo (firmas
+   viejas) o el QR con su folio (firmas nuevas), más las observaciones que
+   escribió quien recibió el equipo. Si la base no guardó folio y liga, se
+   reconstruyen: la constancia sigue siendo verificable por token. */
+function datosDeFirma(fila) {
+    const f = fila || {};
+    return {
+        firma: texto(f.FirmaTexto) || null,
+        firmaQR: texto(f.QrTexto) || ligaConstancia(f.Token),
+        folio: texto(f.FolioFirma) || folioDeRespaldo(f),
+        observacionesFirmante: texto(f.ObservacionesFirmante) || null,
+        fechaFirma: texto(f.FechaFirma) || null
+    };
 }
 
 /* Arma la liga que se comparte con quien debe firmar. La ruta sale de

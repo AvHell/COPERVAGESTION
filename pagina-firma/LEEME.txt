@@ -9,8 +9,19 @@ EN LA RAÍZ del sitio (no dentro de una carpeta), y queda exactamente esto:
     /FirmaCelular.html          la página (HTML puro, sin código de servidor)
     /firma.aspx                 la API: el único archivo que toca SQL Server
     /css/firma-celular.css      los estilos de la página
-    /js/firma-celular.js        el recuadro de firma y las llamadas a la API
-    /prueba.aspx                diagnóstico temporal (se borra al terminar)
+    /js/firma-celular.js        el consentimiento y las llamadas a la API
+    /js/qr.js                   el generador del código QR (sin dependencias)
+    /fonts/poppins-regular.ttf  la tipografía de la app (400, 600 y 700)
+    /fonts/poppins-semibold.ttf
+    /fonts/poppins-bold.ttf
+    /fonts/OFL.txt              la licencia de esa tipografía (va con ella)
+
+Son 9 archivos, ni uno más. En la carpeta también están, pero NO se suben:
+LEEME.txt (este archivo) y permisos-sql-web.sql.
+
+La carpeta /fonts/ tiene que quedar en la raíz del sitio, igual que /css/ y
+/js/: los estilos la piden como "/fonts/...". Si no se sube, la página se ve
+con la tipografía del sistema (Segoe UI) y nada más se rompe.
 
 No hay nada que compilar a mano: ni .cs, ni carpeta bin/, ni proyecto, y
 NO hace falta ningún Web.config. El hosting compila firma.aspx solo, la
@@ -20,21 +31,31 @@ Fuera del .zip, para ti y NO para el hosting:
 
     LEEME.txt                  este archivo
     permisos-sql-web.sql       permisos del login web (PASO 1)
+    diagnostico/prueba.aspx    sonda de diagnóstico, sólo si algo da 500
+
+La carpeta diagnostico/ NO se sube de normal. prueba.aspx es una sonda
+temporal que sirve para el CASO 3 (cuando firma.aspx devuelve un 500 que no
+se explica): se sube a la raíz, se abre en el navegador, se lee el informe y
+se borra. En la operación normal no hace ninguna falta.
 
 Las dos sondas viejas en .ashx (firma.ashx y prueba.ashx) YA NO EXISTEN en
 el paquete: se borraron a propósito. Este hosting devuelve HTTP 500 en
 cualquier .ashx (medido en /prueba.ashx y en /firma.ashx), así que tenerlos
 en la carpeta sólo servía para confundir. La única API es firma.aspx.
 
-SI TIENES PRISA · los 3 pasos, nada más
+SI TIENES PRISA · los 2 pasos, nada más
 ---------------------------------------
 1. Sube sitio-firma.zip A LA RAÍZ del sitio y descomprímelo AHÍ,
    sobrescribiendo lo que haya. (Si el panel deja los archivos viejos,
-   borra primero /firma.aspx y /prueba.aspx del servidor.)
-2. Abre  https://TU-HOST/prueba.aspx   -> "Cadena en firma ... PUESTA"
-3. Abre  https://TU-HOST/firma.aspx?a=sql  -> "ok":true,"clase":"OK"
+   borra primero /firma.aspx del servidor.)
+2. Abre  https://TU-HOST/firma.aspx?a=sql  -> "ok":true,"clase":"OK"
 
-Si el paso 2 dice "VACIA" o el paso 3 falla, el detalle está en el PASO 2.
+Y si quieres confirmar que el hosting sirve el paquete BUENO:
+
+   https://TU-HOST/firma.aspx?a=ping
+       debe decir "version":"2026-12-20c (constancia: motivo del fallo al guardar el folio)"
+
+Si el paso 2 falla, el detalle está en el PASO 2.
 Nada de lo que sigue es indispensable para que la firma funcione: es el
 porqué de cada cosa, para cuando algo salga mal.
 
@@ -63,13 +84,15 @@ no dependen de la carpeta donde esté FirmaCelular.html y no hay que
 duplicar nada en cada carpeta:
 
     /css/firma-celular.css    los estilos
-    /js/firma-celular.js      el recuadro de firma y las llamadas a la API
+    /js/firma-celular.js      el consentimiento y las llamadas a la API
+    /js/qr.js                 el generador del código QR (opcional: sin él la
+                              liga de la constancia se muestra escrita)
     /firma.aspx               la API: el único que toca SQL Server
 
 La ruta de la API está en DOS archivos y tienen que coincidir. Si algún día
 mueves firma.aspx de carpeta, cambia las dos:
 
-    pagina-firma/aspx/js/firma-celular.js
+    pagina-firma/sitio/js/firma-celular.js
         var SERVICIO = '/firma.aspx';
 
     src/ActivoFijo/consultas/celulares-firma-pagina.js
@@ -207,22 +230,20 @@ YA VIENE PUESTA EN EL .ZIP
 
   Después de subir, abre EN ESTE ORDEN:
 
-      https://TU-HOST/prueba.aspx          -> "Cadena en firma ... PUESTA"
       https://TU-HOST/firma.aspx?a=ping    -> "configurada":true
       https://TU-HOST/firma.aspx?a=sql     -> "ok":true,"clase":"OK"
 
   El ping trae además la línea "version". En este paquete dice
 
-      "version":"2026-12-12e (trazo recortado sin fondo)"
+      "version":"2026-12-20c (constancia: motivo del fallo al guardar el folio)"
 
-  Si el ping contesta pero NO trae "version" (o trae otra), el hosting
-  sigue sirviendo un firma.aspx viejo: bórralo del panel y sube el del
-  .zip otra vez.
+  Ese "version" es la prueba de que el hosting corre el archivo de ESTE
+  paquete y no uno viejo. Si falta o trae otra cadena, bórralo del panel
+  y sube el del .zip otra vez.
 
-  prueba.aspx lee el firma.aspx PUBLICADO y dice si su CADENA_DIRECTA
-  tiene texto o está vacía. Ésa es la prueba definitiva de que el archivo
-  que corre el hosting es éste y no el viejo. Nunca muestra la cadena ni
-  la contraseña.
+  (Si quieres verlo por escrito y sin leer JSON, la sonda de la carpeta
+  diagnostico/ lo imprime: se sube prueba.aspx a la raíz, se abre, se lee
+  el informe y se borra. Sólo para el CASO 3.)
 
 SI PREFIERES PEGARLA A MANO  (editor del panel, sin subir el .zip)
   1. Administrador de archivos del hosting, EN LA RAÍZ.
@@ -235,7 +256,7 @@ SI PREFIERES PEGARLA A MANO  (editor del panel, sin subir el .zip)
 
          Server=sql.bsite.net,49758;Database=copervaservicios_;User Id=copervaservicios_;Password=LA_CLAVE;Encrypt=False;TrustServerCertificate=True;Connect Timeout=15;
 
-  4. Guarda y comprueba con /prueba.aspx y /firma.aspx?a=ping.
+  4. Guarda y comprueba con /firma.aspx?a=ping y /firma.aspx?a=sql.
 
 POR QUÉ ESOS VALORES  (medidos, no adivinados)
     Server      sql.bsite.net,49758  El puerto va con COMA y sin espacios.
@@ -272,11 +293,9 @@ y usuario (para poder comparar con lo que crees que subiste) pero NUNCA
 la contraseña: sólo dice si hay o no.
 
 CÓMO SABER SI QUEDÓ MAL
-    /prueba.aspx dice "Cadena en firma ... VACIA"
+    /firma.aspx?a=ping dice "configurada":false
         -> el firma.aspx que corre el hosting es el viejo, o el archivo no
-           se guardó. Vuelve a subir el del .zip y recarga /prueba.aspx.
-    /prueba.aspx dice "NO ENCONTRADA"
-        -> el firma.aspx publicado no es el de este paquete.
+           se guardó. Vuelve a subir el del .zip y recarga el ping.
     "configurada":true pero al abrir un token sale ERROR_INTERNO
         -> la cadena llegó, pero el servidor rechaza algo: usuario, clave,
            base o firewall. El detalle del JSON dice qué.
@@ -306,9 +325,10 @@ teléfono lo mostraba tal cual. Dos arreglos, ya aplicados:
       El BOM es lo que le dice al compilador "este archivo es UTF-8",
       por encima de la configuración del sitio.
 
-prueba.aspx lo comprueba en vivo: imprime una línea "Acentos" con la
-palabra "correcto" o "MAL (...)" según cómo compiló el hosting. Si dice
-"correcto", los acentos del sitio salen bien.
+prueba.aspx (la sonda opcional de la carpeta diagnostico/) lo comprueba
+en vivo: imprime una línea "Acentos" con la palabra "correcto" o
+"MAL (...)" según cómo compiló el hosting. Si dice "correcto", los
+acentos del sitio salen bien.
 
 OJO al editar firma.aspx desde el editor del panel: algunos editores
 guardan el archivo SIN BOM, y entonces los acentos vuelven a salir raros
@@ -330,50 +350,52 @@ vuelve a subir firma.aspx tal como viene en el .zip de este paquete.
 
        /FirmaCelular.html        /firma.aspx
        /css/firma-celular.css    /js/firma-celular.js
+       /js/qr.js                 /fonts/
 
    Si aparecieron dentro de una carpeta extra, mueve el contenido a la
    raíz con el mismo panel (cortar y pegar).
 
 4. Tamaño de control (esta versión del paquete):
 
-       firma.aspx            41.490 bytes  <- la API, ya con la cadena puesta
-       prueba.aspx            8.188 bytes
-       FirmaCelular.html      7.420 bytes
-       js/firma-celular.js   34.043 bytes
-       css/firma-celular.css  9.458 bytes
+       firma.aspx            64.253 bytes  <- la API, ya con la cadena puesta
+       FirmaCelular.html      9.227 bytes
+       js/firma-celular.js   23.877 bytes
+       css/firma-celular.css 14.826 bytes
+       js/qr.js              23.475 bytes
+       fonts/               460.914 bytes (3 .ttf y su licencia OFL.txt)
 
    Si firma.aspx pesa distinto, la subida se truncó o es otra versión:
-   vuelve a subir el del .zip. /prueba.aspx imprime el tamaño real del
-   archivo publicado ("/firma.aspx bytes"), así no hay que adivinar.
+   vuelve a subir el del .zip. La sonda prueba.aspx (carpeta
+   diagnostico/) imprime el tamaño real del archivo publicado
+   ("/firma.aspx bytes"), así no hay que adivinar.
 
 5. Abre en el navegador:
 
        https://TU-HOST/FirmaCelular.html?token=00000000-0000-0000-0000-000000000000
 
-   Debe verse la tarjeta con el recuadro de firma y un aviso en rojo
-   ("Solicitud no encontrada" o "token inválido"). Ese aviso es la señal
-   BUENA: quiere decir que el CSS, el JavaScript y la API cargaron.
+   Debe verse la tarjeta con la casilla de consentimiento y un aviso en
+   rojo ("Solicitud no encontrada" o "token inválido"). Ese aviso es la
+   señal BUENA: quiere decir que el CSS, el JavaScript y la API cargaron.
 
    Si en cambio se queda en "Cargando la solicitud…" y se ve el formulario
-   con guiones "—", es que el JavaScript no cargó: revisa que exista
-   /js/firma-celular.js (y /css/firma-celular.css).
+   con guiones "—", es que el JavaScript no cargó: revisa que existan
+   /js/firma-celular.js y /css/firma-celular.css.
 
 Si falta la API, quien abre la liga ve "Falta subir un archivo" con el
 dato HTTP 404 y la ruta exacta que se intentó.
 
-prueba.aspx es temporal: sirve para el CASO 3 y se borra después.
-permisos-sql-web.sql y este LEEME.txt no se suben, y no se sube NINGÚN
-Web.config.
+prueba.aspx (carpeta diagnostico/) es temporal: sirve para el CASO 3, se
+sube a la raíz y se borra después. permisos-sql-web.sql y este LEEME.txt
+no se suben, y no se sube NINGÚN Web.config.
 
 -----------------------------------------------------------------------
  PASO 4 · PROBAR EN 5 MINUTOS
 -----------------------------------------------------------------------
-0. Antes que nada, dos comprobaciones de 5 segundos en el navegador:
+0. Antes que nada, una comprobación de 5 segundos en el navegador:
 
-       https://TU-HOST/prueba.aspx         debe decir OK-ASPX
        https://TU-HOST/firma.aspx?a=ping   debe contestar un JSON {"ok":true,...}
 
-   Si las dos responden, la API corre. El ping debe decir además
+   Si responde, la API corre. El ping debe decir además
    "configurada":true (la cadena ya viene puesta; si dijera false, ver
    PASO 2).
 
@@ -381,13 +403,16 @@ Web.config.
    firma". Copia la liga.
 
 2. Pégala en el navegador del teléfono. Debe verse la ficha del equipo,
-   el recuadro para firmar y, si hay PDF, el enlace "Ver la responsiva".
+   el recuadro de observaciones y, si hay PDF, el enlace "Ver la
+   responsiva".
 
-3. Firma, marca la casilla y pulsa "Firmar responsiva". Debe salir el
-   aviso verde "Firma registrada".
+3. Marca la casilla, escribe observaciones si hace falta y pulsa "Firmar
+   responsiva". Debe salir el panel verde con el QR, el folio y la liga
+   de la constancia.
 
 4. Abre la MISMA liga otra vez. Debe decir "Esta responsiva ya fue
-   firmada…". Esa es la prueba de que el UPDATE está protegido.
+   firmada…" y mostrar la constancia. Esa es la prueba de que el UPDATE
+   está protegido.
 
 5. En la aplicación, la campanita de pendientes debe bajar en uno.
 
@@ -405,6 +430,120 @@ Contesta JSON. Ahí se ve el motivo exacto:
     EXPIRADA         pasaron más de 30 días
     ERROR_INTERNO    revisa el campo "detalle": suele ser la cadena de
                      conexión o un permiso de SQL Server
+
+-----------------------------------------------------------------------
+ SI AL FIRMAR DICE "EL SERVIDOR DEVOLVIÓ UNA RESPUESTA INESPERADA"
+-----------------------------------------------------------------------
+SÍNTOMA (el que se corrigió en esta versión)
+    La ficha se ve COMPLETA, se marca la casilla de aceptación y al pulsar
+    "Firmar responsiva" sale el aviso rojo con un JSON que se ve BIEN:
+
+        El servidor no respondió
+        El servidor devolvió una respuesta inesperada.
+        {"ok":true,"equipo":"ASESOR 14","marcaModelo":"Samsung / SM-J400M",
+         ... "nombreSugerido":"BLANCA", ... ,"tien
+
+    Ese JSON viene CORTADO a 300 caracteres A PROPÓSITO: es el campo
+    "detalle" que el teléfono enseña para diagnóstico (así el aviso no
+    ocupa la pantalla entera). El problema no es lo que se ve: es el
+    carácter INVISIBLE que iba al final.
+
+CAUSA (dos, y las dos estaban en firma.aspx)
+    1. TEXTO PEGADO AL FINAL. Una página .aspx no sólo ejecuta el bloque
+       <script runat="server">: además RENDERIZA el texto literal del
+       archivo (los saltos de línea que quedan fuera del bloque). Ese
+       texto se escribía DESPUÉS del JSON y lo volvía inválido, aunque a
+       la vista no se notara. Con el PDF pasaba lo mismo: llegaba con
+       basura al final.
+    2. BOM DUPLICADO. El archivo llevaba DOS marcas BOM UTF-8 al
+       principio. ASP.NET se come la primera como codificación; la
+       segunda pasa a ser CONTENIDO de la página y se pega al final de la
+       respuesta, con el mismo efecto.
+
+ARREGLO (ya aplicado en este paquete)
+    · firma.aspx: las TRES salidas (JSON de la API, constancia HTML y
+      PDF) terminan con ctx.Response.End(), que corta la respuesta ahí
+      mismo: el cuerpo es exactamente lo que se escribió.
+    · firma.aspx: queda UN solo BOM UTF-8 al principio (comprobado byte a
+      byte: EF BB BF, una vez).
+    · js/firma-celular.js: antes de JSON.parse quita el BOM y los
+      espacios sobrantes, así que un archivo guardado de más por el
+      editor del panel tampoco vuelve a romper la página.
+
+CÓMO SABER QUE YA ESTÁ CORREGIDO
+    https://TU-HOST/firma.aspx?a=ping debe decir
+    "version":"2026-12-20c (constancia: motivo del fallo al guardar el folio)".
+    Si dice 2026-12-19b o cualquier otra cosa, el hosting sigue corriendo
+    el firma.aspx viejo: bórralo del panel y sube el del .zip otra vez.
+
+    El teléfono además cachea /js/firma-celular.js; la página lo pide con
+    "?v=2026-12-20c", así que baja la versión nueva solo. Si el teléfono
+    sigue mostrando el aviso, recarga forzando (o abre la liga en una
+    pestaña nueva / navegador de incógnito).
+
+-----------------------------------------------------------------------
+ SI DICE "EL FOLIO NO SE PUDO GUARDAR…" Y LA RESPONSIVA SIGUE EN
+ "Pendiente de firma"
+-----------------------------------------------------------------------
+SÍNTOMA (el que se corrigió en esta versión)
+    La firma SÍ se registra: el teléfono muestra folio y QR. Pero luego
+      · aparece el aviso "la firma quedó registrada pero el folio no se
+        pudo guardar… avisa al área de sistemas con este folio FRM-…", y
+      · en el sistema, la responsiva de ese equipo SIGUE diciendo
+        "Pendiente de firma".
+
+CAUSA (son dos, encadenadas)
+    1. La migración scripts/celulares-firma-constancia.sql no está
+       aplicada: dbo.CelularesFirmas no tiene FolioFirma, QrTexto,
+       ObservacionesFirmante ni FirmaMetodo. El primer UPDATE —estado,
+       firmante, fecha, IP y hash— SÍ se guarda; el segundo, el que
+       escribe el folio, no tiene dónde escribirlo. La firma existe en la
+       base; el folio no.
+    2. El sistema preguntaba "¿tiene firma?" exigiendo FirmaTexto (el
+       trazo dibujado). La firma de hoy es un CONSENTIMIENTO: no deja
+       trazo y, sin la migración, tampoco QrTexto. La fila quedaba
+       invisible y la responsiva se pintaba "Pendiente de firma" aunque
+       CelularesFirmas.Estado dijera 'Firmada'.
+       A eso se sumaba que el estado exigía que la versión de la
+       responsiva tuviera la MISMA revisión que el equipo: cuando la
+       revisión sube sola (al renombrar un modelo o un accesorio), ese
+       cruce no encuentra versión ninguna y vuelve a caer en "Pendiente
+       de firma".
+
+ARREGLO (ya aplicado en este paquete y en la app)
+    · firma.aspx: si la constancia no se pudo guardar, la respuesta trae
+      "constanciaGuardada":false y "constanciaError" con el motivo real
+      del motor (permiso denegado, columna inexistente, timeout…). El
+      teléfono lo pinta en el aviso: ya no hay que adivinar por qué.
+      Cuando faltan las columnas lo dice con esas palabras: "falta
+      aplicar scripts/celulares-firma-constancia.sql".
+    · La responsiva ya no depende de la revisión: toma la versión del
+      RESPONSABLE actual —la revisión al día si existe y, si no, la
+      última suya— y da por firmada la fila en cuanto hay una firma
+      'Firmada' de esa versión.
+    · "¿Tiene firma?" ahora acepta FechaFirma, que es el dato que el
+      primer UPDATE escribe siempre. Una firma por consentimiento ya no
+      queda invisible en el PDF ni en "Ver responsiva".
+    · El folio y la liga del QR se RECONSTRUYEN cuando la base no los
+      guardó, con el mismo criterio que esta página y que el paso 3 de
+      la migración: FRM-AAAAMMDD-<IdFirma>. Así la responsiva de una
+      firma anterior a la migración sale igual con folio y con QR.
+
+LO QUE FALTA DE TU LADO (para que el folio quede GUARDADO y no sólo
+reconstruido al vuelo)
+    Corre UNA vez, en SQL Server, la migración del repo:
+
+        scripts/celulares-firma-constancia.sql
+
+    Es idempotente: se puede correr las veces que haga falta. Su paso 3
+    rellena el folio de las firmas anteriores (por ejemplo la que ya se
+    hizo: FRM-20261212-4). Mientras no la corras, todo se ve bien porque
+    el folio se reconstruye, pero la columna sigue vacía en la base.
+
+CÓMO SABER QUE YA QUEDÓ
+    https://TU-HOST/firma.aspx?a=ping debe decir
+    "version":"2026-12-20c (constancia: motivo del fallo al guardar el folio)"
+    y en el sistema la responsiva de ese equipo debe decir "Firmada".
 
 -----------------------------------------------------------------------
  SI AL FIRMAR DICE "LA LIGA NO ES VÁLIDA O ESTÁ INCOMPLETA"
@@ -435,42 +574,69 @@ ARREGLO (ya aplicado)
 
 CÓMO SABER QUE YA ESTÁ CORREGIDO
     https://TU-HOST/firma.aspx?a=ping  debe decir
-    "version":"2026-12-12e (trazo recortado sin fondo)".
-    Si dice 2026-12-12d o menos, el hosting sigue sirviendo el firma.aspx
+    "version":"2026-12-20c (constancia: motivo del fallo al guardar el folio)".
+    Si trae cualquier otra cosa, el hosting sigue sirviendo un firma.aspx
     anterior: bórralo del panel y vuelve a subir el del .zip.
 
     La página y el JavaScript también se cachean en el teléfono. Por eso
-    FirmaCelular.html pide "/js/firma-celular.js?v=2026-12-12e" y
-    "/css/firma-celular.css?v=2026-12-12e": al cambiar ese número, el
-    teléfono baja la versión nueva en lugar de usar la guardada. Si
-    editas el JS o el CSS y quieres que todos lo vean, cambia el ?v=.
+    FirmaCelular.html pide los archivos con un número de versión al final
+    ("?v=..."): hoy "/css/firma-celular.css?v=2026-12-20c",
+    "/js/firma-celular.js?v=2026-12-20c" y "/js/qr.js?v=2026-12-19b".
+    Al cambiar ese número, el teléfono baja la versión nueva en lugar de
+    usar la guardada. Si editas el JS o el CSS y quieres que todos lo
+    vean, cambia el ?v=.
 
     Un token que YA se firmó (o que se canceló o expiró) sigue dando
     aviso, pero el correcto: "Esta responsiva ya fue firmada el …".
 
 -----------------------------------------------------------------------
- CELULAR Y ESCRITORIO · EL RECUADRO DE FIRMA Y LOS DATOS FIJOS
------------------------------------------------------------------------
-EL RECUADRO DE FIRMA
-  El mismo recuadro sirve con el dedo, con el lápiz y con el ratón, y se
-  ve igual en un teléfono y en un monitor. El dibujo se hace en píxeles
-  CSS (los del CSS, no los del hardware), así que el trazo cae exactamente
-  donde está el puntero sin importar el zoom del teléfono ni la densidad
-  de pantalla (antes, en un teléfono con pantalla "2x" o "3x", el trazo
-  salía al doble o triple de distancia del dedo; en escritorio, que es
-  1x, se veía bien: por eso "en escritorio funcionaba perfecto").
+ CÓMO SE FIRMA HOY · CONSENTIMIENTO, FOLIO Y QR
+----------------------------------------------
+YA NO SE DIBUJA LA FIRMA
+  Se quitó el recuadro para dibujar con el dedo (y su botón "Borrar"). La
+  firma es el CONSENTIMIENTO de la persona, no un trazo: quien recibe el
+  equipo lee los datos, escribe sus observaciones si quiere, marca la
+  casilla de aceptación y pulsa "Firmar responsiva".
 
-  Detalles que ya están puestos y no hay que configurar:
-    · El alto del recuadro se calcula entre 140 y 260 px con la misma
-      proporción en celular y en monitor; se recalcula si se gira el
-      teléfono o se cambia el zoom.
-    · Se puede arrastrar fuera del recuadro sin que el trazo se corte
-      (el puntero se captura hasta que sueltas).
-    · En escritorio se ignora el botón derecho; en celular se ignora un
-      segundo dedo, para que no salten rayas.
-    · Con el ratón rápido no se pierden puntos: se usa el trazo completo
-      del navegador, no sólo el último punto.
-    · Los botones "Borrar" y "Firmar" siguen siendo los mismos para todos.
+  Hay dos motivos, y ninguno es estético:
+    · Un trazo con el dedo no identifica a nadie: se puede copiar y no se
+      puede verificar. El consentimiento con nombre, correo, fecha, IP y
+      folio sí deja rastro comprobable.
+    · En el teléfono era la parte más frágil: el recuadro fallaba al
+      minimizar, al girar la pantalla y con el zoom.
+
+QUÉ SE GENERA AL FIRMAR
+  En ese instante el servidor crea, en la misma fila de dbo.CelularesFirmas:
+    · FolioFirma            un folio único y legible: FRM-AAAAMMDD-<id>
+    · QrTexto               la liga de la constancia (?a=ver&token=...)
+    · ObservacionesFirmante lo que escribió la persona (máximo 600)
+    · FirmaMetodo           "Consentimiento"
+    · HashDocumento         SHA-256 de la constancia (folio + token +
+                            nombre + fecha). Si alguien cambia un dato
+                            después, la huella deja de coincidir.
+
+  En pantalla se muestra el código QR, el folio y la liga de la constancia.
+  Ese QR es lo que va impreso en la responsiva y lo que cualquiera puede
+  escanear para ver quién firmó, qué equipo recibió, cuándo y qué observó.
+  La constancia se sirve en ?a=ver y es de SÓLO LECTURA.
+
+  Si el generador de QR no cargara (/js/qr.js), la liga queda escrita a la
+  vista: la constancia sigue siendo válida, el QR es sólo el atajo.
+
+LAS FIRMAS VIEJAS NO SE TOCAN
+  Las responsivas firmadas antes de este cambio conservan su PNG en
+  FirmaTexto y se siguen leyendo y estampando en el PDF igual que siempre.
+  El código ya no escribe en esa columna.
+
+OBSERVACIONES DEL FIRMANTE
+  Hay dos recuadros distintos y conviene no confundirlos:
+    · "Observaciones" (arriba, sólo lectura) las escribió el área de
+      sistemas al solicitar la firma.
+    · "Observaciones sobre tu asignación" (en el formulario) las escribe
+      quien recibe el equipo. Van a la constancia y al PDF, con tope de 600
+      caracteres. El tope lo manda el servidor (limiteObservaciones) para no
+      tener el número escrito en dos lugares.
+
 
 NOMBRE Y CORREO · BLOQUEADOS
   En la página, el nombre y el correo del responsable salen en gris y NO
@@ -488,34 +654,46 @@ NOMBRE Y CORREO · BLOQUEADOS
   Si la base no trae alguno de los dos, ese campo se libera para que la
   persona lo escriba; es el único caso en que se puede editar.
 
-EL TRAZO VIAJA RECORTADO Y SIN FONDO
-  El recuadro se pinta con fondo blanco (para que se vea como una hoja),
-  pero lo que se guarda NO es esa hoja: antes de enviar, la página busca
-  el rectángulo donde está la tinta, copia sólo esa parte y convierte el
-  blanco en TRANSPARENTE.
-
-  ¿Por qué? Porque esa imagen se estampa en la responsiva en PDF, encima
-  de la línea de firma. Si viajara completa, al escalarla al marco del
-  documento taparía la línea con un rectángulo blanco y el trazo saldría
-  diminuto. Recortada y transparente, se apoya sobre la línea sin taparla
-  y ocupa el marco completo.
-
-  Por eso el mínimo de la firma en firma.aspx es 1200 y no 2000: el PNG
-  ya no lleva el aire del recuadro. Si dibujas algo, siempre pasa; si no
-  dibujas nada, la página no manda la firma y avisa "Falta firmar".
+FIRMAS VIEJAS EN EL PDF
+  Una responsiva firmada con el recuadro de dibujo conserva su PNG en
+  FirmaTexto: ese trazo se sigue estampando en el PDF, sobre la línea de
+  RECIBE, exactamente igual que antes. El código nuevo ya no escribe en esa
+  columna, así que ninguna firma vieja se pierde ni cambia de aspecto.
 
 LA RESPONSIVA EN PDF · DÓNDE VA LA FIRMA
   (esto lo hace la aplicación de escritorio, no este .zip)
-    · RECIBE   -> la firma estampada sobre la línea, con su fecha (la del
-                  día en que se firmó).
-    · ENTREGA  -> NO lleva firma. Ahí sólo sale el nombre del usuario del
-                  sistema que asignó el equipo y la fecha de asignación.
-                  Es un registro, no una firma.
+
+    · RECIBE, con firma nueva
+        El marco lleva a la izquierda "Firma digital", el nombre, la fecha
+        de la firma, el FOLIO y la leyenda "Escanee el código para
+        verificarla"; a la derecha, el QR de la constancia. El QR se dibuja
+        con el MISMO generador que la página (/js/qr.js): sale vectorial,
+        sin imágenes incrustadas y sin depender de nada externo.
+
+    · RECIBE, con firma vieja
+        El trazo estampado sobre la línea, con su fecha. Idéntico a siempre.
+
+    · RECIBE, sin firmar
+        Dice "Pendiente de firma".
+
+    · OBSERVACIONES DE QUIEN FIRMÓ
+        Van como una fila más del documento, bajo las firmas. Sólo se
+        imprimen si la persona escribió algo y si caben: si no caben, se
+        omiten para no empujar la responsiva a una segunda página (el
+        documento está obligado a salir en una sola hoja).
+
+    · ENTREGA
+        NO lleva firma ni QR. Ahí sólo sale el nombre del usuario del
+        sistema que asignó el equipo y la fecha de asignación. Es un
+        registro, no una firma.
+
+  El folio se repite en el pie ("Constancia de firma: FRM-…"): si alguien
+  recorta la hoja por el cuadro de firmas, el documento sigue siendo
+  rastreable.
 
   Las dos fechas se llenan solas: antes el documento salía con la línea
   "____ / ____ / ______" en blanco aunque ya estuviera firmado. Ahora la
   fecha de RECIBE es la de la firma y la de ENTREGA la de la asignación.
-  Mientras nadie firma, RECIBE dice "Pendiente de firma".
 
   El PDF se vuelve a armar con la firma ya estampada la primera vez que
   la aplicación abre la responsiva después de firmada, y queda guardada
@@ -544,10 +722,11 @@ CASO 2 · 404 al abrir firma.aspx (la página sí cargó)
     donde está.
 
 CASO 3 · 500 al abrir firma.aspx
-    Antes de tocar nada: abre las dos sondas y la prueba de vida.
+    Antes de tocar nada: la prueba de vida y, si hace falta, la sonda.
 
-        https://TU-HOST/prueba.aspx
         https://TU-HOST/firma.aspx?a=ping
+        https://TU-HOST/prueba.aspx       (sólo si subiste la sonda de
+                                           diagnostico/ a la raíz)
 
     ── PASO A · borrar el Web.config (esto va primero) ──────────────
     Si en la raíz del hosting hay un Web.config, bórralo y recarga. En
@@ -560,30 +739,30 @@ CASO 3 · 500 al abrir firma.aspx
     plana de IIS (distinta de la de ASP.NET) es la firma de un Web.config
     mal puesto.
 
-    ── PASO B · leer la respuesta de las sondas ─────────────────────
-    "OK-ASPX" y el ping contesta JSON
+    ── PASO B · leer la respuesta de la prueba ──────────────────────
+    El ping contesta JSON
         -> La API corre. Sólo falta la cadena (PASO 2) o hay un error
            dentro del SQL: el campo "detalle" del JSON dice cuál.
 
-    "OK-ASPX" pero el ping da 500
+    El ping da 500
         -> El archivo no compila o le falta la referencia a System.Data.
-           Vuelve a subir firma.aspx y comprueba que no se truncó: el
-           tamaño bueno es el que imprime /prueba.aspx en la línea
-           "/firma.aspx bytes" (y el del archivo dentro del .zip). El
-           código ya se compiló con csc de .NET 4.0.30319 sin un solo
-           error, así que un 500 aquí es de subida o del panel.
+           Vuelve a subir firma.aspx y comprueba que no se truncó: pesa
+           64.253 bytes, igual que el del .zip (y la sonda imprime el
+           tamaño real del publicado). El código ya se compiló con csc de
+           .NET 4.0.30319 sin un solo error, así que un 500 aquí es de
+           subida o del panel.
 
-    404 en prueba.aspx
+    La página carga pero la sonda da 404
         -> Los archivos no llegaron a la raíz: revisa que el zip se
-           descomprimió en "/" y no dentro de /aspx/.
+           descomprimió en "/" y no dentro de una carpeta.
 
-    500 en las dos
+    500 incluso en la sonda
         -> La petición muere antes de llegar a ASP.NET: queda un
            Web.config en la raíz (PASO A), o el proveedor tiene detenida
            la aplicación del sitio. Eso se pide al hosting con este dato:
            "mis .aspx devuelven un 500 plano de IIS".
 
-    Borra prueba.aspx en cuanto tengas la respuesta.
+    Borra prueba.aspx del servidor en cuanto tengas la respuesta.
 
     ── LO QUE YA ESTÁ DESCARTADO, CON PRUEBAS ───────────────────────
     · NO es la ruta. La página carga desde el mismo sitio y responde 200.

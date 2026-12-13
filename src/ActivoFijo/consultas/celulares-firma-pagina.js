@@ -42,7 +42,7 @@ const ARCHIVO_HANDLER = 'firma.aspx';
    Se publica en la RAÍZ del sitio: el .zip se descomprime ahí y queda
    /FirmaCelular.html, /css/firma-celular.css, /js/firma-celular.js y
    /firma.aspx. Es el MISMO valor que la constante SERVICIO de
-   pagina-firma/aspx/js/firma-celular.js: si algún día mueves firma.aspx,
+   pagina-firma/sitio/js/firma-celular.js: si algún día mueves firma.aspx,
    cambia los dos (aquí y allí) y nada más.
 
    ¿Por qué .aspx y no .ashx? Porque en este hosting una página .aspx se

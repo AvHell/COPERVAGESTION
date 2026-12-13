@@ -32,17 +32,48 @@
 
        GET  firma.aspx?token=<Token>            -> ficha en JSON
        GET  firma.aspx?token=<Token>&a=pdf      -> el PDF de la responsiva
+       GET  firma.aspx?token=<Token>&a=ver      -> la CONSTANCIA (HTML que abre el QR)
        GET  firma.aspx?a=ping                   -> prueba de vida (sin SQL)
-       POST firma.aspx                          -> guarda la firma
+       POST firma.aspx                          -> registra el consentimiento
 
      FirmaCelular.html (HTML + JS puro) es la que muestra todo esto y llama
      aquí por fetch.
+
+     YA NO HAY FIRMA DIBUJADA A MANO
+     -------------------------------
+     El recuadro para dibujar con el dedo se quitó. El responsable sólo da su
+     consentimiento y marca las observaciones que quiera dejar sobre su
+     asignación; el servidor, en ese instante, genera:
+
+       · un FOLIO único y legible (FRM-AAAAMMDD-<id>),
+       · un QR que apunta a la constancia verificable de esta firma
+         (firma.aspx?a=ver&token=...), y
+       · la huella SHA-256 de la constancia.
+
+     Esos tres datos son la firma: el QR es lo que se imprime en la
+     responsiva y lo que cualquiera puede escanear para ver quién firmó, qué
+     equipo recibió, cuándo y qué observó. El texto del QR se guarda tal cual
+     en la base (QrTexto) para que el PDF dibuje EXACTAMENTE el mismo código.
 
      Reglas del contrato (las mismas de la app de escritorio):
        · NUNCA se inserta: el token ya existe, lo creó la aplicación.
        · El UPDATE lleva siempre "AND Estado = N'Pendiente'", así que dos
          envíos simultáneos no pueden pisarse ni firmar dos veces.
        · La IP la toma el servidor, jamás el navegador.
+       · La constancia es de SÓLO LECTURA por token: no se puede enumerar.
+
+     LA RESPUESTA SE CORTA CON Response.End()
+     ----------------------------------------
+     Una página .aspx RENDERIZA además el texto literal del archivo (los
+     saltos de línea que quedan fuera de <script runat="server">). Ese texto
+     se escribía DESPUÉS del JSON/PDF y lo estropeaba: el teléfono enseñaba
+     "El servidor devolvió una respuesta inesperada" sobre un JSON que se veía
+     bien (el carácter de más era invisible) y el PDF llegaba con basura al
+     final. Por eso TODAS las salidas (JSON, constancia y PDF) terminan con
+     ctx.Response.End().
+     OJO TAMBIÉN CON EL BOM: este archivo debe llevar UN solo BOM UTF-8 al
+     principio. Con dos, el segundo se convierte en contenido de la página y
+     se pega al final de la respuesta, con el mismo efecto.
 
      La versión .ashx de este mismo código YA NO EXISTE en el paquete: se
      probó que este hosting devuelve 500 en /firma.ashx y en /prueba.ashx,
@@ -77,16 +108,14 @@
 
     /* Marca del paquete. ?a=ping la publica: si el hosting sigue sirviendo
        un archivo viejo, aquí se ve de inmediato cuál está corriendo. */
-    const string VERSION_PAQUETE = "2026-12-12e (trazo recortado sin fondo)";
+    const string VERSION_PAQUETE = "2026-12-20c (constancia: motivo del fallo al guardar el folio)";
 
     /* Días que vive una liga de firma antes de marcarse como Expirada. */
     const int DIAS_VIGENCIA = 30;
 
-    /* Tope del trazo recibido (PNG en base64). 900 KB sobra para una firma. */
-    const int LIMITE_FIRMA = 900000;
-
-    /* Mínimo razonable de un PNG con algo dibujado. */
-    const int MINIMO_FIRMA = 1200;
+    /* Tope de las observaciones que escribe quien firma. Coincide con la
+       columna ObservacionesFirmante NVARCHAR(600). */
+    const int LIMITE_OBSERVACIONES = 600;
 
     /* =====================================================================
        EXPRESIONES REGULARES
@@ -104,6 +133,10 @@
        CONSULTAS  (un SELECT por token y UN solo UPDATE)
        ===================================================================== */
 
+    /* {0} es el hueco donde entran las columnas de la constancia (folio, QR y
+       observaciones) SÓLO si la migración scripts/celulares-firma-constancia.sql
+       ya se aplicó. Si todavía no, la página sigue funcionando igual: se ve la
+       ficha y se puede firmar, sólo que sin folio ni QR guardados. */
     const string SQL_SOLICITUD = @"
 SELECT f.IdFirmaCelular,
        f.Estado,
@@ -123,29 +156,50 @@ SELECT f.IdFirmaCelular,
           Activo: no existe la columna Correo. El correo vive en el teléfono. */
        e.CorreoAsignado AS CorreoUsuario,
        e.CorreoAsignado,
+       car.Nombre AS Cartera,
        f.NombreFirmante,
        f.CorreoFirmante,
        CASE WHEN EXISTS (SELECT 1 FROM dbo.CelularesResponsivaVersiones v
-                          WHERE v.IdCelular = f.IdCelular) THEN 1 ELSE 0 END AS TienePdf
+                          WHERE v.IdCelular = f.IdCelular) THEN 1 ELSE 0 END AS TienePdf,
+       f.HashDocumento {0}
 FROM dbo.CelularesFirmas f
 INNER JOIN dbo.CelularesEquipos e             ON e.IdCelular = f.IdCelular
 LEFT  JOIN dbo.CelularesMarcas ma             ON ma.IdMarcaCelular     = e.IdMarcaCelular
 LEFT  JOIN dbo.CelularesModelos mo            ON mo.IdModeloCelular    = e.IdModeloCelular
 LEFT  JOIN dbo.CelularesCompanias co          ON co.IdCompaniaCelular  = e.IdCompaniaCelular
 LEFT  JOIN dbo.ActivoFijoUsuariosAsignados ua ON ua.IdUsuarioAsignado  = e.IdUsuarioAsignado
+LEFT  JOIN dbo.ActivoFijoCarteras         car ON car.IdCartera         = e.IdCartera
 WHERE f.Token = @Token";
 
+    /* Columnas extra de la constancia, tal cual se pegan en el SELECT. */
+    const string COLUMNAS_CONSTANCIA =
+        ", f.FolioFirma, f.QrTexto, f.ObservacionesFirmante, f.FirmaMetodo";
+
+    /* Ya NO se escribe FirmaTexto: la firma dejó de ser un trazo dibujado y
+       ahora es el consentimiento + folio + QR (van en SQL_CONSTANCIA). Las
+       firmas viejas conservan su PNG en FirmaTexto y se siguen leyendo. */
     const string SQL_FIRMAR = @"
 UPDATE dbo.CelularesFirmas
    SET Estado          = N'Firmada',
        FechaFirma      = GETDATE(),
        NombreFirmante  = @Nombre,
        CorreoFirmante  = @Correo,
-       FirmaTexto      = @Firma,
        HashDocumento   = @Hash,
        IpCliente       = @Ip
  WHERE Token = @Token
    AND Estado = N'Pendiente'";
+
+    /* Segundo UPDATE, sólo cuando las columnas nuevas existen. Va aparte del
+       anterior a propósito: si la migración no se ha corrido, la firma se
+       guarda igual (el primer UPDATE es el que manda) en vez de fallar toda
+       la operación por una columna que todavía no está. */
+    const string SQL_CONSTANCIA = @"
+UPDATE dbo.CelularesFirmas
+   SET FolioFirma            = @Folio,
+       QrTexto               = @Qr,
+       ObservacionesFirmante = @Observaciones,
+       FirmaMetodo           = N'Consentimiento'
+ WHERE Token = @Token";
 
     const string SQL_EXPIRAR = @"
 UPDATE dbo.CelularesFirmas
@@ -255,6 +309,15 @@ ORDER BY v.NumeroVersion DESC";
             if (accion == "pdf")
             {
                 ServirPdf(ctx, cadena, token);
+                return;
+            }
+
+            /* La constancia es de SÓLO LECTURA y se abre escaneando el QR que
+               quedó impreso en la responsiva. No firma nada ni cambia estados:
+               sólo muestra quién firmó, qué equipo recibió y qué observó. */
+            if (accion == "ver" && !esPost)
+            {
+                ServirConstancia(ctx, cadena, token);
                 return;
             }
 
@@ -431,18 +494,52 @@ ORDER BY v.NumeroVersion DESC";
        LECTURA DE LA SOLICITUD  (sólo SELECT)
        ===================================================================== */
 
-    static DataRow LeerSolicitud(string cadena, string token)
+    /* `hayConstancia` sale por referencia porque lo necesitan los tres usos:
+       la ficha (para decir si ya tiene folio), el guardado (para saber si se
+       puede escribir el folio) y la constancia (para leer las columnas). */
+    static DataRow LeerSolicitud(string cadena, string token, out bool hayConstancia)
     {
+        hayConstancia = false;
         using (SqlConnection conexion = new SqlConnection(cadena))
-        using (SqlCommand orden = new SqlCommand(SQL_SOLICITUD, conexion))
         {
-            orden.Parameters.Add("@Token", SqlDbType.UniqueIdentifier).Value = new Guid(token);
-            using (SqlDataAdapter adaptador = new SqlDataAdapter(orden))
+            conexion.Open();
+            hayConstancia = ColumnaExiste(conexion, "FolioFirma")
+                         && ColumnaExiste(conexion, "QrTexto");
+            string sql = string.Format(
+                CultureInfo.InvariantCulture, SQL_SOLICITUD,
+                hayConstancia ? COLUMNAS_CONSTANCIA : "");
+
+            using (SqlCommand orden = new SqlCommand(sql, conexion))
             {
-                DataTable tabla = new DataTable();
-                adaptador.Fill(tabla);
-                return tabla.Rows.Count > 0 ? tabla.Rows[0] : null;
+                orden.Parameters.Add("@Token", SqlDbType.UniqueIdentifier).Value = new Guid(token);
+                using (SqlDataAdapter adaptador = new SqlDataAdapter(orden))
+                {
+                    DataTable tabla = new DataTable();
+                    adaptador.Fill(tabla);
+                    return tabla.Rows.Count > 0 ? tabla.Rows[0] : null;
+                }
             }
+        }
+    }
+
+    /* ¿La migración de la constancia ya se aplicó? Se pregunta a la base en
+       vez de suponerlo: mientras no se corra el script, la página debe seguir
+       sirviendo para firmar (sin folio ni QR) en lugar de romperse. */
+    static bool ColumnaExiste(SqlConnection conexion, string columna)
+    {
+        try
+        {
+            using (SqlCommand orden = new SqlCommand(
+                "SELECT COL_LENGTH(N'dbo.CelularesFirmas', @Columna)", conexion))
+            {
+                orden.Parameters.Add("@Columna", SqlDbType.NVarChar, 128).Value = columna;
+                object valor = orden.ExecuteScalar();
+                return valor != null && valor != DBNull.Value;
+            }
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 
@@ -497,7 +594,8 @@ ORDER BY v.NumeroVersion DESC";
 
     static void DevolverFicha(HttpContext ctx, string cadena, string token)
     {
-        DataRow fila = LeerSolicitud(cadena, token);
+        bool hayConstancia;
+        DataRow fila = LeerSolicitud(cadena, token, out hayConstancia);
         if (fila == null)
         {
             Fallo(ctx, 404, "NO_EXISTE",
@@ -554,9 +652,28 @@ ORDER BY v.NumeroVersion DESC";
            la petición para que el enlace del PDF apunte siempre donde el
            archivo quedó publicado de verdad, sin repetir la ruta a mano. */
         Campo(b, "pdf", ctx.Request.Path + "?a=pdf&token=" + HttpUtility.UrlEncode(token));
+        /* Liga de la constancia (la misma que se codifica en el QR) y tope de
+           las observaciones, para que el teléfono no tenga que adivinarlos. */
+        Campo(b, "constancia", LigaDeConstancia(ctx, token));
+        b.Append(",\"limiteObservaciones\":").Append(
+            LIMITE_OBSERVACIONES.ToString(CultureInfo.InvariantCulture));
         b.Append("}");
 
         EscribirJson(ctx, 200, b.ToString());
+    }
+
+    /* Liga ABSOLUTA de la constancia: es el texto exacto que se codifica en el
+       QR y el que cualquiera abre al escanearlo. Se arma con el esquema y el
+       host de la petición (no con una constante) para que el código siga
+       sirviendo si el sitio cambia de dominio. Son ~75 caracteres, así que
+       cabe de sobra en el QR (máximo 154). */
+    static string LigaDeConstancia(HttpContext ctx, string token)
+    {
+        string raiz = "";
+        try { raiz = ctx.Request.Url.GetLeftPart(UriPartial.Authority); }
+        catch (Exception) { raiz = ""; }
+        return raiz + ctx.Request.Path
+             + "?a=ver&token=" + HttpUtility.UrlEncode(token);
     }
 
     /* =====================================================================
@@ -568,11 +685,11 @@ ORDER BY v.NumeroVersion DESC";
        discrepar. Aquí ya se sabe que es un GUID con formato válido. */
     static void Guardar(HttpContext ctx, string cadena, string token)
     {
-        /* La firma y la aceptación sí vienen del navegador y se revisan
-           primero: son comprobaciones baratas que evitan tocar la base cuando
-           el envío viene incompleto. */
-        string firma  = Texto(ctx.Request.Form["firma"]);
+        /* Lo único que manda el navegador son el consentimiento y las
+           observaciones. Se revisan primero: son comprobaciones baratas que
+           evitan tocar la base cuando el envío viene incompleto. */
         string acepto = Texto(ctx.Request.Form["acepto"]);
+        string observaciones = Texto(ctx.Request.Form["observaciones"]);
 
         if (acepto != "1")
         {
@@ -580,25 +697,13 @@ ORDER BY v.NumeroVersion DESC";
                 "Marca la casilla de aceptación antes de firmar.", "");
             return;
         }
-        if (!firma.StartsWith("data:image/png;base64,", StringComparison.OrdinalIgnoreCase))
+        if (observaciones.Length > LIMITE_OBSERVACIONES)
         {
-            Fallo(ctx, 400, "SIN_FIRMA", "Falta tu firma: dibújala otra vez en el recuadro.", "");
-            return;
-        }
-        if (firma.Length < MINIMO_FIRMA)
-        {
-            Fallo(ctx, 400, "FIRMA_VACIA",
-                "El recuadro de la firma está vacío. Dibújala y vuelve a intentarlo.", "");
-            return;
-        }
-        if (firma.Length > LIMITE_FIRMA)
-        {
-            Fallo(ctx, 400, "FIRMA_GRANDE",
-                "La firma es demasiado grande. Borra el recuadro y vuelve a firmar.", "");
-            return;
+            observaciones = observaciones.Substring(0, LIMITE_OBSERVACIONES);
         }
 
-        DataRow fila = LeerSolicitud(cadena, token);
+        bool hayConstancia;
+        DataRow fila = LeerSolicitud(cadena, token, out hayConstancia);
         if (fila == null)
         {
             Fallo(ctx, 404, "NO_EXISTE",
@@ -654,8 +759,21 @@ ORDER BY v.NumeroVersion DESC";
             return;
         }
 
-        string hash = Sha256Hex(firma + "|" + token);
-        int filas = GuardarFirma(cadena, token, nombre, correo, firma, hash);
+        /* LA FIRMA YA NO ES UN DIBUJO
+           ----------------------------
+           Se genera aquí, en el servidor y en este instante:
+             · folio  legible y único (FRM-AAAAMMDD-<IdFirma>) -> lo imprime el
+               PDF bajo el QR y sirve para verificar por teléfono;
+             · qr     la liga de la constancia (LigaDeConstancia);
+             · hash   la huella SHA-256 de la constancia completa, que es lo
+               que permite detectar que alguien cambió un dato después. */
+        string folio = "FRM-" + DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)
+                     + "-" + Texto(fila["IdFirmaCelular"]);
+        string qrTexto = LigaDeConstancia(ctx, token);
+        string firmadoEn = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        string hash = Sha256Hex(folio + "|" + token + "|" + nombre + "|" + firmadoEn);
+
+        int filas = GuardarFirma(cadena, token, nombre, correo, hash);
 
         if (filas == 0)
         {
@@ -667,18 +785,46 @@ ORDER BY v.NumeroVersion DESC";
             return;
         }
 
+        /* El folio y el QR se guardan APARTE y sin romper nada: si la
+           migración de la constancia no se ha corrido, la firma ya quedó
+           registrada (arriba) y aquí sólo se devuelve la liga para mostrarla
+           en pantalla. */
+        /* El motivo del fallo viaja en la respuesta: antes se devolvía un
+           simple false y en pantalla sólo se podía decir "no se pudo guardar",
+           sin manera de saber si fue el permiso por columna, la migración que
+           falta o un error de la base. */
+        string constanciaError = "";
+        bool constanciaGuardada = false;
+        if (!hayConstancia)
+        {
+            constanciaError = "La base no tiene las columnas de la constancia "
+                + "(falta aplicar scripts/celulares-firma-constancia.sql).";
+        }
+        else
+        {
+            constanciaGuardada = GuardarConstancia(cadena, token, folio, qrTexto,
+                                                   observaciones, out constanciaError);
+        }
+
         StringBuilder b = new StringBuilder();
         b.Append("{\"ok\":true");
         Campo(b, "titulo", "Firma registrada");
-        Campo(b, "mensaje", "Listo, " + nombre + ". Tu firma quedó registrada el "
-            + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
-            + ". Ya puedes cerrar esta ventana.");
+        Campo(b, "mensaje", "Listo, " + nombre + ". Tu consentimiento quedó registrado el "
+            + firmadoEn + ". Ya puedes cerrar esta ventana.");
+        Campo(b, "folio", folio);
+        Campo(b, "qr", qrTexto);
+        Campo(b, "constancia", qrTexto);
+        Campo(b, "firmadoEn", firmadoEn);
+        Campo(b, "observaciones", observaciones);
+        b.Append(",\"constanciaGuardada\":")
+         .Append(constanciaGuardada ? "true" : "false");
+        Campo(b, "constanciaError", constanciaError);
         b.Append("}");
         EscribirJson(ctx, 200, b.ToString());
     }
 
     static int GuardarFirma(string cadena, string token, string nombre,
-                            string correo, string firma, string hash)
+                            string correo, string hash)
     {
         using (SqlConnection conexion = new SqlConnection(cadena))
         using (SqlCommand orden = new SqlCommand(SQL_FIRMAR, conexion))
@@ -687,7 +833,6 @@ ORDER BY v.NumeroVersion DESC";
             orden.Parameters.Add("@Nombre", SqlDbType.NVarChar, 200).Value = nombre;
             orden.Parameters.Add("@Correo", SqlDbType.NVarChar, 200).Value =
                 correo.Length > 0 ? (object)correo : DBNull.Value;
-            orden.Parameters.Add("@Firma", SqlDbType.NVarChar, -1).Value = firma;
             orden.Parameters.Add("@Hash", SqlDbType.VarChar, 128).Value = hash;
 
             string ip = IpCliente();
@@ -696,6 +841,42 @@ ORDER BY v.NumeroVersion DESC";
 
             conexion.Open();
             return orden.ExecuteNonQuery();
+        }
+    }
+
+    /* Folio, QR, observaciones y método. Devuelve false si la base no los
+       aceptó (por ejemplo porque falta el permiso por columna): la firma NO se
+       pierde, sólo se queda sin folio guardado.
+       `error` explica el motivo (mensaje del motor o "no se actualizó ninguna
+       fila"), para que el teléfono y el área de sistemas sepan qué pasó. */
+    static bool GuardarConstancia(string cadena, string token, string folio,
+                                  string qr, string observaciones, out string error)
+    {
+        error = "";
+        try
+        {
+            using (SqlConnection conexion = new SqlConnection(cadena))
+            using (SqlCommand orden = new SqlCommand(SQL_CONSTANCIA, conexion))
+            {
+                orden.Parameters.Add("@Token", SqlDbType.UniqueIdentifier).Value = new Guid(token);
+                orden.Parameters.Add("@Folio", SqlDbType.VarChar, 24).Value = folio;
+                orden.Parameters.Add("@Qr", SqlDbType.NVarChar, 400).Value = qr;
+                orden.Parameters.Add("@Observaciones", SqlDbType.NVarChar, 600).Value =
+                    observaciones.Length > 0 ? (object)observaciones : DBNull.Value;
+                conexion.Open();
+                int filas = orden.ExecuteNonQuery();
+                if (filas > 0) { return true; }
+                error = "La base no actualizó ninguna fila (revisa el permiso "
+                      + "UPDATE por columna del usuario web).";
+                return false;
+            }
+        }
+        catch (Exception ex)
+        {
+            /* El mensaje del motor es el dato que sirve: dice si fue permiso
+               denegado, columna inexistente o tiempo de espera agotado. */
+            error = ex.Message;
+            return false;
         }
     }
 
@@ -764,6 +945,247 @@ ORDER BY v.NumeroVersion DESC";
         ctx.Response.AddHeader("X-Content-Type-Options", "nosniff");
         ctx.Response.BinaryWrite(contenido);
         ctx.Response.Flush();
+        /* Igual que en el JSON: sin este corte, el texto literal del .aspx se
+           escribiría DESPUÉS de los bytes del PDF y el archivo llegaría
+           dañado (los lectores estrictos lo rechazan). */
+        ctx.Response.End();
+    }
+
+    /* =====================================================================
+       CONSTANCIA  (lo que se abre al escanear el QR de la responsiva)
+       ===================================================================== */
+
+    /* Página de SÓLO LECTURA. Muestra quién firmó, qué equipo recibió, cuándo
+       y qué observó, más la huella de la constancia. No hay formularios ni
+       botones: no se puede cambiar nada desde aquí, y el token no se puede
+       adivinar ni enumerar.
+
+       Todo el texto va SIN acentos en el código y con entidades HTML
+       (&oacute;, &iacute;, ...) cuando hacen falta: el compilador de este
+       hosting lee el .aspx con una codificación distinta de UTF-8, así que un
+       acento escrito tal cual llegaría roto al navegador. */
+    static void ServirConstancia(HttpContext ctx, string cadena, string token)
+    {
+        bool hayConstancia;
+        DataRow fila = LeerSolicitud(cadena, token, out hayConstancia);
+        if (fila == null)
+        {
+            AvisoHtml(ctx, "Liga no v&aacute;lida",
+                "Esta liga de constancia no existe o fue eliminada. Pide a quien "
+                + "te la comparti&oacute; que te mande una nueva.");
+            return;
+        }
+
+        string estado = Texto(fila["Estado"]);
+        if (!string.Equals(estado, "Firmada", StringComparison.OrdinalIgnoreCase))
+        {
+            bool vencida = string.Equals(estado, "Expirada", StringComparison.OrdinalIgnoreCase);
+            AvisoHtml(ctx, "Constancia no disponible",
+                vencida
+                    ? "Esta solicitud de firma expir&oacute; sin firmarse, as&iacute; que no "
+                      + "hay constancia que mostrar."
+                    : "Esta responsiva todav&iacute;a no ha sido firmada, as&iacute; que no hay "
+                      + "constancia que mostrar. Pide a la persona que la firme desde su liga.");
+            return;
+        }
+
+        string folio  = hayConstancia ? Col(fila, "FolioFirma") : "";
+        string obs    = Col(fila, "ObservacionesFirmante");
+        string metodo = Col(fila, "FirmaMetodo");
+        string fecha  = Texto(fila["FechaFirma"]);
+        string marca  = Texto(fila["Marca"]);
+        string modelo = Texto(fila["Modelo"]);
+
+        if (metodo.Length == 0) { metodo = "Consentimiento"; }
+        if (folio.Length == 0)
+        {
+            /* Firma anterior a la constancia, o migración sin correr: el folio
+               se reconstruye igual que lo hace el script de migración. */
+            string fechaBase = fecha.Replace("-", "").Replace(" ", "").Replace(":", "");
+            if (fechaBase.Length > 8) { fechaBase = fechaBase.Substring(0, 8); }
+            folio = "FRM-" + fechaBase + "-" + Texto(fila["IdFirmaCelular"]);
+        }
+
+        StringBuilder h = new StringBuilder();
+        h.Append(EncabezadoHtml("Constancia de firma " + folio));
+        h.Append("<main class=\"c\">");
+        h.Append("<header class=\"h\">");
+        h.Append("<span class=\"marca\">Coperva Servicios &middot; Inventario de celulares</span>");
+        h.Append("<h1>Constancia de firma</h1>");
+        h.Append("<p class=\"folio\">Folio <strong>").Append(Html(folio)).Append("</strong></p>");
+        h.Append("</header>");
+
+        h.Append("<p class=\"sello\">Documento firmado y registrado en el sistema. "
+               + "Esta constancia se genera al escanear el c&oacute;digo QR impreso en la "
+               + "responsiva y no se puede modificar.</p>");
+
+        h.Append("<h2>Qui&eacute;n firm&oacute;</h2><dl class=\"d\">");
+        h.Append(DatoHtml("Nombre", NombreDeLaFicha(fila)));
+        h.Append(DatoHtml("Correo", CorreoDeLaFicha(fila)));
+        h.Append(DatoHtml("Firmado el", fecha));
+        h.Append(DatoHtml("M&eacute;todo", metodo));
+        h.Append("</dl>");
+
+        h.Append("<h2>Equipo recibido</h2><dl class=\"d\">");
+        h.Append(DatoHtml("Equipo", Texto(fila["NombreTelefono"])));
+        h.Append(DatoHtml("Marca / modelo",
+            (marca.Length == 0 && modelo.Length == 0) ? "" : marca + " / " + modelo));
+        h.Append(DatoHtml("L&iacute;nea", Texto(fila["NoTelefono"])));
+        h.Append(DatoHtml("Compa&ntilde;&iacute;a", Texto(fila["Compania"])));
+        h.Append(DatoHtml("Cartera", Texto(fila["Cartera"])));
+        h.Append(DatoHtml("Responsable", Texto(fila["Responsable"])));
+        h.Append(DatoHtml("Solicitud", Texto(fila["FechaSolicitud"])));
+        h.Append("</dl>");
+
+        h.Append("<h2>Observaciones del firmante</h2>");
+        if (obs.Length == 0)
+        {
+            h.Append("<p class=\"vacio\">Sin observaciones.</p>");
+        }
+        else
+        {
+            h.Append("<p class=\"obs\">").Append(HtmlParrafos(obs)).Append("</p>");
+        }
+
+        h.Append("<footer class=\"p\">");
+        h.Append("<p class=\"huella\"><span>Huella SHA-256 de la constancia</span><code>")
+         .Append(Html(Texto(fila["HashDocumento"]))).Append("</code></p>");
+        h.Append("<p class=\"nota\">Cualquier cambio en los datos de la responsiva despu&eacute;s "
+               + "de la firma hace que esta huella deje de coincidir.</p>");
+        h.Append("</footer>");
+        h.Append("</main></body></html>");
+
+        PaginaHtml(ctx, h.ToString());
+    }
+
+    static void AvisoHtml(HttpContext ctx, string titulo, string mensaje)
+    {
+        StringBuilder h = new StringBuilder();
+        /* El <title> va sin la entidad (EncabezadoHtml lo escapa); el h1 usa el
+           texto con entidades tal como llega. */
+        h.Append(EncabezadoHtml("Constancia de firma"));
+        h.Append("<main class=\"c\"><header class=\"h\"><h1>").Append(titulo).Append("</h1></header>");
+        h.Append("<p class=\"sello aviso\">").Append(mensaje).Append("</p>");
+        h.Append("</main></body></html>");
+        PaginaHtml(ctx, h.ToString());
+    }
+
+    /* Cabecera común (metadatos + hoja de estilos). Va aquí y no en un .css
+       aparte para que la constancia se vea bien aunque se suba sola. */
+    static string EncabezadoHtml(string titulo)
+    {
+        return "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\">"
+             + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+             + "<meta name=\"robots\" content=\"noindex, nofollow\">"
+             + "<title>" + Html(titulo) + "</title><style>"
+             /* Mismo sistema de diseno que la aplicacion (src/css/ui-foundation.css):
+                Poppins, azul #2563eb, acento #14b8a6, grises slate, radios 8/12/18
+                y las mismas sombras. Va en linea para que la constancia se vea
+                igual aunque se suba sola al hosting (solo necesita /fonts/). */
+             + "@font-face{font-family:'Poppins';font-style:normal;font-weight:400;"
+             + "font-display:swap;src:url('/fonts/poppins-regular.ttf') format('truetype')}"
+             + "@font-face{font-family:'Poppins';font-style:normal;font-weight:600;"
+             + "font-display:swap;src:url('/fonts/poppins-semibold.ttf') format('truetype')}"
+             + "@font-face{font-family:'Poppins';font-style:normal;font-weight:700;"
+             + "font-display:swap;src:url('/fonts/poppins-bold.ttf') format('truetype')}"
+             + "*{box-sizing:border-box}"
+             + "body{margin:0;padding:24px 16px 48px;background:#f3f6fb;color:#0f172a;"
+             + "font-family:'Poppins','Segoe UI',sans-serif;font-size:15px;line-height:1.55;"
+             + "-webkit-font-smoothing:antialiased}"
+             + ".c{max-width:680px;margin:0 auto;padding:24px 20px 26px;background:#fff;"
+             + "border:1px solid #e2e8f0;border-top:3px solid #14b8a6;border-radius:18px;"
+             + "box-shadow:0 12px 28px -6px rgba(15,23,42,.11),0 6px 12px -4px rgba(15,23,42,.06)}"
+             + ".h{padding-bottom:12px;border-bottom:1px solid #e2e8f0}"
+             + ".marca{display:block;color:#64748b;font-size:.72rem;font-weight:700;"
+             + "text-transform:uppercase;letter-spacing:.07em}"
+             + "h1{margin:6px 0 0;font-size:1.28rem;letter-spacing:-.01em;line-height:1.25}"
+             + ".folio{margin:6px 0 0;color:#475569;font-size:.86rem}"
+             + ".folio strong{color:#1d4ed8;letter-spacing:.03em;font-variant-numeric:tabular-nums}"
+             + ".sello{margin:16px 0;padding:11px 13px;border:1px solid #99f6e4;border-radius:12px;"
+             + "background:#f0fdfa;color:#0f766e;font-size:.85rem;font-weight:600}"
+             + ".aviso{border-color:#fecaca;background:#fee2e2;color:#991b1b}"
+             + "h2{margin:20px 0 8px;color:#64748b;font-size:.72rem;font-weight:700;"
+             + "text-transform:uppercase;letter-spacing:.07em}"
+             + ".d{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));"
+             + "gap:10px 18px;margin:0}"
+             + ".d dt{color:#64748b;font-size:.7rem;font-weight:700;text-transform:uppercase;"
+             + "letter-spacing:.05em}"
+             + ".d dd{margin:2px 0 0;color:#475569;font-size:.92rem;font-weight:600;"
+             + "overflow-wrap:anywhere}"
+             + ".obs{margin:0;padding:11px 13px;border-left:3px solid #2563eb;border-radius:0 8px 8px 0;"
+             + "background:#eff6ff;color:#475569;font-size:.88rem;overflow-wrap:anywhere}"
+             + ".vacio{margin:0;color:#64748b;font-size:.88rem;font-style:italic}"
+             + ".p{margin-top:22px;padding-top:14px;border-top:1px dashed #cbd5e1}"
+             + ".huella{display:flex;flex-direction:column;gap:3px;margin:0}"
+             + ".huella span{color:#64748b;font-size:.7rem;font-weight:700;text-transform:uppercase;"
+             + "letter-spacing:.05em}"
+             + ".huella code{font-size:.72rem;color:#475569;overflow-wrap:anywhere}"
+             + ".nota{margin:8px 0 0;color:#64748b;font-size:.74rem}"
+             + "@media(max-width:560px){body{padding:12px 10px 32px}"
+             + ".c{padding:18px 14px 22px;border-radius:12px}.d{grid-template-columns:1fr 1fr}}"
+             + "@media print{body{background:#fff;padding:0}"
+             + ".c{border:0;border-top:0;border-radius:0;box-shadow:none}}"
+             + "</style></head><body>";
+    }
+
+    /* Un dato de la constancia. Los vacíos se pintan como raya para que la
+       tabla no quede a medias. */
+    static string DatoHtml(string etiqueta, string valor)
+    {
+        string limpio = (valor ?? "").Trim();
+        if (limpio.Length == 0) { limpio = "&mdash;"; }
+        else { limpio = Html(limpio); }
+        return "<div><dt>" + etiqueta + "</dt><dd>" + limpio + "</dd></div>";
+    }
+
+    /* Lee una columna SIN suponer que existe (la migración puede no estar). */
+    static string Col(DataRow fila, string columna)
+    {
+        try
+        {
+            if (fila == null || fila.Table == null || !fila.Table.Columns.Contains(columna))
+            {
+                return "";
+            }
+            return Texto(fila[columna]);
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+    }
+
+    /* Escapa para HTML y normaliza saltos de línea a <br> (las observaciones
+       son un recuadro de texto libre). */
+    static string HtmlParrafos(string valor)
+    {
+        string limpio = Html(valor);
+        limpio = limpio.Replace("\r\n", "\n").Replace("\r", "\n");
+        return limpio.Replace("\n", "<br>");
+    }
+
+    static string Html(string valor)
+    {
+        if (string.IsNullOrEmpty(valor)) { return ""; }
+        return valor.Replace("&", "&amp;")
+                    .Replace("<", "&lt;")
+                    .Replace(">", "&gt;")
+                    .Replace("\"", "&quot;")
+                    .Replace("'", "&#39;");
+    }
+
+    static void PaginaHtml(HttpContext ctx, string cuerpo)
+    {
+        ctx.Response.Clear();
+        ctx.Response.StatusCode = 200;
+        ctx.Response.TrySkipIisCustomErrors = true;
+        ctx.Response.ContentType = "text/html; charset=utf-8";
+        ctx.Response.AddHeader("X-Content-Type-Options", "nosniff");
+        ctx.Response.Write(cuerpo);
+        ctx.Response.Flush();
+        /* Mismo corte que en EscribirJson: la constancia ya viene completa y
+           no debe recibir el texto literal del .aspx pegado al final. */
+        ctx.Response.End();
     }
 
     /* =====================================================================
@@ -788,6 +1210,18 @@ ORDER BY v.NumeroVersion DESC";
         ctx.Response.AddHeader("X-Firma-Codigo", codigo.ToString());
         ctx.Response.Write(cuerpo);
         ctx.Response.Flush();
+
+        /* CORTE OBLIGATORIO: Response.End() termina la respuesta AQUÍ.
+           Sin esto, después de Page_Load el ciclo de vida sigue y la página
+           RENDERIZA el texto literal del archivo (los saltos de línea y
+           cualquier carácter que quede fuera de <script runat="server">), que
+           se pega AL FINAL del JSON y lo vuelve inválido: el teléfono mostraba
+           "El servidor devolvió una respuesta inesperada" con un JSON que se
+           veía perfecto (el carácter extra era invisible). Con End() el cuerpo
+           es exactamente `cuerpo`.
+           End() lanza ThreadAbortException, que este archivo ya re-lanza a
+           propósito para que ASP.NET cierre la petición de forma limpia. */
+        ctx.Response.End();
     }
 
     static void Fallo(HttpContext ctx, int codigo, string motivo, string mensaje, string detalle)

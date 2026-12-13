@@ -1133,36 +1133,94 @@ async function prepararAccesoriosEquipo(aliasOrigen = 'af', tablaOrigen = 'Activ
     };
 }
 
-/* Deja la tabla puente igual a lo capturado en el formulario: el texto se
-   registra (o reactiva) en el catálogo de accesorios y se reemplazan las
-   filas del equipo. Sin la migración aplicada no hace nada. */
-async function sincronizarAccesoriosEquipo(idEquipo, textoAccesorios) {
+/* Separa lo que llega del formulario en la lista de accesorios que el
+   equipo lleva de verdad. Acepta la multiselección (arreglo), un solo
+   nombre o el texto histórico de respaldo, donde varias piezas venían
+   separadas por coma, punto y coma, barra o salto de línea. Los repetidos
+   se descartan sin distinguir mayúsculas. */
+function listaAccesorios(valor) {
+    const crudo = Array.isArray(valor) ? valor : String(valor ?? '').split(/[,;\n|]/);
+    const vistos = new Set();
+    const lista = [];
+    for (const item of crudo) {
+        const texto = String(item ?? '').trim();
+        if (!texto) continue;
+        const llave = texto.toUpperCase();
+        if (vistos.has(llave)) continue;
+        vistos.add(llave);
+        lista.push(texto);
+    }
+    return lista;
+}
+
+/* Nombre con el que se guarda el respaldo de texto (NVARCHAR(300)). Se
+   recorta para no provocar un error de truncamiento en el UPDATE/INSERT;
+   la tabla puente conserva los nombres completos. */
+function textoRespaldoAccesorios(valor) {
+    const texto = listaAccesorios(valor).join(', ');
+    return texto ? texto.slice(0, 300) : null;
+}
+
+/* Deja la tabla puente igual a lo capturado en el formulario: cada nombre
+   se registra (o reactiva) en el catálogo de accesorios y se reconcilian
+   las filas del equipo sin perder las que ya estaban. Antes se borraba
+   todo y se insertaba UN solo accesorio resuelto a partir del texto
+   completo —así "Cargador, Cable" acababa como un accesorio inventado y
+   se perdían las demás filas de la relación—. Sin la migración aplicada
+   no hace nada. */
+async function sincronizarAccesoriosEquipo(idEquipo, accesorios) {
     if (!idEquipo) return;
     if (!(await tablaExiste(TABLA_ACCESORIOS_EQUIPO))) return;
 
-    const texto = String(textoAccesorios ?? '').trim();
+    const lista = listaAccesorios(accesorios);
+
+    /* Los Id ya resueltos (números) se aceptan tal cual; los nombres se
+       traducen a su Id de catálogo. */
+    const ids = [];
+    for (const item of Array.isArray(accesorios) ? accesorios : []) {
+        if (typeof item === 'number' && Number.isInteger(item) && item > 0) ids.push(item);
+    }
+    for (const nombre of lista) {
+        if (/^\d+$/.test(nombre)) {
+            const id = Number(nombre);
+            if (Number.isInteger(id) && id > 0) ids.push(id);
+            continue;
+        }
+        const IdAccesorio = await resolverId('accesorios', nombre);
+        if (IdAccesorio) ids.push(IdAccesorio);
+    }
+
+    const unicos = [...new Set(ids)];
     const pool = await getPool();
 
-    await pool.request()
-        .input('Id', sql.Int, idEquipo)
-        .query(`DELETE FROM dbo.${TABLA_ACCESORIOS_EQUIPO} WHERE IdActivoFijoEQ = @Id`);
+    /* Sólo se borran las filas que ya no están en la selección: si la
+       relación traía varios accesorios, los que siguen marcados se
+       conservan. */
+    const borrado = pool.request().input('Id', sql.Int, idEquipo);
+    let filtro = '';
+    if (unicos.length) {
+        const parametros = unicos.map((id, i) => {
+            borrado.input('A' + i, sql.Int, id);
+            return '@A' + i;
+        });
+        filtro = ` AND IdAccesorio NOT IN (${parametros.join(', ')})`;
+    }
+    await borrado.query(
+        `DELETE FROM dbo.${TABLA_ACCESORIOS_EQUIPO} WHERE IdActivoFijoEQ = @Id${filtro}`);
 
-    if (!texto) return;
-
-    const IdAccesorio = await resolverId('accesorios', texto);
-    if (!IdAccesorio) return;
-
-    await pool.request()
-        .input('Id', sql.Int, idEquipo)
-        .input('IdAccesorio', sql.Int, IdAccesorio)
-        .query(`
-            IF NOT EXISTS (
-                SELECT 1 FROM dbo.${TABLA_ACCESORIOS_EQUIPO}
-                WHERE IdActivoFijoEQ = @Id AND IdAccesorio = @IdAccesorio
-            )
-                INSERT INTO dbo.${TABLA_ACCESORIOS_EQUIPO} (IdActivoFijoEQ, IdAccesorio)
-                VALUES (@Id, @IdAccesorio);
-        `);
+    for (const IdAccesorio of unicos) {
+        await pool.request()
+            .input('Id', sql.Int, idEquipo)
+            .input('IdAccesorio', sql.Int, IdAccesorio)
+            .query(`
+                IF NOT EXISTS (
+                    SELECT 1 FROM dbo.${TABLA_ACCESORIOS_EQUIPO}
+                    WHERE IdActivoFijoEQ = @Id AND IdAccesorio = @IdAccesorio
+                )
+                    INSERT INTO dbo.${TABLA_ACCESORIOS_EQUIPO} (IdActivoFijoEQ, IdAccesorio)
+                    VALUES (@Id, @IdAccesorio);
+            `);
+    }
 }
 
 /* campos: [{ campo, tabla, pk, fk, alias }]
@@ -1285,6 +1343,7 @@ module.exports = {
     prepararNombresCatalogo, unirNombresCatalogo, columnasExistentes,
     camposEspecificaciones3FN, camposResponsiva3FN,
     tablaExiste, prepararAccesoriosEquipo, sincronizarAccesoriosEquipo,
+    listaAccesorios, textoRespaldoAccesorios,
     TABLA_ACCESORIOS_EQUIPO,
     tiposCelularSql
 };

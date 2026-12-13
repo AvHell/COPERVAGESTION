@@ -1,0 +1,616 @@
+/* =========================================================================
+   FIRMA DIGITAL DE LA RESPONSIVA · estilos
+   -------------------------------------------------------------------------
+   Hoja de estilos propia de la página publicada en el hosting. No depende de
+   los CSS de la aplicación de escritorio: así la página se ve igual aunque se
+   suba sola.
+
+   DISEÑO: es el MISMO sistema de la aplicación (src/css/ui-foundation.css).
+   Aquí no se importa ese archivo porque el hosting sólo recibe esta carpeta,
+   así que los valores se copian tal cual (fuente Poppins, azul #2563eb, acento
+   #14b8a6, grises slate, radios 8/12/18 y las mismas sombras y anillo de
+   foco). Si algún día cambia la paleta en ui-foundation.css, hay que repetir
+   el cambio aquí: es el único punto duplicado a propósito.
+
+   YA NO HAY RECUADRO PARA DIBUJAR: la firma es el consentimiento de la
+   persona. Al firmar, el servidor genera un folio y un QR que apunta a la
+   constancia verificable, y en pantalla se muestra ese QR + el folio.
+   Por eso esta hoja ya no trae .fc-canvas ni .fc-btn-limpiar.
+   ========================================================================= */
+
+/* La familia y sus pesos se sirven desde /fonts/ (los mismos archivos que usa
+   la app). Si el hosting no los tiene, el navegador cae a Segoe UI sin que la
+   página se rompa. */
+@font-face {
+    font-family: 'Poppins';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('/fonts/poppins-regular.ttf') format('truetype');
+}
+
+@font-face {
+    font-family: 'Poppins';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('/fonts/poppins-semibold.ttf') format('truetype');
+}
+
+@font-face {
+    font-family: 'Poppins';
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('/fonts/poppins-bold.ttf') format('truetype');
+}
+
+:root {
+    /* --- tokens copiados de ui-foundation.css --- */
+    --fc-fuente: 'Poppins', 'Segoe UI', sans-serif;
+    --fc-primario: #2563eb;
+    --fc-primario-oscuro: #1d4ed8;
+    --fc-primario-suave: #dbeafe;
+    --fc-acento: #14b8a6;
+    --fc-acento-suave: #ccfbf1;
+    --fc-peligro: #dc2626;
+    --fc-peligro-hover: #b91c1c;
+    --fc-peligro-texto: #991b1b;
+    --fc-peligro-fondo: #fee2e2;
+    --fc-exito: #0f766e;
+    --fc-exito-fondo: #f0fdfa;
+    --fc-fondo: #f3f6fb;
+    --fc-superficie: #ffffff;
+    --fc-superficie-suave: #f8fafc;
+    --fc-borde: #e2e8f0;
+    --fc-borde-fuerte: #cbd5e1;
+    --fc-texto: #0f172a;
+    --fc-texto-secundario: #475569;
+    --fc-texto-suave: #64748b;
+    --fc-radio-sm: 8px;
+    --fc-radio-md: 12px;
+    --fc-radio-lg: 18px;
+    --fc-sombra-sm: 0 1px 3px rgba(15, 23, 42, .07), 0 1px 2px rgba(15, 23, 42, .04);
+    --fc-sombra-md: 0 4px 12px -2px rgba(15, 23, 42, .09), 0 2px 6px -2px rgba(15, 23, 42, .05);
+    --fc-sombra-lg: 0 12px 28px -6px rgba(15, 23, 42, .11), 0 6px 12px -4px rgba(15, 23, 42, .06);
+    --fc-anillo: 0 0 0 3px rgba(37, 99, 235, .14);
+
+    /* --- nombres anteriores de esta hoja, por compatibilidad --- */
+    --fc-azul: var(--fc-primario);
+    --fc-azul-oscuro: var(--fc-primario-oscuro);
+    --fc-gris-900: var(--fc-texto);
+    --fc-gris-700: var(--fc-texto-secundario);
+    --fc-gris-500: var(--fc-texto-suave);
+    --fc-gris-300: var(--fc-borde-fuerte);
+    --fc-gris-200: var(--fc-borde);
+    --fc-gris-100: var(--fc-superficie-suave);
+    --fc-verde: var(--fc-exito);
+    --fc-verde-fondo: var(--fc-exito-fondo);
+    --fc-rojo: var(--fc-peligro-texto);
+    --fc-rojo-fondo: var(--fc-peligro-fondo);
+    --fc-radio: var(--fc-radio-md);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+.fc-body {
+    margin: 0;
+    padding: 24px 16px 48px;
+    background: var(--fc-fondo);
+    color: var(--fc-texto);
+    font-family: var(--fc-fuente);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+}
+
+.fc-body :focus-visible {
+    outline: 2px solid var(--fc-primario);
+    outline-offset: 2px;
+}
+
+::selection {
+    color: var(--fc-texto);
+    background: rgba(37, 99, 235, .2);
+}
+
+.fc-card {
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 24px 22px 28px;
+    border: 1px solid var(--fc-borde);
+    /* La línea de acento arriba es el mismo detalle del encabezado de la app
+       (ui-foundation.css pinta con --ui-accent el borde del header). */
+    border-top: 3px solid var(--fc-acento);
+    border-radius: var(--fc-radio-lg);
+    background: var(--fc-superficie);
+    box-shadow: var(--fc-sombra-lg);
+}
+
+/* ---------- encabezado ---------- */
+
+.fc-head {
+    margin-bottom: 18px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--fc-borde);
+}
+
+.fc-title {
+    margin: 0;
+    font-size: 1.32rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+}
+
+.fc-sub {
+    margin: 4px 0 0;
+    color: var(--fc-texto-suave);
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.fc-h2 {
+    margin: 0 0 10px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--fc-texto-suave);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+/* ---------- datos del equipo ---------- */
+
+.fc-resumen {
+    margin-bottom: 18px;
+    padding: 14px 16px;
+    border: 1px solid var(--fc-borde);
+    border-radius: var(--fc-radio-md);
+    background: var(--fc-superficie-suave);
+}
+
+.fc-datos {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px 18px;
+    margin: 0;
+}
+
+.fc-dato dt {
+    color: var(--fc-texto-suave);
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.fc-dato dd {
+    margin: 2px 0 0;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--fc-texto-secundario);
+    overflow-wrap: anywhere;
+}
+
+.fc-pdf {
+    margin: 12px 0 0;
+    padding-top: 12px;
+    border-top: 1px dashed var(--fc-borde-fuerte);
+}
+
+.fc-link {
+    color: var(--fc-primario);
+    font-weight: 700;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.fc-link:hover,
+.fc-link:focus {
+    color: var(--fc-primario-oscuro);
+    text-decoration: underline;
+}
+
+.fc-hint {
+    display: block;
+    margin: 4px 0 0;
+    color: var(--fc-texto-suave);
+    font-size: 0.76rem;
+    font-weight: 400;
+}
+
+/* Observaciones que dejó el área de sistemas al solicitar la firma (no son
+   las del firmante: esas van en el recuadro de captura). */
+.fc-obs {
+    margin: 0 0 16px;
+    padding: 10px 14px;
+    border-left: 3px solid var(--fc-primario);
+    border-radius: 0 var(--fc-radio-sm) var(--fc-radio-sm) 0;
+    background: #eff6ff;
+    color: var(--fc-texto-secundario);
+    font-size: 0.84rem;
+    overflow-wrap: anywhere;
+}
+
+.fc-obs strong {
+    color: var(--fc-primario-oscuro);
+}
+
+/* ---------- formulario ---------- */
+
+.fc-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.fc-campo {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.fc-campo > label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--fc-texto-suave);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.fc-req {
+    color: var(--fc-peligro);
+}
+
+/* "(opcional)" dentro del rótulo: se lee como nota, no como parte del nombre
+   del campo, así que no va en mayúsculas ni en negritas. */
+.fc-opcional {
+    color: var(--fc-texto-suave);
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.fc-campo input[type="text"],
+.fc-campo input[type="email"],
+.fc-campo textarea {
+    width: 100%;
+    padding: 11px 13px;
+    border: 1px solid var(--fc-borde-fuerte);
+    border-radius: var(--fc-radio-sm);
+    background: var(--fc-superficie);
+    color: var(--fc-texto);
+    font-family: inherit;
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+
+/* Recuadro de observaciones del firmante: alto cómodo en teléfono y
+   redimensionable en escritorio. */
+.fc-campo textarea {
+    min-height: 104px;
+    resize: vertical;
+}
+
+.fc-campo input::placeholder,
+.fc-campo textarea::placeholder {
+    color: #94a3b8;
+    opacity: 1;
+}
+
+.fc-campo input:focus,
+.fc-campo textarea:focus {
+    border-color: var(--fc-primario);
+    outline: none;
+    box-shadow: var(--fc-anillo);
+}
+
+/* Nombre y correo: dato del sistema, NO editable. Se ve como ficha, no como
+   campo de captura, para que nadie intente escribirlo. */
+.fc-campo input[readonly],
+.fc-campo input.fc-fijo {
+    border-color: var(--fc-borde);
+    background: var(--fc-superficie-suave);
+    color: var(--fc-texto-secundario);
+    font-weight: 600;
+    cursor: default;
+}
+
+.fc-campo input[readonly]:focus,
+.fc-campo input.fc-fijo:focus {
+    border-color: var(--fc-borde);
+    box-shadow: none;
+}
+
+.fc-acepto {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 12px 14px;
+    border: 1px solid var(--fc-borde);
+    border-radius: var(--fc-radio-md);
+    background: var(--fc-superficie-suave);
+    color: var(--fc-texto-secundario);
+    font-size: 0.84rem;
+    cursor: pointer;
+}
+
+.fc-acepto:hover {
+    border-color: var(--fc-borde-fuerte);
+}
+
+.fc-acepto input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    margin: 3px 0 0;
+    accent-color: var(--fc-primario);
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+
+.fc-btn {
+    width: 100%;
+    padding: 14px 18px;
+    border: 0;
+    border-radius: var(--fc-radio-md);
+    background: var(--fc-primario);
+    color: #fff;
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    box-shadow: var(--fc-sombra-sm);
+    transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.fc-btn:hover:not(:disabled) {
+    background: var(--fc-primario-oscuro);
+    box-shadow: var(--fc-sombra-md);
+}
+
+.fc-btn:focus-visible {
+    outline: 2px solid var(--fc-primario-oscuro);
+    outline-offset: 2px;
+}
+
+.fc-btn:disabled {
+    background: #93b4f5;
+    box-shadow: none;
+    cursor: progress;
+}
+
+.fc-pie {
+    margin: 0;
+    color: var(--fc-texto-suave);
+    font-size: 0.72rem;
+    text-align: center;
+}
+
+/* ---------- mensajes ---------- */
+
+/* #fc-msg sólo se usa para decir qué falta antes de firmar (siempre es un
+   aviso, nunca una confirmación: el éxito tiene su propia tarjeta), por eso se
+   pinta como caja de advertencia desde la clase base. */
+.fc-msg {
+    margin: 0;
+    min-height: 0;
+    padding: 10px 12px;
+    border: 1px solid #fecaca;
+    border-radius: var(--fc-radio-sm);
+    background: var(--fc-peligro-fondo);
+    color: var(--fc-peligro-texto);
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.fc-msg:empty {
+    display: none;
+}
+
+.fc-alert {
+    padding: 16px 18px;
+    border-radius: var(--fc-radio-md);
+    border: 1px solid;
+    line-height: 1.55;
+}
+
+.fc-card > .fc-alert {
+    margin-bottom: 16px;
+}
+
+.fc-alert strong {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 0.95rem;
+}
+
+.fc-alert p {
+    margin: 0;
+    font-size: 0.88rem;
+    overflow-wrap: anywhere;
+}
+
+.fc-alert-error {
+    border-color: #fecaca;
+    background: var(--fc-peligro-fondo);
+    color: var(--fc-peligro-texto);
+}
+
+.fc-alert-ok {
+    border-color: #99f6e4;
+    background: var(--fc-exito-fondo);
+    color: var(--fc-exito);
+}
+
+/* ---------- constancia: folio + QR ---------- */
+
+/* Se arma al firmar. En teléfono el QR va arriba y los datos abajo; en
+   pantalla ancha quedan lado a lado. */
+.fc-constancia {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--fc-borde-fuerte);
+}
+
+.fc-qr {
+    display: block;
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: 200px;
+    height: auto;
+    margin: 0 auto;
+    padding: 8px;
+    border: 1px solid var(--fc-borde);
+    border-radius: var(--fc-radio-sm);
+    background: #fff;
+    /* El QR se dibuja a 240 px y aquí se muestra más chico: sin esto el
+       navegador lo suaviza y los módulos pierden filo al escanear. */
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+}
+
+.fc-constancia-datos {
+    display: flex;
+    flex: 1 1 200px;
+    min-width: 0;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.fc-folio {
+    margin: 0;
+    color: var(--fc-texto-secundario);
+    font-size: 0.9rem;
+}
+
+.fc-folio strong {
+    color: var(--fc-primario-oscuro);
+    letter-spacing: 0.03em;
+    /* Los folios se comparan dígito a dígito: ancho fijo ayuda a leerlos. */
+    font-variant-numeric: tabular-nums;
+}
+
+/* Aviso dentro de la constancia (por ejemplo: la firma se guardó pero el
+   folio no). Va en rojo porque es lo único que el firmante debe reportar. */
+.fc-aviso {
+    color: var(--fc-peligro-texto);
+    font-weight: 700;
+}
+
+/* ---------- estados de la página ---------- */
+
+/* Lo que no toca mostrarse se oculta con esta clase (la pone y la quita el
+   JavaScript, así que no debe chocar con nada del navegador). */
+.fc-oculto {
+    display: none !important;
+}
+
+.fc-cargando {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 28px 16px;
+    color: var(--fc-texto-suave);
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+
+.fc-cargando p {
+    margin: 0;
+}
+
+/* Aro girando sin imágenes: sólo CSS. Mismo trazo que app-loading-spinner de
+   ui-foundation.css. */
+.fc-spinner {
+    width: 30px;
+    height: 30px;
+    border: 3px solid var(--fc-borde);
+    border-top-color: var(--fc-primario);
+    border-radius: 50%;
+    animation: fc-girar 0.9s linear infinite;
+}
+
+@keyframes fc-girar {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
+.fc-firmable {
+    display: block;
+}
+
+/* ---------- pantallas chicas ---------- */
+
+@media (max-width: 560px) {
+    .fc-body {
+        padding: 12px 10px 32px;
+    }
+
+    .fc-card {
+        padding: 18px 14px 22px;
+        border-radius: var(--fc-radio-md);
+    }
+
+    .fc-title {
+        font-size: 1.14rem;
+    }
+
+    .fc-datos {
+        grid-template-columns: 1fr 1fr;
+        gap: 8px 12px;
+    }
+
+    .fc-btn {
+        padding: 15px 16px;
+        font-size: 1.02rem;
+    }
+
+    /* Una sola columna: el QR arriba, centrado, y los datos debajo. */
+    .fc-constancia {
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+    }
+
+    .fc-qr {
+        max-width: 180px;
+    }
+}
+
+/* ---------- impresión ---------- */
+
+/* Si alguien imprime la constancia desde el teléfono, que salga limpia. */
+@media print {
+    .fc-body {
+        padding: 0;
+        background: #fff;
+    }
+
+    .fc-card {
+        max-width: none;
+        border: 0;
+        border-top: 0;
+        box-shadow: none;
+    }
+}

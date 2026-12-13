@@ -2,9 +2,18 @@
    RESPONSIVA DE CELULAR — PDF A4 DE UNA SOLA PÁGINA
    ========================================================= */
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
+/* El mismo generador de QR que usa la página de firma publicada. Se importa
+   con require porque la app corre en Electron/Node; `src/js/qr.js` es un
+   envoltorio universal (module.exports si existe, window.QR si no). */
+const QR = require('../../js/qr');
 
 const A4 = { ancho: 595.28, alto: 841.89 };
 const MARGEN = 36;
+/* Alto de los dos cuadros de firma. 86 pt dejaban apenas 29 pt útiles para el
+   trazo (se escalaba por la altura y salía diminuto); con 100 pt el trazo
+   dispone de 38 pt y el QR de la constancia, de 74 pt de lado (~26 mm), que
+   se escanea con la cámara de un teléfono impreso en hoja carta. */
+const ALTO_FIRMA = 100;
 /* Paleta sobria y corporativa: azul marino profundo sobre grises neutros.
    Un documento de resguardo formal evita colores llamativos y se apoya en
    filetes finos, buen espaciado y jerarquía tipográfica clara. */
@@ -124,9 +133,67 @@ function imagenDe(valor) {
     }
 }
 
+/* DIBUJA EL QR DE LA CONSTANCIA
+   -----------------------------
+   No se incrusta una imagen: el generador entrega la matriz de módulos y
+   aquí se pinta con rectángulos. Ventajas sobre un PNG/SVG: sale nítido a
+   cualquier tamaño (vectorial), no hay que decodificar nada y el archivo no
+   crece. Los módulos oscuros de cada fila se unen en un solo rectángulo, así
+   que un QR típico son ~250 rectángulos en lugar de ~900.
+
+   `caja` es el hueco disponible en puntos. Se reserva una zona de silencio de
+   `silencio` módulos (el estándar pide 4; con 2 más el blanco de la caja el
+   lector lo encuentra sin problema) y se devuelve false si el texto no cabe
+   en el QR (más de 154 caracteres) para que quien llama imprima un respaldo. */
+function dibujarQR(pagina, textoQR, caja, opciones = {}) {
+    let codigo;
+    try {
+        codigo = QR.matriz(compatibleTexto(textoQR));
+    } catch (error) {
+        return false;
+    }
+    const silencio = opciones.silencio == null ? 2 : opciones.silencio;
+    const lado = Math.min(caja.width, caja.height);
+    const modulos = codigo.size + silencio * 2;
+    const modulo = lado / modulos;
+    const izquierda = caja.x + (caja.width - lado) / 2;
+    const arriba = caja.y + (caja.height + lado) / 2;
+
+    /* Fondo blanco: el QR necesita contraste y zona de silencio propia. */
+    pagina.drawRectangle({ x: izquierda, y: arriba - lado, width: lado, height: lado, color: COLOR.blanco });
+
+    const x0 = izquierda + silencio * modulo;
+    const yTop = arriba - silencio * modulo;
+    for (let fila = 0; fila < codigo.size; fila++) {
+        let inicio = -1;
+        for (let columna = 0; columna <= codigo.size; columna++) {
+            const oscuro = columna < codigo.size && codigo.modulos[fila][columna];
+            if (oscuro && inicio < 0) inicio = columna;
+            else if (!oscuro && inicio >= 0) {
+                pagina.drawRectangle({
+                    x: x0 + inicio * modulo,
+                    /* +2 % de alto para que al imprimir no aparezcan hilos
+                       blancos entre filas por el redondeo. */
+                    y: yTop - (fila + 1) * modulo,
+                    width: (columna - inicio) * modulo,
+                    height: modulo * 1.02,
+                    color: COLOR.texto
+                });
+                inicio = -1;
+            }
+        }
+    }
+    return true;
+}
+
 async function generarPDFResponsivaCelular(datos) {
     const {
         equipo = {}, logo = null, firma = null,
+        /* Constancia de la firma nueva: el texto que va dentro del QR (la liga
+           pública ?a=ver&token=...), su folio y lo que escribió quien recibió.
+           `firma` sigue existiendo para las responsivas firmadas antes del
+           cambio (trazo dibujado en el teléfono). */
+        firmaQR = null, folio = null, observacionesFirmante = null,
         fechaRecibe = null, fechaEntrega = null
     } = datos || {};
     if (!equipo.IdUsuarioAsignado) {
@@ -288,6 +355,14 @@ async function generarPDFResponsivaCelular(datos) {
 
     filaCompleta('Observaciones', equipo.Observaciones);
 
+    /* Lo que escribió quien recibió el equipo en la página de firma. Sólo se
+       imprime si existe y si de verdad cabe: es un dato complementario y no
+       debe empujar la responsiva a una segunda página. */
+    const obsFirmante = compatibleTexto(observacionesFirmante).trim();
+    if (obsFirmante && y - (25 + 3 * 10 + 7) - (ALTO_FIRMA + 12) > MARGEN) {
+        filaCompleta('Observaciones de quien firmó', obsFirmante);
+    }
+
     /* FIRMAS
        ------
        Antes los dos cuadros salían con el mismo molde: una línea de firma
@@ -295,20 +370,20 @@ async function generarPDFResponsivaCelular(datos) {
        una responsiva que nunca quedaba firmada, porque el PDF se arma ANTES
        de que el responsable firme en su teléfono.
 
-       Ahora:
-         · RECIBE lleva la firma capturada en el teléfono (el PNG en base64
-           que quedó en CelularesFirmas.FirmaTexto).
+       Hoy la firma NO es un trazo dibujado: la persona sólo da su
+       consentimiento en la página y el servidor guarda un folio y una liga de
+       verificación. Por eso:
+
+         · RECIBE lleva el QR de la constancia con su folio (firmas nuevas).
+           Las responsivas firmadas antes del cambio conservan su trazo y se
+           siguen imprimiendo exactamente igual.
          · ENTREGA no lleva firma: quien entrega es un usuario del sistema y
            lo único que se imprime es su nombre, tal como se pidió.
          · Las dos fechas se llenan solas: entrega con la fecha de asignación
            del teléfono y recibe con la de la firma (o la de emisión si el
            documento todavía está pendiente). */
     tituloSeccion('FIRMAS DE ENTREGA Y RECEPCIÓN');
-    /* 86 pt dejaban apenas 29 pt de alto para el trazo: la firma se escalaba
-       por la altura y salía diminuta (unos 69 pt de ancho en una caja de
-       231). Con 100 pt el trazo dispone de 38 pt de alto y la firma se ve
-       del tamaño de una firma de puño y letra. */
-    const altoFirma = 100;
+    const altoFirma = ALTO_FIRMA;
     const espacioFirma = 10;
     const anchoFirma = (anchoUtil - espacioFirma) / 2;
     if (y - altoFirma < MARGEN + 12) {
@@ -316,13 +391,15 @@ async function generarPDFResponsivaCelular(datos) {
     }
 
     const trazo = imagenDe(firma);
+    const ligaQR = compatibleTexto(firmaQR).trim();
+    const folioFirma = compatibleTexto(folio).trim();
     const fechaRecibeTexto = fecha(fechaRecibe || new Date());
     const fechaEntregaTexto = fecha(fechaEntrega || equipo.FechaAsignacion || new Date());
 
-    /* Marco común: filete de acento, título, línea de firma, nombre y fecha.
-       La nota bajo la línea sólo se imprime cuando hay algo que aclarar
-       (en RECIBE, "Firma"); en ENTREGA ya no se escribe "Sin firma". */
-    const dibujarMarco = (x, etiqueta, nombre, fechaTexto, nota) => {
+    /* Marco común: filete de acento, etiqueta y, según el caso, la línea de
+       firma con el nombre y la fecha (firma vieja) o el QR de la constancia
+       con el folio (firma nueva). En ENTREGA no hay nota ni QR. */
+    const dibujarMarco = (x, etiqueta, nombre, fechaTexto, opciones = {}) => {
         pagina.drawRectangle({
             x, y: y - altoFirma, width: anchoFirma, height: altoFirma,
             color: COLOR.blanco, borderColor: COLOR.linea, borderWidth: 0.65
@@ -331,30 +408,62 @@ async function generarPDFResponsivaCelular(datos) {
             x, y: y - 3.5, width: anchoFirma, height: 3.5, color: COLOR.acento
         });
         textoPDF(etiqueta, x + 8, y - 14, { size: 8, font: negrita, color: COLOR.primario });
+
+        if (opciones.conQR) {
+            /* Columna de datos a la izquierda, QR a la derecha. */
+            const ladoQR = 74;
+            const anchoTexto = anchoFirma - 16 - ladoQR - 8;
+            const cajaQR = {
+                x: x + anchoFirma - 8 - ladoQR, y: y - 18 - ladoQR,
+                width: ladoQR, height: ladoQR
+            };
+            pagina.drawRectangle({
+                ...cajaQR, color: COLOR.blanco, borderColor: COLOR.linea, borderWidth: 0.65
+            });
+            if (!dibujarQR(pagina, ligaQR, cajaQR)) {
+                textoPDF('No se pudo dibujar el QR.', cajaQR.x + 6, cajaQR.y + ladoQR / 2,
+                    { size: 6.5, color: COLOR.suave });
+            }
+            textoPDF('Firma digital', x + 8, y - 32, { size: 8.4, font: negrita, color: COLOR.primario });
+            textoPDF(`Nombre: ${recortar(nombre, negrita, 7.8, anchoTexto)}`,
+                x + 8, y - 46, { size: 7.8, font: negrita });
+            textoPDF(`Fecha: ${fechaTexto}`, x + 8, y - 58, { size: 7.4, color: COLOR.suave });
+            if (folioFirma) {
+                textoPDF(recortar(`Folio: ${folioFirma}`, normal, 7.4, anchoTexto),
+                    x + 8, y - 70, { size: 7.4, color: COLOR.suave });
+            }
+            textoPDF('Escanee el código', x + 8, y - 84, { size: 6.6, color: COLOR.suave });
+            textoPDF('para verificarla.', x + 8, y - 92, { size: 6.6, color: COLOR.suave });
+            return;
+        }
+
         pagina.drawLine({
             start: { x: x + 8, y: y - 58 }, end: { x: x + anchoFirma - 8, y: y - 58 },
             thickness: 0.7, color: COLOR.suave
         });
-        if (nota) {
-            textoPDF(nota, x + 8, y - 68, { size: 6.8, color: COLOR.suave });
+        if (opciones.nota) {
+            textoPDF(opciones.nota, x + 8, y - 68, { size: 6.8, color: COLOR.suave });
         }
         textoPDF(`Nombre: ${recortar(nombre, negrita, 8, anchoFirma - 16)}`,
             x + 8, y - 80, { size: 8, font: negrita });
         textoPDF(`Fecha: ${fechaTexto}`, x + 8, y - 91, { size: 7.5, color: COLOR.suave });
     };
 
-    dibujarMarco(MARGEN, 'RECIBE', equipo.UsuarioAsignado, fechaRecibeTexto, 'Firma');
-    /* El trazo se apoya SOBRE la línea: la caja termina donde empieza el
-       filete para que la firma quede encima y no flotando en el aire. */
-    const firmado = await incrustarImagen(pdf, pagina, trazo, {
-        x: MARGEN + 8, y: y - 56, width: anchoFirma - 16, height: 38
-    });
-    if (!firmado) {
-        textoPDF('Pendiente de firma', MARGEN + 8, y - 36, { size: 7.5, color: COLOR.suave });
+    dibujarMarco(MARGEN, 'RECIBE', equipo.UsuarioAsignado, fechaRecibeTexto,
+        ligaQR ? { conQR: true } : { nota: 'Firma' });
+    if (!ligaQR) {
+        /* Firma vieja: el trazo se apoya SOBRE la línea, la caja termina donde
+           empieza el filete para que quede encima y no flotando en el aire. */
+        const firmado = await incrustarImagen(pdf, pagina, trazo, {
+            x: MARGEN + 8, y: y - 56, width: anchoFirma - 16, height: 38
+        });
+        if (!firmado) {
+            textoPDF('Pendiente de firma', MARGEN + 8, y - 36, { size: 7.5, color: COLOR.suave });
+        }
     }
 
     const xEntrega = MARGEN + anchoFirma + espacioFirma;
-    dibujarMarco(xEntrega, 'ENTREGA', equipo.Asigno, fechaEntregaTexto, null);
+    dibujarMarco(xEntrega, 'ENTREGA', equipo.Asigno, fechaEntregaTexto);
     /* En ENTREGA no hay firma: en el espacio donde iría el trazo se imprime
        el nombre del usuario del sistema que entregó (antes decía "Entrega
        registrada en el sistema", texto que se quitó a petición). */
@@ -368,8 +477,11 @@ async function generarPDFResponsivaCelular(datos) {
         end: { x: A4.ancho - MARGEN, y: MARGEN - 8 },
         thickness: 0.7, color: COLOR.primario
     });
-    textoPDF(`Responsiva de celular · ${texto(equipo.NombreTelefono)}`,
-        MARGEN, MARGEN - 20, { size: 7, color: COLOR.suave });
+    /* El folio también en el pie: si alguien recorta la hoja por el cuadro de
+       firmas, el documento sigue siendo rastreable. */
+    const pie = [`Responsiva de celular · ${texto(equipo.NombreTelefono)}`];
+    if (folioFirma) pie.push(`Constancia de firma: ${folioFirma}`);
+    textoPDF(pie.join('  ·  '), MARGEN, MARGEN - 20, { size: 7, color: COLOR.suave });
 
     if (pdf.getPageCount() !== 1) {
         throw new Error('La responsiva debe generarse en una sola página.');

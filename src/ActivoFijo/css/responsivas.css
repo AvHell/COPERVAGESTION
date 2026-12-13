@@ -990,6 +990,18 @@ body {
 }
 .campo-etiqueta > label { margin: 0; }
 
+/* Varias acciones dentro de la etiqueta de un campo (p. ej. "Del stock" y
+   "Agregar línea" en las líneas del teléfono). Se alinean a la derecha y
+   bajan de renglón en pantallas angostas para no empujar al label. */
+.campo-etiqueta-acciones {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+
 .btn-cat-inline {
     display: inline-flex;
     align-items: center;

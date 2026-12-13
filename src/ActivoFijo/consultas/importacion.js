@@ -449,9 +449,32 @@ async function importar(datos, idUsuario) {
                 ['RAM', 'ActivoFijoMemoriasRAM', ram, value => { ram = value; }],
                 ['Almacenamiento', 'ActivoFijoAlmacenamientos', almacenamiento, value => { almacenamiento = value; }],
                 ['Sistema Operativo', 'ActivoFijoSistemasOperativos', so, value => { so = value; }],
-                ['Accesorios', 'ActivoFijoAccesorios', accesorios, value => { accesorios = value; }],
                 ['UsuarioAsignado', 'ActivoFijoUsuariosAsignados', usuarioAsignado, value => { usuarioAsignado = value; }]
             ];
+
+            /* Accesorios: la celda puede traer varios ("Cargador, Cable"), así
+               que cada nombre se valida por separado contra su catálogo y la
+               lista completa se guarda en la tabla puente. Antes se comparaba
+               la celda entera, de modo que cualquier equipo con más de un
+               accesorio se rechazaba. */
+            if (accesorios) {
+                const faltantes = [];
+                const nombres = [];
+                for (const nombre of catalogosDB.listaAccesorios(accesorios)) {
+                    const enCatalogo = await getNombreCatalogo(pool, 'ActivoFijoAccesorios', nombre);
+                    if (enCatalogo) nombres.push(enCatalogo);
+                    else faltantes.push(nombre);
+                }
+                if (faltantes.length) {
+                    errores.push({
+                        fila: numFila,
+                        mensaje: `Accesorio(s) ${faltantes.join(', ')} no existe(n) en su catálogo activo.`
+                    });
+                    continue;
+                }
+                accesorios = nombres.join(', ');
+            }
+
             let errorCatalogo = null;
             for (const [etiqueta, tabla, valor, asignar] of catalogosImportados) {
                 if (!valor) continue;

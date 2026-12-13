@@ -240,7 +240,7 @@
        encoger porque sus botones tienen tamaño fijo. El resto de columnas
        se reparte el espacio que sobra. */
     #card-tabla .data-table .cel-col-acciones {
-        width: 172px;
+        width: 146px;
         text-align: right;
     }
 
@@ -472,6 +472,23 @@
     border-color: var(--gray-200);
     background: var(--gray-50);
     color: var(--gray-500);
+}
+
+/* Desfase de capturas viejas: el renglón del stock dice "Disponible" pero el
+   número ya vive en un teléfono activo. Se marca para que nadie lo asigne
+   otra vez; el número se mueve desde el equipo donde está. */
+.cel-stock-aviso {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 6px;
+    padding: 2px 7px;
+    border: 1px solid rgba(180, 83, 9, 0.25);
+    border-radius: 999px;
+    background: #fef3c7;
+    color: #92400e;
+    font: 700 0.62rem var(--font-display);
+    line-height: 1.3;
+    white-space: nowrap;
 }
 
 .cel-stock-acciones {
@@ -1394,84 +1411,6 @@
     line-height: 1.5;
 }
 
-/* =========================================================
-   FIRMA DIGITAL (SECCIÓN DEL MODAL DE EDICIÓN)
-   ========================================================= */
-.cel-firma-lista {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: 10px;
-}
-
-.cel-firma-item {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 10px 12px;
-    border: 1px solid var(--gray-200);
-    border-radius: 8px;
-    background: #fff;
-}
-
-.cel-firma-datos {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-}
-
-.cel-firma-meta {
-    color: var(--gray-600);
-    font-size: 0.76rem;
-    line-height: 1.4;
-}
-
-.cel-firma-acciones {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-
-.cel-firma-estado {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px 9px;
-    border: 1px solid transparent;
-    border-radius: 999px;
-    font: 700 0.68rem var(--font-display);
-    white-space: nowrap;
-}
-
-.cel-firma-estado.cel-firma-pendiente {
-    border-color: rgba(187, 133, 52, 0.3);
-    background: #fff5df;
-    color: #8a5c14;
-}
-
-.cel-firma-estado.cel-firma-firmada {
-    border-color: rgba(82, 116, 73, 0.24);
-    background: #eef5eb;
-    color: #42633b;
-}
-
-.cel-firma-estado.cel-firma-cancelada,
-.cel-firma-estado.cel-firma-expirada {
-    border-color: var(--gray-200);
-    background: var(--gray-100);
-    color: var(--gray-600);
-}
-
-/* La fila de la firma lleva dos botones (Solicitar firma y Correo saliente):
-   en pantallas angostas se acomodan en dos renglones en vez de apretarse. */
-#cel-firma-wrap .campo-etiqueta {
-    flex-wrap: wrap;
-    row-gap: 6px;
-}
-
 /* Aviso de la contraseña de aplicación dentro del formulario del correo. */
 .cel-correo-ayuda {
     margin: 0 0 14px;
@@ -2027,15 +1966,6 @@
 }
 
 @media (max-width: 720px) {
-    .cel-firma-item {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .cel-firma-acciones > button {
-        flex: 1 1 auto;
-    }
-
     .cel-bell-panel {
         right: -8px;
         width: min(320px, 92vw);
@@ -2051,4 +1981,121 @@
     .cel-lineas-cuerpo {
         min-height: 56px;
     }
+}
+
+/* =========================================================
+   MENÚ "MÁS ACCIONES" DE LA FILA
+   ---------------------------------------------------------
+   El listado deja a la vista las acciones de uso diario (ver detalle y
+   editar) y agrupa el resto aquí, para que la columna de acciones no
+   crezca en varias líneas.
+
+   El panel se monta en <body> con position:fixed y coordenadas tomadas
+   del botón "⋯": la tabla vive dentro de un contenedor con
+   desplazamiento horizontal y un menú posicionado en absoluto quedaría
+   recortado por él. Sigue el patrón visual del menú de Inventario
+   (.menu-dropdown en activos.css) para que ambas pantallas coincidan.
+   ========================================================= */
+.cel-menu {
+    position: fixed;
+    z-index: 1200;
+    min-width: 232px;
+    max-width: min(320px, calc(100vw - 16px));
+    max-height: min(60vh, 380px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px;
+    background: #fff;
+    border: 1px solid var(--gray-200);
+    border-radius: 12px;
+    box-shadow: 0 18px 40px -18px rgba(15, 23, 42, 0.34);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--gray-300) transparent;
+}
+
+.cel-menu::-webkit-scrollbar { width: 8px; }
+
+.cel-menu::-webkit-scrollbar-thumb {
+    background: var(--gray-300);
+    border-radius: 999px;
+}
+
+.cel-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--gray-700);
+    font: 500 0.82rem var(--font-sans, 'Poppins', sans-serif);
+    line-height: 1.3;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+
+.cel-menu-item:hover {
+    background: var(--tierra-crema);
+    color: var(--tierra-carbon);
+}
+
+.cel-menu-item:focus-visible {
+    outline: 2px solid var(--tierra-oro);
+    outline-offset: -2px;
+}
+
+.cel-menu-icono {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    color: var(--gray-500);
+}
+
+.cel-menu-icono svg {
+    width: 16px;
+    height: 16px;
+}
+
+.cel-menu-texto {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* Las acciones que escriben (firma, subir responsiva) llevan el acento
+   azul de la pantalla; eliminar va en rojo, como en el resto del sistema. */
+.cel-menu-item--firma .cel-menu-icono,
+.cel-menu-item--subir-responsiva .cel-menu-icono,
+.cel-menu-item--guardar .cel-menu-icono {
+    color: var(--tierra-oliva);
+}
+
+.cel-menu-item--eliminar,
+.cel-menu-item--eliminar .cel-menu-icono {
+    color: var(--rojo-text);
+}
+
+.cel-menu-item--eliminar .cel-menu-icono {
+    color: var(--rojo-base);
+}
+
+.cel-menu-item--eliminar:hover {
+    background: var(--rojo-soft);
+    color: var(--rojo-text);
+}
+
+/* El botón "⋯" se marca mientras su menú está abierto. */
+.btn-accion.mas:hover,
+.btn-accion.mas[aria-expanded="true"] {
+    background: var(--tierra-crema);
+    border-color: var(--tierra-oro);
+    color: var(--tierra-oliva);
 }

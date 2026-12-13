@@ -546,17 +546,24 @@
                             <input type="text" id="noserie" maxlength="150" placeholder="Ej. 8CC9253DXK">
                         </div>
 
+                        <!-- El IMEI son 15 dígitos: el tope evita que se pegue
+                             texto de más (una línea entera de la etiqueta, dos
+                             IMEI juntos, etc.). 17 deja margen al sufijo de
+                             verificación que algunos equipos agregan. -->
                         <div class="campo-item campo-full campo-imei1 oculto">
                             <label for="imei1">IMEI 1</label>
-                            <input type="text" id="imei1" maxlength="50" placeholder="15 dígitos">
+                            <input type="text" id="imei1" maxlength="17" inputmode="numeric"
+                                   title="15 dígitos, sólo números" placeholder="15 dígitos">
                         </div>
                         <div class="campo-item campo-full campo-imei2 oculto">
-                            <label for="imei2">IMEI 2</label>
-                            <input type="text" id="imei2" maxlength="50" placeholder="15 dígitos">
+                            <label for="imei2">IMEI 2 <span class="opcional">(si aplica)</span></label>
+                            <input type="text" id="imei2" maxlength="17" inputmode="numeric"
+                                   title="15 dígitos, sólo números" placeholder="15 dígitos">
                         </div>
                         <div class="campo-item campo-full campo-telefono oculto">
                             <label for="notelefono">No. Teléfono</label>
-                            <input type="text" id="notelefono" maxlength="50" placeholder="Ej. 5646448174">
+                            <input type="text" id="notelefono" maxlength="10" inputmode="numeric"
+                                   title="10 dígitos, sólo números" placeholder="Ej. 5646448174">
                         </div>
 
                         <div class="seccion-titulo campo-full">Ubicación y clasificación</div>
@@ -732,7 +739,9 @@
                                     <span>Nuevo</span>
                                 </button>
                             </div>
-                            <select id="accesorios"><option value="">— Seleccionar accesorios —</option></select>
+                            <select id="accesorios" class="af-multiselect" multiple size="8"
+                                    aria-describedby="ayuda-accesorios"></select>
+                            <small class="field-hint" id="ayuda-accesorios">Puedes elegir varios; usa Ctrl (Windows) o Cmd (Mac) para seleccionar más de uno.</small>
                         </div>
 
                         <div class="campo-item campo-full">

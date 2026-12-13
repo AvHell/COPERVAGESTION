@@ -585,23 +585,42 @@
                         <small class="campo-ayuda" id="ayuda-accesorios">Puedes elegir varios; usa Ctrl (Windows) o Cmd (Mac) para seleccionar más de uno.</small>
                     </div>
 
+                    <!-- Un IMEI son 15 dígitos: el tope (17) corta el texto que
+                         se pega de más y deja margen al sufijo de verificación
+                         que algunos equipos agregan. Los dos IMEI se validan en
+                         celulares-adb-db.js / celulares.js (14 a 16 dígitos). -->
                     <div class="campo-item">
                         <label for="cel-imei1">IMEI 1</label>
-                        <input type="text" id="cel-imei1" maxlength="50" inputmode="numeric"
+                        <input type="text" id="cel-imei1" maxlength="17" inputmode="numeric"
+                               title="15 dígitos, sólo números"
                                placeholder="864065075283091">
                     </div>
 
                     <div class="campo-item">
                         <label for="cel-imei2">IMEI 2 <span class="cel-opcional">(si aplica)</span></label>
-                        <input type="text" id="cel-imei2" maxlength="50" inputmode="numeric"
+                        <input type="text" id="cel-imei2" maxlength="17" inputmode="numeric"
+                               title="15 dígitos, sólo números"
                                placeholder="Opcional: equipos con doble SIM">
                     </div>
 
                     <div class="campo-item">
-                        <label for="cel-telefono">No. Teléfono</label>
-                        <input type="text" id="cel-telefono" maxlength="10" inputmode="numeric"
-                               pattern="[0-9]{10}" title="Sólo números, 10 dígitos"
-                               placeholder="5564821227">
+                        <div class="campo-etiqueta">
+                            <label for="cel-telefono">No. Teléfono</label>
+                            <!-- El número también puede salir del inventario de
+                                 números (stock de chips): así no se teclea dos
+                                 veces y se asigna el mismo renglón del stock. -->
+                            <button type="button" id="btn-telefono-stock" class="btn-cat-inline"
+                                    data-permiso="cel:crear|cel:editar"
+                                    title="Elegir un número disponible del inventario de números">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+                                <span>Del stock</span>
+                            </button>
+                        </div>
+                        <!-- En pantalla se lee 55-5424-4423; a la base llegan los
+                             10 dígitos (js/telefono-formato.js hace la traducción). -->
+                        <input type="text" id="cel-telefono" maxlength="12" inputmode="numeric"
+                               title="10 dígitos; se muestra como 55-5424-4423"
+                               placeholder="55-5424-4423">
                         <small class="campo-ayuda">Opcional; si se captura, debe tener 10 dígitos.</small>
                     </div>
 
@@ -626,12 +645,20 @@
                             <!-- Es parte de la captura del teléfono, no del
                                  catálogo: comparte permiso con Guardar y no
                                  con la captura rápida de catálogos. -->
-                            <button type="button" id="btn-agregar-linea" class="btn-cat-inline"
-                                    data-permiso="cel:crear|cel:editar"
-                                    title="Agregar otra línea al mismo teléfono">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                                <span>Agregar línea</span>
-                            </button>
+                            <div class="campo-etiqueta-acciones">
+                                <button type="button" id="btn-linea-stock" class="btn-cat-inline"
+                                        data-permiso="cel:crear|cel:editar"
+                                        title="Agregar una línea tomando un número disponible del inventario">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+                                    <span>Del stock</span>
+                                </button>
+                                <button type="button" id="btn-agregar-linea" class="btn-cat-inline"
+                                        data-permiso="cel:crear|cel:editar"
+                                        title="Agregar otra línea al mismo teléfono">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                    <span>Agregar línea</span>
+                                </button>
+                            </div>
                         </div>
                         <div class="cel-lineas-tabla">
                             <div class="cel-lineas-cabecera" aria-hidden="true">
@@ -648,9 +675,10 @@
                             principal se marca solo con el <b>No. Teléfono</b> de arriba.
                         </p>
                         <small class="campo-ayuda">
-                            Cada línea indica si tiene <b>WhatsApp</b> normal, <b>WhatsApp Business</b>
-                            o ninguno. La marcada como principal es la que se usa en el listado,
-                            el stock y la responsiva.
+                            Cada línea ocupa un número del <b>inventario de números</b> y se puede
+                            tomar con <b>Del stock</b> o capturarla a mano. Indica si tiene
+                            <b>WhatsApp</b> normal, <b>WhatsApp Business</b> o ninguno; la marcada
+                            como principal es la que se usa en el listado, el stock y la responsiva.
                         </small>
                     </div>
 
@@ -747,9 +775,9 @@
 
                     <div class="campo-item">
                         <label for="cel-telefono-anterior">No. Teléfono anterior</label>
-                        <input type="text" id="cel-telefono-anterior" maxlength="10" inputmode="numeric"
-                               pattern="[0-9]{10}" title="Sólo números, 10 dígitos"
-                               placeholder="Línea previa del equipo">
+                        <input type="text" id="cel-telefono-anterior" maxlength="12" inputmode="numeric"
+                               title="10 dígitos; se muestra como 55-5424-4423"
+                               placeholder="55-5424-4423">
                         <small class="campo-ayuda">Sólo números, 10 dígitos.</small>
                     </div>
 
@@ -777,28 +805,6 @@
                         <label for="cel-observaciones">Observaciones</label>
                         <textarea id="cel-observaciones" maxlength="1000" rows="3"
                                   placeholder="Notas sobre el equipo, la línea o el resguardo (opcional)"></textarea>
-                    </div>
-
-                    <!-- Firma digital: sólo aparece al editar un teléfono ya
-                         guardado (necesita IdCelular). La firma se captura en
-                         la página del cliente, contra esta misma base. -->
-                    <div class="campo-full oculto" id="cel-firma-wrap">
-                        <div class="campo-etiqueta">
-                            <label>Firma digital de la responsiva</label>
-                            <button type="button" id="btn-solicitar-firma" class="btn-cat-inline"
-                                    data-permiso="cel:firma:gestionar"
-                                    title="Generar la liga para que el responsable firme">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M3 17c3 0 3-10 6-10s3 10 6 10 3-4 6-4"/>
-                                </svg>
-                                <span>Solicitar firma</span>
-                            </button>
-                        </div>
-                        <div id="cel-firma-lista" class="cel-firma-lista"></div>
-                        <p id="cel-firma-vacio" class="cel-lineas-vacio">
-                            Sin solicitudes de firma. Al solicitarla se genera una liga
-                            que se comparte con el responsable del teléfono.
-                        </p>
                     </div>
                 </div>
 
@@ -958,6 +964,7 @@
     <script src="../../js/vivo.js"></script>
     <script src="../../js/paginador.js"></script>
     <script src="../../js/permisos-ui.js"></script>
+    <script src="../js/telefono-formato.js"></script>
     <script src="../js/buscador-personas.js"></script>
     <script src="../js/celulares-renderer.js"></script>
 </body>

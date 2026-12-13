@@ -203,12 +203,13 @@
     const lineasLista       = $('cel-lineas-lista');
     const lineasVacio       = $('cel-lineas-vacio');
     const btnAgregarLinea   = $('btn-agregar-linea');
+    /* "Del stock": el número (o la línea) se toma del inventario de números
+       en vez de teclearlo, así el mismo renglón del stock queda asignado. */
+    const btnTelefonoStock  = $('btn-telefono-stock');
+    const btnLineaStock     = $('btn-linea-stock');
 
-    /* Firma digital: sólo se muestra al editar un teléfono ya guardado. */
-    const firmaWrap         = $('cel-firma-wrap');
-    const firmaLista        = $('cel-firma-lista');
-    const firmaVacio        = $('cel-firma-vacio');
-    const btnSolicitarFirma = $('btn-solicitar-firma');
+    /* La firma de la responsiva ya no vive en el modal: se pide desde la
+       acción de la fila ("Solicitar firma"), junto al resto de acciones. */
     /* Correo saliente: la cuenta desde la que se manda la liga (Gmail de
        soporte). La contraseña se captura una vez y queda cifrada. */
     const btnConfigCorreo   = $('btn-config-correo');
@@ -258,6 +259,11 @@
             descripcion: 'Marcas, modelos, sistemas operativos, accesorios y catálogos de gestión'
         }
     };
+
+    /* Vistas en las que la cartera es un dato del renglón y por lo tanto su
+       filtro tiene sentido: el listado de celulares y el inventario de
+       números. En el resto (bitácora, eliminados, catálogos) se oculta. */
+    const VISTAS_CON_CARTERA = ['celulares', 'inventario'];
 
     /* =========================================================
        UTILIDADES
@@ -480,6 +486,125 @@
         btn.setAttribute('aria-label', tooltip);
         btn.innerHTML = icono;
         btn.addEventListener('click', accion);
+        return btn;
+    }
+
+    /* =========================================================
+       MENÚ "MÁS ACCIONES" DE LA FILA
+       ---------------------------------------------------------
+       La fila tenía hasta ocho iconos seguidos y la columna de acciones
+       crecía en varias líneas. Ahora quedan a la vista las de uso diario
+       (ver detalle y editar) y el resto vive en un menú que se abre pegado
+       al botón "⋯".
+
+       El menú se monta en <body> con coordenadas fijas tomadas del botón:
+       la tabla vive dentro de un contenedor con desplazamiento horizontal y
+       un menú posicionado en absoluto quedaría recortado por él. Se cierra
+       con Escape, con un clic fuera, al desplazar la página o la tabla y al
+       repintar la tabla, para que nunca quede flotando sobre otra fila.
+       ========================================================= */
+    let menuAcciones = null;
+
+    function iconoMenu() {
+        return `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.9"></circle><circle cx="12" cy="12" r="1.9"></circle><circle cx="12" cy="19" r="1.9"></circle></svg>`;
+    }
+
+    function alClicFueraMenu(evento) {
+        if (!menuAcciones) return;
+        if (menuAcciones.panel.contains(evento.target)) return;
+        if (menuAcciones.boton.contains(evento.target)) return;
+        cerrarMenuAcciones();
+    }
+
+    function alTeclaMenu(evento) {
+        if (evento.key === 'Escape') cerrarMenuAcciones();
+    }
+
+    function cerrarMenuAcciones() {
+        if (!menuAcciones) return;
+        const { panel, boton } = menuAcciones;
+        document.removeEventListener('mousedown', alClicFueraMenu, true);
+        document.removeEventListener('keydown', alTeclaMenu, true);
+        window.removeEventListener('resize', cerrarMenuAcciones);
+        window.removeEventListener('scroll', cerrarMenuAcciones, true);
+        panel.remove();
+        boton.setAttribute('aria-expanded', 'false');
+        menuAcciones = null;
+    }
+
+    function abrirMenuAcciones(boton, acciones) {
+        cerrarMenuAcciones();
+        if (!acciones.length) return;
+
+        const panel = document.createElement('div');
+        panel.className = 'cel-menu';
+        panel.setAttribute('role', 'menu');
+        panel.setAttribute('aria-label', 'Más acciones');
+
+        acciones.forEach(a => {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = `cel-menu-item${a.clase ? ` cel-menu-item--${a.clase}` : ''}`;
+            item.setAttribute('role', 'menuitem');
+            if (a.permiso) item.dataset.permiso = a.permiso;
+            item.innerHTML = `<span class="cel-menu-icono" aria-hidden="true">${a.icono}</span>`
+                + `<span class="cel-menu-texto">${escaparHTML(a.texto)}</span>`;
+            item.addEventListener('click', () => {
+                cerrarMenuAcciones();
+                a.accion();
+            });
+            panel.appendChild(item);
+        });
+
+        document.body.appendChild(panel);
+
+        /* El menú se dibuja hacia arriba cuando no hay espacio debajo, y se
+           pega al borde derecho de la ventana si se saldría por ese lado. */
+        const caja = boton.getBoundingClientRect();
+        const margen = 8;
+        const alto = panel.offsetHeight;
+        const ancho = panel.offsetWidth;
+
+        let arriba = caja.bottom + 6;
+        if (arriba + alto > window.innerHeight - margen) {
+            arriba = Math.max(margen, caja.top - alto - 6);
+        }
+        const izquierda = Math.min(
+            Math.max(margen, caja.right - ancho),
+            Math.max(margen, window.innerWidth - ancho - margen)
+        );
+
+        panel.style.top = `${Math.round(arriba)}px`;
+        panel.style.left = `${Math.round(izquierda)}px`;
+
+        boton.setAttribute('aria-expanded', 'true');
+        menuAcciones = { panel, boton };
+
+        document.addEventListener('mousedown', alClicFueraMenu, true);
+        document.addEventListener('keydown', alTeclaMenu, true);
+        window.addEventListener('resize', cerrarMenuAcciones);
+        window.addEventListener('scroll', cerrarMenuAcciones, true);
+    }
+
+    /* Botón "⋯". Se crea con los mismos ayudantes que los demás para que la
+       barra de acciones se vea uniforme y permisos-ui.js lo trate como un
+       control más (los permisos se aplican a cada opción del menú). */
+    function crearBotonMasAcciones(acciones, tooltip = 'Más acciones') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-accion mas';
+        btn.setAttribute('data-tooltip', tooltip);
+        btn.setAttribute('aria-label', tooltip);
+        btn.setAttribute('aria-haspopup', 'menu');
+        btn.setAttribute('aria-expanded', 'false');
+        btn.innerHTML = iconoMenu();
+        btn.addEventListener('click', () => {
+            if (menuAcciones && menuAcciones.boton === btn) {
+                cerrarMenuAcciones();
+                return;
+            }
+            abrirMenuAcciones(btn, acciones);
+        });
         return btn;
     }
 
@@ -740,9 +865,14 @@
     }
 
     function pintarResumen() {
-        const total = equipos.length;
-        const conLinea = equipos.filter(e => String(e.NoTelefono ?? '').trim()).length;
-        const sinResponsable = equipos.filter(e => !String(e.UsuarioAsignado ?? '').trim()).length;
+        /* Los contadores acompañan al filtro de cartera: si la tabla muestra
+           una cartera, los números también son de esa cartera. La búsqueda por
+           texto NO los altera (es una consulta puntual, no un cambio de
+           alcance), igual que antes. */
+        const visibles = filtraCartera(equipos);
+        const total = visibles.length;
+        const conLinea = visibles.filter(e => String(e.NoTelefono ?? '').trim()).length;
+        const sinResponsable = visibles.filter(e => !String(e.UsuarioAsignado ?? '').trim()).length;
         $('resumen-total').textContent = String(total);
         $('resumen-linea').textContent = String(conLinea);
         $('resumen-sin-linea').textContent = String(total - conLinea);
@@ -798,6 +928,14 @@
         return lista.filter(r => campos.some(c => normalizarBusqueda(r[c]).includes(q)));
     }
 
+    /* Filtro de cartera del listado principal. Los equipos sin cartera
+       (IdCartera nulo) no coinciden con ninguna cartera elegida, que es lo
+       que se espera: si se quieren ver, se elige "Todas". */
+    function filtraCartera(lista) {
+        if (!filtroCartera) return lista;
+        return lista.filter(r => String(r.IdCartera ?? '') === String(filtroCartera));
+    }
+
     function renderTabla() {
         if (window.Vivo && tablaBody) {
             window.Vivo.enVivo(tablaBody, pintarTabla);
@@ -809,18 +947,27 @@
     function pintarTabla() {
         if (!tablaBody) return;
 
-        const lista = filtraLocal(equipos, [
+        /* La tabla se repinta: el menú de una fila anterior apuntaría a un
+           renglón que ya no existe. */
+        cerrarMenuAcciones();
+
+
+        const lista = filtraCartera(filtraLocal(equipos, [
             'NombreTelefono', 'IMEI1', 'IMEI2', 'NoTelefono',
             'UsuarioAsignado', 'Puesto', 'CorreoAsignado', 'Marca', 'Modelo',
             'SistemaOperativo', 'Accesorios', 'Compania', 'Cartera',
             'Coordinador', 'Gerente', 'GestorResponsiva', 'EstadoResponsiva'
-        ]);
+        ]));
 
         tablaBody.innerHTML = '';
 
         if (lista.length === 0) {
             sinResultados.classList.remove('oculto');
-            sinResultadosTxt.textContent = 'No se encontraron teléfonos con ese criterio.';
+            /* Si la lista vacía se debe a la cartera elegida, el aviso lo dice:
+               si no, parece que el módulo se quedó sin teléfonos. */
+            sinResultadosTxt.textContent = filtroCartera
+                ? 'No hay teléfonos en la cartera seleccionada. Elige «Todas» para ver el resto.'
+                : 'No se encontraron teléfonos con ese criterio.';
             cardTabla.style.display = 'none';
             paginador.mostrar(false);
             return;
@@ -865,7 +1012,7 @@
                 </td>
                 <td data-label="Línea">
                     <div class="cel-ident">
-                        <strong>${escaparHTML(r.NoTelefono ?? '—')}</strong>
+                        <strong>${escaparHTML(telVisible(r.NoTelefono) || '—')}</strong>
                         ${compania}
                     </div>
                 </td>
@@ -887,21 +1034,53 @@
                es la fuente de la marca, modelo, SO y capacidad guardados. */
             celda.appendChild(crearBotonAccion(iconoOjo(), 'Ver detalle (ficha técnica USB)', 'ver', () => abrirDetalleTecnico(r), 'cel:listado:ver'));
             celda.appendChild(crearBotonAccion(iconoEditar(), 'Editar', 'editar', () => abrirEdicion(r.IdCelular), 'cel:editar'));
-            celda.appendChild(crearBotonAccion(iconoHistorial(), 'Historial de cambios', 'historial', () => verHistorial(r), 'cel:historial'));
+
+            /* El resto de acciones son de uso ocasional: viven en el menú "⋯"
+               para no apilar iconos en cada renglón. */
+            const masAcciones = [
+                {
+                    icono: iconoHistorial(), texto: 'Historial de cambios',
+                    clase: 'historial', accion: () => verHistorial(r), permiso: 'cel:historial'
+                }
+            ];
             if (r.IdUsuarioAsignado) {
-                celda.appendChild(crearBotonAccion(iconoOjo(), 'Ver responsiva (PDF)', 'ver', () => verPDF(r.IdCelular), 'cel:pdf'));
-                celda.appendChild(crearBotonAccion(iconoGuardar(), 'Guardar responsiva (PDF)', 'guardar', () => guardarPDF(r.IdCelular), 'cel:pdf'));
+                masAcciones.push(
+                    {
+                        icono: iconoOjo(), texto: 'Ver responsiva (PDF)',
+                        clase: 'ver', accion: () => verPDF(r.IdCelular), permiso: 'cel:pdf'
+                    },
+                    {
+                        icono: iconoGuardar(), texto: 'Guardar responsiva (PDF)',
+                        clase: 'guardar', accion: () => guardarPDF(r.IdCelular), permiso: 'cel:pdf'
+                    }
+                );
             }
             if (r.IdUsuarioAsignado || Number(r.TotalResponsivas) > 0) {
-                celda.appendChild(crearBotonAccion(iconoHistorial(), 'Versiones de responsiva firmada', 'versiones', () => verVersionesResponsiva(r), 'cel:pdf'));
+                masAcciones.push({
+                    icono: iconoHistorial(), texto: 'Versiones de responsiva firmada',
+                    clase: 'versiones', accion: () => verVersionesResponsiva(r), permiso: 'cel:pdf'
+                });
             }
             if (r.IdUsuarioAsignado && r.IdGestorCelular) {
-                celda.appendChild(crearBotonAccion(iconoGuardar(), 'Subir o actualizar responsiva firmada', 'subir-responsiva', () => subirResponsiva(r), 'cel:responsiva:gestionar'));
-                /* Pedir firma sin abrir el teléfono: la responsiva se genera
-                   en el momento, no hay que subir ningún PDF primero. */
-                celda.appendChild(crearBotonAccion(iconoFirma(), 'Solicitar firma de la responsiva', 'exito', () => solicitarFirmaEquipo(r.IdCelular), 'cel:firma:gestionar'));
+                masAcciones.push(
+                    {
+                        icono: iconoGuardar(), texto: 'Subir o actualizar responsiva firmada',
+                        clase: 'subir-responsiva', accion: () => subirResponsiva(r), permiso: 'cel:responsiva:gestionar'
+                    },
+                    /* Pedir firma sin abrir el teléfono: la responsiva se
+                       genera en el momento, no hay que subir ningún PDF. */
+                    {
+                        icono: iconoFirma(), texto: 'Solicitar firma de la responsiva',
+                        clase: 'firma', accion: () => solicitarFirmaEquipo(r.IdCelular), permiso: 'cel:firma:gestionar'
+                    }
+                );
             }
-            celda.appendChild(crearBotonAccion(iconoPapelera(), 'Eliminar', 'eliminar', () => eliminarCelular(r), 'cel:eliminar'));
+            masAcciones.push({
+                icono: iconoPapelera(), texto: 'Eliminar',
+                clase: 'eliminar', accion: () => eliminarCelular(r), permiso: 'cel:eliminar'
+            });
+
+            celda.appendChild(crearBotonMasAcciones(masAcciones));
 
             tablaBody.appendChild(tr);
         });
@@ -975,7 +1154,7 @@
         paginadorInv.recortar(lista).forEach(r => {
             const tr = document.createElement('tr');
             tr.innerHTML = `
-                <td data-label="Número"><strong class="cel-numero-tabla">${escaparHTML(r.NoTelefono || '—')}</strong></td>
+                <td data-label="Número"><strong class="cel-numero-tabla">${escaparHTML(telVisible(r.NoTelefono) || '—')}</strong></td>
                 <td data-label="Teléfono">${escaparHTML(r.NombreTelefono || '—')}</td>
                 <td data-label="IMEI">${escaparHTML(r.IMEI1 || '—')}</td>
                 <td data-label="Compañía">${escaparHTML(r.Compania || '—')}</td>
@@ -1023,7 +1202,7 @@
             detalleInvFicha.innerHTML = [
                 datoFicha('Estado de la línea',
                     `<span class="cel-stock-estado cel-stock-estado--asignado">${escaparHTML(r.EstadoNumero || 'Asignado')}</span>`),
-                datoFicha('Teléfono',       escaparHTML(r.NoTelefono ?? '')),
+                datoFicha('Teléfono',       escaparHTML(telVisible(r.NoTelefono))),
                 datoFicha('IMEI 1',         escaparHTML(r.IMEI1 ?? '')),
                 datoFicha('IMEI 2',         escaparHTML(r.IMEI2 ?? '')),
                 datoFicha('Marca',          escaparHTML(r.Marca ?? '')),
@@ -1037,7 +1216,7 @@
                 datoFicha('Cartera',        escaparHTML(r.Cartera ?? '')),
                 datoFicha('Coordinador',    escaparHTML(r.Coordinador ?? '')),
                 datoFicha('Gerente',        escaparHTML(r.Gerente ?? '')),
-                datoFicha('Teléfono anterior', escaparHTML(r.NoTelefonoAnterior ?? '')),
+                datoFicha('Teléfono anterior', escaparHTML(telVisible(r.NoTelefonoAnterior))),
                 datoFicha('Quién asignó',   escaparHTML(r.Asigno ?? '')),
                 datoFicha('Fecha de asignación', formatearFecha(r.FechaAsignacion)),
                 datoFicha('Línea nueva',    chipSiNo(r.LineaNueva, 'Sí', 'No')),
@@ -1341,6 +1520,19 @@
         }
     }
 
+    /* El número es un bien físico único: si el backend dice que ya vive en un
+       teléfono activo, no se debe volver a asignar aunque el stock lo tenga
+       como "Disponible" (desfase de capturas anteriores). */
+    function enTelefonoActivo(fila) {
+        return Number(fila?.EnEquipo) === 1 && fila?.Estado !== 'Asignado';
+    }
+
+    function avisoEnTelefono(fila) {
+        if (!enTelefonoActivo(fila)) return '';
+        const dueno = fila.NombreTelefono ? ` Está en "${fila.NombreTelefono}".` : '';
+        return `<span class="cel-stock-aviso" title="Ya está en un teléfono activo.${escaparHTML(dueno)}">En un teléfono</span>`;
+    }
+
     function pintarStock(mensajeError = '') {
         if (!stockLista) return;
         const tabla = stockLista.closest('.cel-tabla-scroll');
@@ -1367,11 +1559,12 @@
             const claseEstado = s.Estado === 'Disponible' ? 'disponible'
                 : s.Estado === 'Asignado' ? 'asignado'
                     : s.Estado === 'Baja' ? 'baja' : 'desconocido';
+            const aviso = avisoEnTelefono(s);
             return `
                 <tr data-stock-id="${s.IdStockNumero}">
-                    <td data-label="Número"><strong class="cel-numero-tabla">${escaparHTML(s.NoTelefono)}</strong></td>
+                    <td data-label="Número"><strong class="cel-numero-tabla">${escaparHTML(telVisible(s.NoTelefono) || '—')}</strong></td>
                     <td data-label="Compañía">${escaparHTML(s.Compania || '—')}</td>
-                    <td data-label="Estado"><span class="cel-stock-estado cel-stock-estado--${claseEstado}">${escaparHTML(s.Estado || 'Sin estado')}</span></td>
+                    <td data-label="Estado"><span class="cel-stock-estado cel-stock-estado--${claseEstado}">${escaparHTML(s.Estado || 'Sin estado')}</span>${aviso}</td>
                     <td data-label="Teléfono asignado">${escaparHTML(s.NombreTelefono || '—')}</td>
                     <td data-label="IMEI">${escaparHTML(s.IMEI1 || '—')}</td>
                     <td data-label="Usuario">${escaparHTML(s.UsuarioAsignado || '—')}</td>
@@ -1394,8 +1587,10 @@
 
             /* Editar sólo tiene sentido en los disponibles: un número
                asignado se mueve con "Cambiar número" (deja traza en los dos
-               lados) y uno dado de baja se reingresa desde "Agregar números". */
-            if (fila.Estado === 'Disponible') {
+               lados) y uno dado de baja se reingresa desde "Agregar números".
+               Si el stock lo da por disponible pero ya vive en un teléfono,
+               tampoco se edita ni se da de baja: se corrige desde ese equipo. */
+            if (fila.Estado === 'Disponible' && !enTelefonoActivo(fila)) {
                 contenedor.appendChild(crearBotonAccion(
                     iconoEditar(), 'Editar número', 'editar',
                     () => editarNumeroStock(fila),
@@ -1630,6 +1825,100 @@
         }
     }
 
+    /* Opciones <optgroup> del stock: la compañía del teléfono va primero para
+       que el caso normal no exija buscar entre cientos de números. */
+    function opcionesStockPorCompania(lista, companiaPreferida = '') {
+        const porCompania = new Map();
+        (lista || []).forEach(x => {
+            const clave = x.Compania || 'Sin compañía';
+            if (!porCompania.has(clave)) porCompania.set(clave, []);
+            porCompania.get(clave).push(x);
+        });
+        const claves = [...porCompania.keys()].sort((a, b) => {
+            const aPropia = companiaPreferida && a === companiaPreferida;
+            const bPropia = companiaPreferida && b === companiaPreferida;
+            if (aPropia !== bPropia) return aPropia ? -1 : 1;
+            return a.localeCompare(b, 'es');
+        });
+        return claves.map(clave =>
+            `<optgroup label="${escaparHTML(clave)}">` +
+            porCompania.get(clave).map(x =>
+                `<option value="${escaparHTML(x.IdStockNumero)}">${escaparHTML(x.NoTelefono)}</option>`
+            ).join('') + '</optgroup>'
+        ).join('');
+    }
+
+    /* Selector de números disponibles del stock, compartido por "Cambiar
+       número" y por los botones "Del stock" del formulario. Devuelve el
+       renglón elegido (NoTelefono, IdCompaniaCelular) o null si se cancela.
+
+       Existe porque el número es un bien físico único: si se teclea a mano uno
+       que ya vive en otro teléfono, el guardado falla al final de la captura. */
+    async function elegirNumeroDelStock(opciones = {}) {
+        let disponibles;
+        try {
+            disponibles = await window.api.celulares.listarStock({ estado: 'Disponible' });
+        } catch (err) {
+            await alertaError('No se pudo consultar el stock', err.message);
+            return null;
+        }
+        if (!esLista(disponibles)) {
+            await alertaError('No se pudo consultar el stock',
+                mensajeDeError(disponibles, 'Inténtalo de nuevo.'));
+            return null;
+        }
+
+        /* Los números ya escritos en este formulario no se ofrecen, y tampoco
+           los que ya viven en un teléfono activo aunque el stock los tenga
+           como "Disponible" (desfase de capturas viejas). */
+        const usados = new Set((opciones.excluir || [])
+            .map(n => soloDigitos(n))
+            .filter(Boolean));
+        const libres = disponibles.filter(x => {
+            const numero = soloDigitos(x.NoTelefono);
+            if (!numero || usados.has(numero)) return false;
+            return !Number(x.EnEquipo);
+        });
+        if (libres.length === 0) {
+            await alertaError('No hay números disponibles',
+                'Agrega números al stock desde Inventario de números → "Agregar números" y vuelve a intentarlo.');
+            return null;
+        }
+
+        const resultado = await Swal.fire({
+            title: opciones.titulo || 'Tomar un número del stock',
+            html: `
+                <div class="cel-stock-form">
+                    <div class="cel-swal-nota">
+                        ${opciones.nota || 'El número se toma del stock disponible y queda asignado a este teléfono al guardar.'}
+                    </div>
+                    <label class="swal-cat-label" for="swal-stock-numero">Número disponible <span class="req">*</span></label>
+                    <select id="swal-stock-numero" class="swal-cat-input">
+                        ${opcionesStockPorCompania(libres, opciones.companiaPreferida || '')}
+                    </select>
+                    <div class="swal-cat-error" hidden></div>
+                </div>`,
+            showCloseButton: true,
+            confirmButtonText: opciones.textoConfirmar || 'Usar este número',
+            buttonsStyling: false,
+            customClass: {
+                popup: 'cl-confirm cel-stock-modal',
+                confirmButton: 'swal2-confirm swal2-styled'
+            },
+            didOpen: () => document.getElementById('swal-stock-numero')?.focus(),
+            preConfirm: () => {
+                const id = Number(document.getElementById('swal-stock-numero')?.value);
+                if (!id) {
+                    marcarErrorSwal('Selecciona un número del stock.');
+                    return false;
+                }
+                return id;
+            }
+        });
+        if (!resultado.isConfirmed) return null;
+        return libres.find(x => Number(x.IdStockNumero) === Number(resultado.value)) || null;
+    }
+
     /* Cambio de número de un teléfono: el nuevo SIEMPRE sale del stock
        disponible y el anterior se puede reingresar al stock o dar de baja
        definitiva. Ambos movimientos quedan trazados. */
@@ -1661,56 +1950,42 @@
             return;
         }
 
-        /* Se agrupan por compañía poniendo primero la del teléfono, para que
-           el cambio normal no exija buscar entre cientos de números. */
-        const porCompania = new Map();
-        libres.forEach(x => {
-            const clave = x.Compania || 'Sin compañía';
-            if (!porCompania.has(clave)) porCompania.set(clave, []);
-            porCompania.get(clave).push(x);
-        });
-        const claves = [...porCompania.keys()].sort((a, b) => {
-            const aPropia = equipo.Compania && a === equipo.Compania;
-            const bPropia = equipo.Compania && b === equipo.Compania;
-            if (aPropia !== bPropia) return aPropia ? -1 : 1;
-            return a.localeCompare(b, 'es');
-        });
-        const opciones = claves.map(clave =>
-            `<optgroup label="${escaparHTML(clave)}">` +
-            porCompania.get(clave).map(x =>
-                `<option value="${escaparHTML(x.IdStockNumero)}">${escaparHTML(x.NoTelefono)}</option>`
-            ).join('') + '</optgroup>'
-        ).join('');
+        const opciones = opcionesStockPorCompania(libres, equipo.Compania);
 
         const resultado = await Swal.fire({
             title: 'Cambiar número',
             html: `
-                <div class="cel-swal-nota">
-                    Teléfono <b>${escaparHTML(equipo.NombreTelefono || '')}</b> ·
-                    número actual <b>${escaparHTML(equipo.NoTelefono)}</b>.
-                    El nuevo número se toma del stock disponible.
-                </div>
-                <label class="swal-cat-label" for="swal-cambio-numero">Número nuevo <span class="req">*</span></label>
-                <select id="swal-cambio-numero" class="swal-cat-input">${opciones}</select>
-                <fieldset class="cel-cambio-destino">
-                    <legend>¿Qué pasa con el número anterior?</legend>
-                    <label>
-                        <input type="radio" name="swal-destino" value="Disponible" checked>
-                        Regresa al stock disponible
-                    </label>
-                    <label>
-                        <input type="radio" name="swal-destino" value="Baja">
-                        Baja definitiva
-                    </label>
-                </fieldset>
-                <label class="swal-cat-label" for="cel-motivo">Motivo <span class="req">*</span></label>
-                <textarea id="cel-motivo" rows="3" maxlength="400"
-                    placeholder="Ej. Baja de la línea por robo / cambio de chips"></textarea>
-                <div class="swal-cat-error" hidden></div>`,
+                <div class="cel-stock-form">
+                    <div class="cel-swal-nota">
+                        Teléfono <b>${escaparHTML(equipo.NombreTelefono || '')}</b> ·
+                        número actual <b>${escaparHTML(equipo.NoTelefono)}</b>.
+                        El nuevo número se toma del stock disponible.
+                    </div>
+                    <label class="swal-cat-label" for="swal-cambio-numero">Número nuevo <span class="req">*</span></label>
+                    <select id="swal-cambio-numero" class="swal-cat-input">${opciones}</select>
+                    <fieldset class="cel-cambio-destino">
+                        <legend>¿Qué pasa con el número anterior?</legend>
+                        <label>
+                            <input type="radio" name="swal-destino" value="Disponible" checked>
+                            Regresa al stock disponible
+                        </label>
+                        <label>
+                            <input type="radio" name="swal-destino" value="Baja">
+                            Baja definitiva
+                        </label>
+                    </fieldset>
+                    <label class="swal-cat-label" for="cel-motivo">Motivo <span class="req">*</span></label>
+                    <textarea id="cel-motivo" class="swal-cat-input" rows="3" maxlength="400"
+                        placeholder="Ej. Baja de la línea por robo / cambio de chips"></textarea>
+                    <div class="swal-cat-error" hidden></div>
+                </div>`,
             showCloseButton: true,
             confirmButtonText: 'Cambiar número',
             buttonsStyling: false,
-            customClass: { popup: 'cl-confirm', confirmButton: 'swal2-confirm swal2-styled' },
+            customClass: {
+                popup: 'cl-confirm cel-stock-modal',
+                confirmButton: 'swal2-confirm swal2-styled'
+            },
             didOpen: () => document.getElementById('cel-motivo')?.focus(),
             preConfirm: () => {
                 const idStockNumero = Number(document.getElementById('swal-cambio-numero')?.value);
@@ -1766,7 +2041,7 @@
                 .filter(Boolean).join(' · ');
             return `<li class="cel-mov-item">
                 <div class="cel-mov-cabecera">
-                    <span class="cel-telefono-chip">${escaparHTML(m.NoTelefono || '')}</span>
+                    <span class="cel-telefono-chip">${escaparHTML(telVisible(m.NoTelefono))}</span>
                     <span class="cel-chip cel-chip--si">${escaparHTML(m.Accion || '')}</span>
                     <span class="cel-mov-fecha">${formatearFechaHora(m.Fecha)}</span>
                 </div>
@@ -1832,7 +2107,7 @@
                 <td data-label="IMEI / Línea">
                     <div class="cel-ident">
                         <span>${escaparHTML(r.IMEI1 ?? '—')}</span>
-                        <span class="cel-sub">${escaparHTML(r.NoTelefono ?? '—')}</span>
+                        <span class="cel-sub">${escaparHTML(telVisible(r.NoTelefono) || '—')}</span>
                     </div>
                 </td>
                 <td data-label="Usuario asignado">${escaparHTML(r.UsuarioAsignado ?? '—')}</td>
@@ -1881,11 +2156,9 @@
         pintarSelectsFormulario({ asigno: nombreUsuarioSesion() });
         if (inpFechaAsig) inpFechaAsig.value = hoyISO();
         if (inpLineaNueva) inpLineaNueva.value = '';
-        /* Alta nueva: una sola línea (la del No. Teléfono, si ya se escribió)
-           y sin panel de firma, que necesita un IdCelular. */
+        /* Alta nueva: una sola línea (la del No. Teléfono, si ya se escribió). */
         lineasFormulario = [];
         renderLineasFormulario();
-        ocultarFirmaEquipo();
     }
 
     function abrirNuevo() {
@@ -1940,19 +2213,19 @@
         inpNombre.value        = equipo.NombreTelefono ?? '';
         inpImei1.value         = equipo.IMEI1 ?? '';
         inpImei2.value         = equipo.IMEI2 ?? '';
-        inpTelefono.value      = equipo.NoTelefono ?? '';
+        inpTelefono.value      = telVisible(equipo.NoTelefono);
         inpCorreo.value        = equipo.CorreoAsignado ?? '';
-        inpTelAnterior.value   = equipo.NoTelefonoAnterior ?? '';
+        inpTelAnterior.value   = telVisible(equipo.NoTelefonoAnterior);
         inpFechaAsig.value     = fechaAInput(equipo.FechaAsignacion);
         inpLineaNueva.value    = equipo.LineaNueva ? '1' : '0';
         inpObservaciones.value = equipo.Observaciones ?? '';
 
-        /* Líneas guardadas (o, sin la migración, el número del equipo) y el
-           historial de firmas, que sólo tiene sentido en un teléfono ya
-           registrado. */
+        /* Líneas guardadas (o, sin la migración, el número del equipo). El
+           historial de firmas ya no se pinta aquí: la responsiva se pide y
+           se consulta desde las acciones de la fila. */
         lineasFormulario = lineasDeEquipo(equipo);
         renderLineasFormulario();
-        mostrarFirmaEquipo(equipo.IdCelular);
+
 
         abrirModal();
     }
@@ -1966,7 +2239,8 @@
             IdAccesorios:          [...selAccesorios.selectedOptions].map(option => Number(option.value)),
             IMEI1:                 texto(inpImei1.value),
             IMEI2:                 texto(inpImei2.value),
-            NoTelefono:            texto(inpTelefono.value),
+            /* El input se ve 55-5424-4423; al backend se manda plano. */
+            NoTelefono:            telPlano(inpTelefono.value),
             IdCompaniaCelular:     selCompania.value ? Number(selCompania.value) : null,
             IdUsuarioAsignado:     selUsuario.value ? Number(selUsuario.value) : null,
             IdPuesto:              selPuesto?.value ? Number(selPuesto.value) : null,
@@ -1975,7 +2249,7 @@
             IdCoordinadorCelular:  selCoordinador.value ? Number(selCoordinador.value) : null,
             IdGerenteCelular:      selGerente.value ? Number(selGerente.value) : null,
             IdGestorCelular:       selGestor.value ? Number(selGestor.value) : null,
-            NoTelefonoAnterior:    texto(inpTelAnterior.value),
+            NoTelefonoAnterior:    telPlano(inpTelAnterior.value),
             /* "Quién asignó" NO viaja desde aquí: el backend lo toma del
                usuario de la sesión (es un dato de auditoría). */
             FechaAsignacion:       inpFechaAsig.value || null,
@@ -3431,6 +3705,11 @@
         boton.classList.add('activo');
         vistaActual = boton.dataset.vista || 'celulares';
 
+        /* El menú de acciones de la fila apunta a una tabla que va a
+           desaparecer: se cierra antes de cambiar de vista. */
+        cerrarMenuAcciones();
+
+
         const meta = VISTAS[vistaActual] || VISTAS.celulares;
         panelTitulo.textContent = meta.titulo;
         panelDescripcion.textContent = meta.descripcion;
@@ -3452,9 +3731,10 @@
             bitacoraDiaAuto = true;
         }
 
-        /* El filtro de cartera sólo aplica al inventario de números (el
-           listado principal se filtra en cliente por texto). */
-        filtroCarteraWrap.classList.toggle('oculto', vistaActual !== 'inventario');
+        /* El filtro de cartera se muestra en las dos vistas que traen cartera
+           por renglón. No se borra al cambiar de pestaña: el usuario elige
+           una cartera y la conserva mientras navega. */
+        filtroCarteraWrap.classList.toggle('oculto', !VISTAS_CON_CARTERA.includes(vistaActual));
 
         /* "Nuevo teléfono" no aplica en Bitácora, Eliminados ni Catálogos. */
         const sinNuevo = vistaActual === 'bitacora'
@@ -3469,10 +3749,6 @@
         inputBusqueda.value = '';
         filtroBusqueda = '';
         btnLimpiarBusq.classList.add('oculto');
-        if (vistaActual !== 'inventario') {
-            filtroCartera = '';
-            filtroCarteraSel.value = '';
-        }
         paginador.reiniciar();
 
         /* El paginador del inventario lo reinicia cargarInventario() al
@@ -3510,7 +3786,17 @@
 
     filtroCarteraSel.addEventListener('change', () => {
         filtroCartera = filtroCarteraSel.value;
-        if (vistaActual === 'inventario') cargarInventario();
+        paginador.reiniciar();
+        /* Inventario de números filtra en la base (su consulta lo acepta);
+           el listado principal ya tiene todos los teléfonos en memoria y se
+           repinta al instante, igual que la búsqueda por texto. */
+        if (vistaActual === 'inventario') return cargarInventario();
+        if (vistaActual === 'celulares') {
+            /* La tabla y los contadores salen de la misma lista filtrada: se
+               repintan juntos para que no queden desfasados. */
+            pintarResumen();
+            return renderTabla();
+        }
     });
 
     btnLimpiarFiltros.addEventListener('click', () => {
@@ -3545,6 +3831,49 @@
 
     function soloDigitos(valor) {
         return String(valor ?? '').replace(/\D/g, '').slice(0, 10);
+    }
+
+    /* ------------------------------------------------------------------
+       Teléfono: en pantalla 55-5424-4423, en la base 5554244423.
+       js/telefono-formato.js es el único lugar donde vive esa diferencia;
+       estas tres funciones sólo la usan (y degradan a sólo dígitos si el
+       módulo no se cargó).
+       ------------------------------------------------------------------ */
+    const Tel = window.TelefonoFormato || null;
+
+    /** Cadena de 10 dígitos lista para el backend (acepta '55-5424-4423'). */
+    function telPlano(valor) {
+        return Tel ? Tel.plano(valor) : soloDigitos(valor);
+    }
+
+    /** Cómo se muestra un número al usuario: '5554244423' → '55-5424-4423'. */
+    function telVisible(valor) {
+        return Tel ? Tel.formatear(valor) : soloDigitos(valor);
+    }
+
+    /** Deja los inputs formateando el número mientras se escribe. */
+    function telEnganchar(...inputs) {
+        if (!Tel) return;
+        Tel.engancharTodos(inputs.filter(Boolean));
+    }
+
+    /* El IMEI son SÓLO dígitos (15, hasta 17 con el sufijo de verificación).
+       El maxlength del HTML corta lo que se teclea, pero no lo que se pega:
+       aquí se descarta cualquier otra cosa y se respeta el tope del campo,
+       así una etiqueta completa pegada por error no llega a la base. */
+    function engancharImei(...inputs) {
+        for (const input of inputs.filter(Boolean)) {
+            if (input.__soloDigitos) continue;
+            input.__soloDigitos = true;
+            input.addEventListener('input', () => {
+                const tope = Number(input.getAttribute('maxlength')) || 0;
+                const limpio = input.value.replace(/\D/g, '').slice(0, tope || input.value.length);
+                if (limpio !== input.value) input.value = limpio;
+            });
+            input.addEventListener('blur', () => {
+                input.value = input.value.replace(/\D/g, '');
+            });
+        }
     }
 
     function tipoWhatsapp(valor) {
@@ -3585,8 +3914,8 @@
         if (!lineasLista) return;
         lineasLista.innerHTML = lineasFormulario.map((linea, i) => `
             <div class="cel-linea-fila" data-indice="${i}">
-                <input type="tel" class="cel-linea-numero" inputmode="numeric" maxlength="10"
-                       value="${escaparHTML(linea.NoTelefono ?? '')}" placeholder="10 dígitos"
+                <input type="tel" class="cel-linea-numero" inputmode="numeric" maxlength="12"
+                       value="${escaparHTML(telVisible(linea.NoTelefono))}" placeholder="55-5424-4423"
                        aria-label="Número de la línea ${i + 1}">
                 <select class="cel-linea-compania" aria-label="Compañía de la línea ${i + 1}">
                     ${opcionesCompaniaLineaHTML(linea.IdCompaniaCelular)}
@@ -3608,6 +3937,8 @@
             </div>`).join('');
 
         lineasVacio?.classList.toggle('oculto', lineasFormulario.length > 0);
+        /* Los inputs se repintan en cada cambio: se vuelven a enganchar. */
+        telEnganchar(...lineasLista.querySelectorAll('.cel-linea-numero'));
         sincronizarPrincipal();
     }
 
@@ -3707,16 +4038,69 @@
         quitarLinea(Number(boton.dataset.lineaQuitar));
     });
 
-    /* Sólo dígitos en cada número, aunque se pegue desde otra app. */
+    /* El input lo formatea telefono-formato.js (con los guiones); aquí sólo se
+       re-sincroniza cuál es la línea principal. */
     lineasLista?.addEventListener('input', evento => {
         const input = evento.target.closest('.cel-linea-numero');
         if (!input) return;
-        const limpio = soloDigitos(input.value);
-        if (limpio !== input.value) input.value = limpio;
         sincronizarPrincipal();
     });
 
     inpTelefono?.addEventListener('input', sincronizarPrincipal);
+
+    /* "Del stock" del No. Teléfono: llena el campo con un número disponible.
+       La compañía se toma del renglón del stock si aún no se había elegido. */
+    btnTelefonoStock?.addEventListener('click', async evento => {
+        evento.preventDefault();
+
+        const anterior = soloDigitos(inpTelefono?.value);
+        const elegido = await elegirNumeroDelStock({
+            titulo: 'No. Teléfono desde el stock',
+            nota: 'El número elegido queda asignado a este teléfono al guardar; no hace falta teclearlo.',
+            excluir: leerLineasFormulario().map(linea => linea.NoTelefono),
+            companiaPreferida: selCompania?.value ? texto(selCompania.selectedOptions?.[0]?.textContent) : ''
+        });
+        if (!elegido) return;
+
+        const nuevo = soloDigitos(elegido.NoTelefono);
+
+        /* La tabla de líneas se lee ANTES de mover el campo: la fila que
+           representaba el número anterior se renombra, para no dejar dos
+           números distintos en el mismo formulario. */
+        if (anterior) {
+            lineasFormulario = leerLineasFormulario().map(linea =>
+                linea.NoTelefono === anterior ? { ...linea, NoTelefono: nuevo } : linea
+            );
+            renderLineasFormulario();
+        }
+
+        if (inpTelefono) inpTelefono.value = telVisible(nuevo);
+        if (selCompania && !selCompania.value && elegido.IdCompaniaCelular) {
+            selCompania.value = String(elegido.IdCompaniaCelular);
+        }
+        sincronizarPrincipal();
+        toastExito(`Número ${telVisible(nuevo)} tomado del stock`);
+    });
+
+    /* "Del stock" de las líneas: agrega una fila ya llena con el número
+       elegido del inventario (antes se tecleaba y podía repetirse). */
+    btnLineaStock?.addEventListener('click', async evento => {
+        evento.preventDefault();
+
+        const elegido = await elegirNumeroDelStock({
+            titulo: 'Línea desde el stock',
+            nota: 'La línea elegida se agrega al teléfono y queda asignada al guardar.',
+            excluir: leerLineasFormulario().map(linea => linea.NoTelefono),
+            companiaPreferida: selCompania?.value ? texto(selCompania.selectedOptions?.[0]?.textContent) : ''
+        });
+        if (!elegido) return;
+
+        agregarLinea({
+            NoTelefono: soloDigitos(elegido.NoTelefono),
+            IdCompaniaCelular: elegido.IdCompaniaCelular ?? null
+        });
+        toastExito(`Línea ${telVisible(elegido.NoTelefono)} agregada desde el stock`);
+    });
 
     /* =========================================================
        CARTERA → GERENTE Y COORDINADOR
@@ -3775,77 +4159,10 @@
        (https://copervaservicios.bsite.net/FirmaCelular.html?token=…)
        contra esta misma base. Aquí sólo se solicita, se comparte la liga y
        se consulta el estado; el renderer nunca abre una URL que no venga del
-       backend (main.js valida el esquema).
+       backend (main.js valida el esquema). Todo se dispara desde las acciones
+       de la fila: el modal de edición ya no muestra el historial.
        ========================================================= */
-    const ESTADO_FIRMA_CLASE = {
-        Pendiente: 'cel-firma-pendiente',
-        Firmada:   'cel-firma-firmada',
-        Cancelada: 'cel-firma-cancelada',
-        Expirada:  'cel-firma-expirada'
-    };
 
-    function ocultarFirmaEquipo() {
-        firmasEquipo = [];
-        firmaWrap?.classList.add('oculto');
-        renderFirmasEquipo();
-    }
-
-    async function mostrarFirmaEquipo(idCelular) {
-        firmasEquipo = [];
-        renderFirmasEquipo();
-        firmaWrap?.classList.remove('oculto');
-        await cargarFirmasEquipo(idCelular);
-    }
-
-    async function cargarFirmasEquipo(idCelular) {
-        if (!idCelular) return;
-        try {
-            const res = await window.api.celulares.firmas(idCelular);
-            firmasEquipo = esLista(res) ? res : [];
-        } catch (_) {
-            firmasEquipo = [];
-        }
-        renderFirmasEquipo();
-    }
-
-    function renderFirmasEquipo() {
-        if (firmaLista) {
-            firmaLista.innerHTML = firmasEquipo.map(firma => {
-                const estado = String(firma.Estado || '');
-                const clase  = ESTADO_FIRMA_CLASE[estado] || '';
-                const version = firma.NumeroVersion ? `Versión ${firma.NumeroVersion}` : 'Sin responsiva';
-                const fechas = [
-                    firma.FechaSolicitud   ? `Solicitada ${formatearFechaHora(firma.FechaSolicitud)}`     : '',
-                    firma.FechaFirma       ? `Firmada ${formatearFechaHora(firma.FechaFirma)}`            : '',
-                    firma.FechaCancelacion ? `Cancelada ${formatearFechaHora(firma.FechaCancelacion)}`    : ''
-                ].filter(Boolean).join(' · ');
-
-                /* Rastro del último envío por correo (si la migración está
-                   aplicada). Se muestra sólo cuando existe. */
-                const envio = firma.CorreoEnvio
-                    ? `Enviada a ${firma.CorreoEnvio}${firma.FechaEnvio ? ' · ' + formatearFechaHora(firma.FechaEnvio) : ''}`
-                    : '';
-
-                const acciones = estado === 'Pendiente'
-                    ? `<button type="button" class="btn-ghost" data-firma-abrir="${escaparHTML(firma.UrlFirma || '')}">Abrir liga</button>
-                       <button type="button" class="btn-ghost" data-firma-correo="${escaparHTML(firma.IdFirmaCelular)}">Enviar por correo</button>
-                       <button type="button" class="btn-ghost" data-firma-cancelar="${escaparHTML(firma.IdFirmaCelular)}">Cancelar</button>`
-                    : '';
-
-                return `
-                    <div class="cel-firma-item">
-                        <div class="cel-firma-datos">
-                            <span class="cel-firma-estado ${clase}">${escaparHTML(estado || '—')}</span>
-                            <span class="cel-firma-meta">${escaparHTML(version)}${firma.NombreFirmante ? ' · ' + escaparHTML(firma.NombreFirmante) : ''}</span>
-                            ${fechas ? `<span class="cel-firma-meta cel-tenue">${escaparHTML(fechas)}</span>` : ''}
-                            ${envio ? `<span class="cel-firma-meta cel-tenue">${escaparHTML(envio)}</span>` : ''}
-                        </div>
-                        <div class="cel-firma-acciones">${acciones}</div>
-                    </div>`;
-            }).join('');
-        }
-        firmaVacio?.classList.toggle('oculto', firmasEquipo.length > 0);
-    }
 
     async function abrirLigaFirma(url) {
         const liga = String(url || '').trim();
@@ -4386,16 +4703,12 @@
         const destino = await pedirCorreoDestino(sugerencia);
         if (!destino) return;
 
-        const enviado = await enviarLigaCorreo(id, destino);
-        if (!enviado) return;
-        /* El rastro del envío (a quién y cuándo) se ve en la lista. */
-        if (modoEdicion && idEditando) await cargarFirmasEquipo(idEditando);
+        await enviarLigaCorreo(id, destino);
     }
 
-    /* Se puede pedir la firma desde el formulario (usa el teléfono abierto) o
-       directo desde la fila del listado (recibe el Id). En ambos casos el
-       backend genera la responsiva si todavía no existe: ya no hay que subir
-       ningún PDF antes. */
+    /* La firma se pide SIEMPRE desde la fila del listado (recibe el Id): el
+       modal de edición ya no la ofrece. El backend genera la responsiva si
+       todavía no existe, así que no hay que subir ningún PDF antes. */
     async function solicitarFirmaEquipo(idCelular) {
         const id = Number(idCelular ?? idEditando);
         if (!Number.isInteger(id) || id <= 0) {
@@ -4421,24 +4734,14 @@
                     mensajeDeError(res, 'Inténtalo de nuevo.'));
                 return;
             }
-            /* Si se pidió desde el formulario abierto se refresca su lista;
-               si vino de la fila, se repinta el listado para que el estado de
-               la responsiva cambie a la vista. */
-            if (modoEdicion && Number(idEditando) === id) {
-                await cargarFirmasEquipo(id);
-            } else {
-                await cargarListado();
-            }
+            /* Se repinta el listado para que el estado de la responsiva
+               cambie a la vista. */
+            await cargarListado();
             await cargarFirmasPendientes();
             await mostrarLigaFirma(res.firma?.UrlFirma, res.mensaje, res.firma?.IdFirmaCelular);
         } catch (err) {
             await alertaError('No se pudo solicitar la firma', err.message);
         }
-    }
-
-    /* El botón del formulario no manda Id: se usa el teléfono abierto. */
-    function solicitarFirmaDelFormulario() {
-        return solicitarFirmaEquipo(modoEdicion ? idEditando : null);
     }
 
     async function cancelarSolicitudFirma(idFirma) {
@@ -4462,37 +4765,12 @@
                 return;
             }
             toastExito(res.mensaje || 'Solicitud cancelada.');
-            if (idEditando) await cargarFirmasEquipo(idEditando);
+            await cargarListado();
             await cargarFirmasPendientes();
         } catch (err) {
             await alertaError('No se pudo cancelar', err.message);
         }
     }
-
-    btnSolicitarFirma?.addEventListener('click', evento => {
-        evento.preventDefault();
-        solicitarFirmaDelFormulario();
-    });
-
-    firmaLista?.addEventListener('click', evento => {
-        const abrir = evento.target.closest('[data-firma-abrir]');
-        if (abrir) {
-            evento.preventDefault();
-            abrirLigaFirma(abrir.dataset.firmaAbrir);
-            return;
-        }
-        const correo = evento.target.closest('[data-firma-correo]');
-        if (correo) {
-            evento.preventDefault();
-            flujoEnviarLigaCorreo(Number(correo.dataset.firmaCorreo));
-            return;
-        }
-        const cancelar = evento.target.closest('[data-firma-cancelar]');
-        if (cancelar) {
-            evento.preventDefault();
-            cancelarSolicitudFirma(Number(cancelar.dataset.firmaCancelar));
-        }
-    });
 
     /* Botón "Correo saliente": configura la cuenta desde la que se manda la
        liga (Gmail de soporte). También se abre solo cuando se intenta enviar
@@ -4631,6 +4909,11 @@
         }
 
         if (inpFechaAsig) inpFechaAsig.value = hoyISO();
+
+        /* Los dos campos de teléfono se ven 55-5424-4423 y viajan planos. */
+        telEnganchar(inpTelefono, inpTelAnterior);
+        /* Los IMEI se capturan a mano: sólo números y con tope de 17. */
+        engancharImei(inpImei1, inpImei2);
 
         const listo = await cargarCatalogos();
         if (listo) {

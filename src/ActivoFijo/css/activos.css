@@ -1188,6 +1188,32 @@ body {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a8a08a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
 }
 
+/* Select múltiple (Accesorios). Las reglas de arriba son para selects de una
+   sola opción: la flecha de `appearance:none`, el `padding-right` del icono y
+   el `height:46px` fijo recortan una lista. Aquí se devuelve el control nativo
+   del navegador y se ajusta sólo el marco. */
+.grid-form select.af-multiselect {
+    appearance: auto;
+    -webkit-appearance: auto;
+    background-image: none;
+    padding: 8px 10px;
+    height: auto;
+    min-height: 46px;
+    max-height: 220px;
+    line-height: 1.5;
+    cursor: default;
+    overflow-y: auto;
+}
+.grid-form select.af-multiselect option {
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.grid-form select.af-multiselect option:checked {
+    background: var(--azul-soft, #e8efff) linear-gradient(0deg, rgba(37,99,235,0.12), rgba(37,99,235,0.12));
+    color: var(--gray-800);
+}
+
 /* =========================================================
    ALERTAS INLINE
    ========================================================= */

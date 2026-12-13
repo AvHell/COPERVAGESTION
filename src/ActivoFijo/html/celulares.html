@@ -101,19 +101,14 @@
                         <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
                     </svg>
                 </button>
-                <!-- Administración del módulo: cuenta desde la que sale el
-                     correo con la liga de firma. Es un ajuste general (no de
-                     un teléfono), por eso vive en la barra y no en el alta. -->
-                <button type="button" id="btn-config-correo" class="btn-ghost cel-btn-exportar"
-                        data-permiso="cel:firma:gestionar"
-                        title="Configurar la cuenta de correo desde la que se manda la liga de firma">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="3" y="5" width="18" height="14" rx="2"/>
-                        <polyline points="3 7 12 13 21 7"/>
-                    </svg>
-                    <span>Correo saliente</span>
-                </button>
+                <!-- Nota: aquí vivía el botón «Correo saliente»
+                     (#btn-config-correo). Se quitó porque la cuenta desde la
+                     que sale la liga de firma está fija en el código
+                     (CUENTA_FIJA en src/js/correo/credenciales-smtp.js:
+                     soporte7@coperva.com, remitente «TI CELULARES»), así que no
+                     hay nada que configurar en pantalla. Si algún día se mueven
+                     las credenciales a un almacén seguro, hay que reactivar el
+                     formulario en celulares-renderer.js además de este botón. -->
                 <!-- Ruta donde está publicada la página de firma. Es también
                      un ajuste general: si la página se movió de carpeta, aquí
                      se corrige sin reiniciar. El CSS, el JavaScript y el
@@ -616,11 +611,11 @@
                                 <span>Del stock</span>
                             </button>
                         </div>
-                        <!-- En pantalla se lee 55-5424-4423; a la base llegan los
+                        <!-- En pantalla se lee 55 2324 3231; a la base llegan los
                              10 dígitos (js/telefono-formato.js hace la traducción). -->
                         <input type="text" id="cel-telefono" maxlength="12" inputmode="numeric"
-                               title="10 dígitos; se muestra como 55-5424-4423"
-                               placeholder="55-5424-4423">
+                               title="10 dígitos; se muestra como 55 2324 3231"
+                               placeholder="55 2324 3231">
                         <small class="campo-ayuda">Opcional; si se captura, debe tener 10 dígitos.</small>
                     </div>
 
@@ -776,8 +771,8 @@
                     <div class="campo-item">
                         <label for="cel-telefono-anterior">No. Teléfono anterior</label>
                         <input type="text" id="cel-telefono-anterior" maxlength="12" inputmode="numeric"
-                               title="10 dígitos; se muestra como 55-5424-4423"
-                               placeholder="55-5424-4423">
+                               title="10 dígitos; se muestra como 55 2324 3231"
+                               placeholder="55 2324 3231">
                         <small class="campo-ayuda">Sólo números, 10 dígitos.</small>
                     </div>
 

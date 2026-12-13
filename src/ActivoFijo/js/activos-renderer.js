@@ -12,6 +12,10 @@ let marcas         = [];
 let estados        = [];
 let estatus        = [];
 let carteras       = [];
+/* Roles del organigrama (ActivoFijoPuestos). Se cargan aparte de los
+   catálogos extendidos porque el alta de un usuario asignado los pide
+   junto con su cartera: persona + cartera + rol en un solo paso. */
+let puestos        = [];
 let sitios         = [];
 let subtipos       = [];
 let voltajes       = [];
@@ -452,6 +456,15 @@ async function cargarCatalogos() {
         poblarSistemasOperativos(catalogosEspecificaciones.sistemasOperativos);
         poblarCatalogoAccesorios(inpAccesorios, catalogosEspecificaciones.accesorios);
         poblarCatalogoTexto(inpUsuarioAsig, catalogosEspecificaciones.usuariosAsignados, '— Seleccionar usuario —');
+        /* Roles disponibles para el alta/edición de usuarios asignados.
+           Va aparte y con su propio try: si el catálogo de puestos no
+           responde, el resto de la pantalla debe seguir cargando. */
+        try {
+            puestos = (await window.api.activoFijo.catalogos.listar('puestos', { incluirInactivos: false })) || [];
+        } catch (errPuestos) {
+            puestos = [];
+            console.warn('[activos] no se pudieron cargar los puestos', errPuestos);
+        }
         /* Personas con sus carteras para el buscador (una sola consulta por
            página). Si el usuario no tiene permiso o la tabla puente no está
            aplicada, el buscador sigue funcionando por nombre. */
@@ -2603,7 +2616,17 @@ const CATALOGOS_INLINE = {
     usuariosAsignados: {
         titulo: 'Usuario asignado', porId: false,
         lista: () => catalogosEspecificaciones.usuariosAsignados,
-        campos: [{ nombre: 'Nombre', label: 'Nombre del usuario', requerido: true, max: 200, placeholder: 'Ej. Juan Pérez López' }],
+        /* Mismo modelo unificado que la pestaña de Catálogos y que
+           Celulares: la persona se crea UNA vez y queda ligada a su
+           cartera con su rol. La cartera propone la del activo. */
+        campos: [
+            { nombre: 'Nombre', label: 'Nombre del usuario', requerido: true, max: 200, placeholder: 'Ej. Juan Pérez López' },
+            { nombre: 'IdCartera', label: 'Cartera', tipo: 'select', requerido: true,
+              opciones: () => opcionesCarterasUsuario(),
+              valorInicial: () => String(selCartera?.value || '') },
+            { nombre: 'IdPuesto', label: 'Rol', tipo: 'select', requerido: true,
+              opciones: () => opcionesRolesUsuario() }
+        ],
         after: (id, datos) => {
             const nombre = String(datos.Nombre || '').trim();
             if (chkUsuarioAsignado) chkUsuarioAsignado.checked = true;
@@ -2697,13 +2720,32 @@ async function agregarCatalogoInline(clave) {
     /* Sin la clase `swal2-input`: la hoja de esta página oculta los
        controles nativos de SweetAlert (`display:none !important`), así que
        el campo se estiliza únicamente con `swal-cat-input`. */
-    const camposHtml = cfg.campos.map((campo, i) => `
+    /* Un campo puede ser texto o lista (`tipo: 'select'`). Las listas se
+       construyen aquí, no al declarar el catálogo: así reflejan las carteras
+       y los roles que existen en este momento (y la cartera del activo como
+       valor propuesto). */
+    const camposHtml = cfg.campos.map((campo, i) => {
+        const requerido = campo.requerido ? ' <span class="req">*</span>' : '';
+        const etiquetaHTML = `
         <label class="swal-cat-label" for="swal-cat-${i}">
-            ${escaparHTML(campo.label)}${campo.requerido ? ' <span class="req">*</span>' : ''}
-        </label>
+            ${escaparHTML(campo.label)}${requerido}
+        </label>`;
+
+        if (campo.tipo === 'select') {
+            const opciones = typeof campo.opciones === 'function' ? (campo.opciones() || []) : (campo.opciones || []);
+            const inicial = typeof campo.valorInicial === 'function' ? campo.valorInicial() : (campo.valorInicial ?? '');
+            const opcionesHtml = opciones.map(op =>
+                `<option value="${escaparHTML(op.valor)}"${String(op.valor) === String(inicial ?? '') ? ' selected' : ''}>${escaparHTML(op.etiqueta)}</option>`
+            ).join('');
+            return `${etiquetaHTML}
+        <select id="swal-cat-${i}" class="swal-cat-input">${opcionesHtml}</select>`;
+        }
+
+        return `${etiquetaHTML}
         <input id="swal-cat-${i}" type="text" class="swal-cat-input"
             maxlength="${campo.max || 100}" autocomplete="off"
-            placeholder="${escaparHTML(campo.placeholder || '')}">`).join('');
+            placeholder="${escaparHTML(campo.placeholder || '')}">`;
+    }).join('');
 
     const grupoHtml = grupoSubtipo
         ? `<p class="swal-cat-grupo">Se agregará al grupo <b>${escaparHTML(grupoSubtipo)}</b>.</p>`
@@ -2735,7 +2777,7 @@ async function agregarCatalogoInline(clave) {
                 const campo = cfg.campos[i];
                 const valor = (document.getElementById(`swal-cat-${i}`)?.value || '').trim();
                 if (campo.requerido && !valor) {
-                    marcarErrorSwal(`Escribe ${campo.label.toLowerCase()}.`);
+                    marcarErrorSwal(`${campo.tipo === 'select' ? 'Selecciona' : 'Escribe'} ${campo.label.toLowerCase()}.`);
                     document.getElementById(`swal-cat-${i}`)?.focus();
                     return false;
                 }
@@ -4024,13 +4066,26 @@ const CatalogosUI = (() => {
                   hint: 'Conjunto o accesorio frecuente. Ej. Cargador, mouse y teclado.' }
             ]
         },
+        /* Persona + cartera + rol: el mismo modelo unificado que usan
+           Celulares y Responsivas (ActivoFijoUsuariosAsignados +
+           ActivoFijoUsuariosCarteras + ActivoFijoPuestos). La persona se
+           captura UNA vez; si ya existe con ese nombre se reutiliza en lugar
+           de duplicarla. `IdUsuarioCartera` viaja oculto para que editar
+           MUEVA la relación existente en vez de crear otra. */
         usuariosAsignados: {
             titulo: 'Usuarios asignados',
             tituloSingular: 'usuario asignado',
             pk: 'IdUsuarioAsignado',
             campos: [
                 { nombre: 'Nombre', etiqueta: 'Nombre', tipo: 'text', requerido: true, max: 200,
-                  hint: 'Usuarios externos o responsables reutilizados en la captura.' }
+                  hint: 'Persona responsable. Si ya existe con ese nombre se reutiliza, no se duplica.' },
+                { nombre: 'IdCartera', etiqueta: 'Cartera', tipo: 'select', requerido: true,
+                  opciones: opcionesCarterasUsuario,
+                  hint: 'Cartera a la que pertenece. Es el dato que comparten Activo Fijo, Celulares y Responsivas.' },
+                { nombre: 'IdPuesto', etiqueta: 'Rol', tipo: 'select', requerido: true,
+                  opciones: opcionesRolesUsuario,
+                  hint: 'Rol dentro de la cartera (por ejemplo GERENTE o COORDINADOR).' },
+                { nombre: 'IdUsuarioCartera', tipo: 'oculto' }
             ]
         }
     };
@@ -4212,10 +4267,32 @@ const CatalogosUI = (() => {
         if (spin) spin.classList.toggle('oculto', !v);
     }
 
+    /* Opciones de un campo `select`. `opciones` puede ser un arreglo fijo o
+       una función: los catálogos que dependen de datos en memoria (cartera y
+       rol del usuario asignado) se resuelven al abrir el formulario. */
+    function opcionesDeCampo(campo) {
+        if (!campo || !campo.opciones) return [];
+        return typeof campo.opciones === 'function' ? (campo.opciones() || []) : campo.opciones;
+    }
+
     function etiquetaSelect(campo, valor) {
-        if (!campo || !campo.opciones) return valor ?? '';
-        const op = campo.opciones.find(o => o.valor === valor);
+        if (!campo) return valor ?? '';
+        const op = opcionesDeCampo(campo).find(o => String(o.valor) === String(valor ?? ''));
         return op ? op.etiqueta : (valor ?? '');
+    }
+
+    /* Carteras del organigrama para el alta de un usuario asignado. */
+    function opcionesCarterasUsuario() {
+        return [{ valor: '', etiqueta: '— Seleccionar cartera —' }].concat(
+            (carteras || []).map(c => ({ valor: c.IdCartera, etiqueta: c.Nombre }))
+        );
+    }
+
+    /* Roles (ActivoFijoPuestos) para el alta de un usuario asignado. */
+    function opcionesRolesUsuario() {
+        return [{ valor: '', etiqueta: '— Seleccionar rol —' }].concat(
+            (puestos || []).map(p => ({ valor: p.IdPuesto, etiqueta: p.Nombre }))
+        );
     }
 
     /* =========================================================
@@ -4443,6 +4520,7 @@ const CatalogosUI = (() => {
         const listaFiltrada = registros.filter(r => {
             if (!busqueda) return true;
             const texto = cfg.campos
+                .filter(c => c.tipo !== 'oculto')
                 .map(c => {
                     if (c.tipo === 'select') return etiquetaSelect(c, r[c.nombre]);
                     if (c.tipo === 'bool') return r[c.nombre] ? 'si yes' : 'no';
@@ -4531,13 +4609,15 @@ const CatalogosUI = (() => {
         }
 
         /* ---------- RENDER NORMAL ---------- */
-        const headers = cfg.campos.map(c => `<th>${escaparHTML(c.etiqueta)}</th>`);
+        /* Los campos `oculto` viajan al backend pero no son columnas. */
+        const camposVisibles = cfg.campos.filter(c => c.tipo !== 'oculto');
+        const headers = camposVisibles.map(c => `<th>${escaparHTML(c.etiqueta)}</th>`);
         headers.push('<th style="width:100px; text-align:right;">Acciones</th>');
         elTablaHead.innerHTML = `<tr>${headers.join('')}</tr>`;
 
         filasVisibles.forEach(r => {
             const tr = document.createElement('tr');
-            const celdas = cfg.campos.map(c => {
+            const celdas = camposVisibles.map(c => {
                 const val = r[c.nombre];
                 const labelAttr = `data-label="${escaparHTML(c.etiqueta)}"`;
                 if (c.tipo === 'bool') {
@@ -4594,6 +4674,17 @@ const CatalogosUI = (() => {
         });
 
         camposNormales.forEach(c => {
+            /* Campos que sólo viajan al backend (p. ej. IdUsuarioCartera):
+               no se pintan, pero se envían con el formulario. */
+            if (c.tipo === 'oculto') {
+                const oculto = document.createElement('input');
+                oculto.type = 'hidden';
+                oculto.id = `cat-campo-${c.nombre}`;
+                oculto.value = datos[c.nombre] ?? '';
+                elCamposForm.appendChild(oculto);
+                return;
+            }
+
             const wrapper = document.createElement('div');
             wrapper.className = 'campo-item';
             const esFull = (c.tipo === 'select' || c.nombre === 'Descripcion');
@@ -4604,7 +4695,7 @@ const CatalogosUI = (() => {
 
             if (c.tipo === 'select') {
                 const bloqueado = (editando && c.esGrupoInmutable);
-                const opcionesHtml = (c.opciones || []).map(op => {
+                const opcionesHtml = opcionesDeCampo(c).map(op => {
                     const sel = String(datos[c.nombre] ?? '') === String(op.valor) ? 'selected' : '';
                     return `<option value="${escaparHTML(op.valor)}" ${sel}>${escaparHTML(op.etiqueta)}</option>`;
                 }).join('');

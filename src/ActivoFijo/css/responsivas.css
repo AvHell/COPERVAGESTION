@@ -1068,6 +1068,30 @@ body {
     outline: none;
     box-shadow: 0 0 0 3px rgba(110, 123, 91, 0.14);
 }
+/* Segundo campo del mismo formulario (p. ej. la cartera al dar de alta un
+   coordinador o gerente): el campo anterior no lleva margen inferior. */
+.swal-cat-form .swal-cat-input + .swal-cat-label { margin-top: 14px; }
+/* Combo del mini formulario (cartera y rol): la misma flecha propia del
+   resto de la app, en lugar del control nativo del navegador. */
+.swal-cat-form select.swal-cat-input {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 40px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a7563' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+    background-size: 14px;
+    cursor: pointer;
+}
+/* Nota que explica qué se guarda con el alta. */
+.swal-cat-nota {
+    margin: 10px 0 0;
+    color: var(--gray-500);
+    font-size: 0.76rem;
+    line-height: 1.45;
+    text-align: left;
+}
+
 
 /* Aviso de validación propio: el nativo de SweetAlert está oculto. */
 .swal-cat-error {
@@ -1303,8 +1327,10 @@ body {
     font: 400 0.82rem var(--font-sans);
 }
 /* Selector de marca del catálogo de modelos: comparte alto y tipografía con
-   el input de al lado pero no crece, para que el nombre conserve el espacio. */
-.crud-catalogo-alta .crud-catalogo-marca {
+   el input de al lado pero no crece, para que el nombre conserve el espacio.
+   La cartera del alta de coordinador/gerente usa el mismo tratamiento. */
+.crud-catalogo-alta .crud-catalogo-marca,
+.crud-catalogo-alta .crud-catalogo-cartera {
     flex: 0 0 auto;
     max-width: 170px;
     height: 36px;
@@ -1314,6 +1340,10 @@ body {
     background: #fff;
     color: var(--gray-800);
     font: 400 0.82rem var(--font-sans);
+}
+.crud-catalogo-alta .crud-catalogo-cartera {
+    max-width: 200px;
+    cursor: pointer;
 }
 .crud-catalogo-alta .btn-primary,
 .crud-catalogo-fila .btn-primary,

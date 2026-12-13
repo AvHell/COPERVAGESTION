@@ -1445,6 +1445,27 @@
     cursor: pointer;
 }
 
+/* Lista de cambios que aparecen al volver a firmar una responsiva ya
+   firmada: es el sustento de la auditoría, así que se lee como una ficha
+   (campo: antes → después) y no como texto corrido. */
+.cel-stock-form .cel-refirma-cambios {
+    margin: 0 0 14px;
+    padding: 10px 12px 10px 26px;
+    max-height: 140px;
+    overflow-y: auto;
+    border: 1px solid var(--gray-200);
+    border-radius: 8px;
+    background: var(--gray-100);
+    color: var(--gray-700);
+    font-size: 0.78rem;
+    line-height: 1.5;
+    text-align: left;
+}
+
+.cel-stock-form .cel-refirma-cambios li + li {
+    margin-top: 4px;
+}
+
 /* Formulario de la ruta de la página de firma: botón para comprobarla y
    recuadro con el resultado (se piden la página y firma.aspx con un token
    que no existe, así que no se firma nada). */

@@ -210,9 +210,6 @@
 
     /* La firma de la responsiva ya no vive en el modal: se pide desde la
        acción de la fila ("Solicitar firma"), junto al resto de acciones. */
-    /* Correo saliente: la cuenta desde la que se manda la liga (Gmail de
-       soporte). La contraseña se captura una vez y queda cifrada. */
-    const btnConfigCorreo   = $('btn-config-correo');
     /* Ruta de la página pública de firma: en qué carpeta del hosting están
        FirmaCelular.html y firma.aspx. También es un ajuste general. */
     const btnConfigFirmaPagina = $('btn-config-firma-pagina');
@@ -711,13 +708,22 @@
         { clave: 'sistemasOperativos', titulo: 'Sistemas operativos', etiqueta: 'Sistema operativo', articulo: 'un', tabla: 'CelularesSistemasOperativos', pk: 'IdSistemaOperativoCelular' },
         { clave: 'accesorios',    titulo: 'Accesorios',    etiqueta: 'Accesorio',    articulo: 'un',  tabla: 'CelularesAccesorios',    pk: 'IdAccesorioCelular' },
         { clave: 'companias',     titulo: 'Compañías',     etiqueta: 'Compañía',     articulo: 'una', tabla: 'CelularesCompanias',     pk: 'IdCompaniaCelular' },
-        { clave: 'coordinadores', titulo: 'Coordinadores', etiqueta: 'Coordinador',  articulo: 'un',  tabla: 'CelularesCoordinadores', pk: 'IdCoordinadorCelular' },
-        { clave: 'gerentes',      titulo: 'Gerentes',      etiqueta: 'Gerente',      articulo: 'un',  tabla: 'CelularesGerentes',      pk: 'IdGerenteCelular' },
+        /* Coordinadores y gerentes NO son catálogos propios: son personas con
+           un rol en una cartera (modelo unificado: ActivoFijoUsuariosAsignados
+           + ActivoFijoPuestos + ActivoFijoUsuariosCarteras). `rol` dice qué
+           puesto se escribe y es lo que dispara el alta unificada.
+           `soloFormulario`: el botón "+ Nuevo" del formulario sigue usándolos,
+           pero NO se pintan como pestaña: el dato vive una sola vez, en
+           "Usuarios asignados", donde se pide cartera y rol. */
+        { clave: 'coordinadores', titulo: 'Coordinadores', etiqueta: 'Coordinador',  articulo: 'un',  rol: 'COORDINADOR', soloFormulario: true },
+        { clave: 'gerentes',      titulo: 'Gerentes',      etiqueta: 'Gerente',      articulo: 'un',  rol: 'GERENTE',     soloFormulario: true },
         /* Catálogos compartidos con Activo Fijo: se administran aquí igual
            que los propios (alta, edición y baja lógica), pero la tabla es la
            de Activo Fijo y el cambio se refleja también en ese módulo. La
-           bandera `externo` sólo cambia el texto de ayuda del panel. */
-        { clave: 'usuariosAsignados', titulo: 'Usuarios asignados', etiqueta: 'Usuario asignado', articulo: 'un', externo: true },
+           bandera `externo` sólo cambia el texto de ayuda del panel.
+           `unificado`: la persona se captura UNA vez con su cartera y su rol
+           (persona + cartera + rol), no como un nombre suelto. */
+        { clave: 'usuariosAsignados', titulo: 'Usuarios asignados', etiqueta: 'Usuario asignado', articulo: 'un', externo: true, unificado: true },
         { clave: 'puestos',           titulo: 'Puestos',            etiqueta: 'Puesto',           articulo: 'un', externo: true },
         /* No es un catálogo: es la asignación de gerente y coordinador a cada
            cartera (una cartera = un renglón). Se pinta en su propio panel. */
@@ -727,6 +733,13 @@
 
     function configCatalogo(clave) {
         return OPCIONES_CATALOGO.find(c => c.clave === clave) || null;
+    }
+
+    /* Pestañas de la vista Catálogos. Coordinadores y gerentes quedan fuera:
+       ya se administran dentro de "Usuarios asignados" (persona + cartera +
+       rol). Así el mismo dato no aparece en dos lugares. */
+    function catalogosDePantalla() {
+        return OPCIONES_CATALOGO.filter(cfg => !cfg.soloFormulario);
     }
 
     function opcionesDeCatalogo(clave) {
@@ -2239,7 +2252,7 @@
             IdAccesorios:          [...selAccesorios.selectedOptions].map(option => Number(option.value)),
             IMEI1:                 texto(inpImei1.value),
             IMEI2:                 texto(inpImei2.value),
-            /* El input se ve 55-5424-4423; al backend se manda plano. */
+            /* El input se ve 55 2324 3231; al backend se manda plano. */
             NoTelefono:            telPlano(inpTelefono.value),
             IdCompaniaCelular:     selCompania.value ? Number(selCompania.value) : null,
             IdUsuarioAsignado:     selUsuario.value ? Number(selUsuario.value) : null,
@@ -2792,6 +2805,16 @@
         const articulo = cfg.articulo || 'un';
         const genero   = articulo === 'una' ? 'a' : 'o';
 
+        /* Coordinadores y gerentes NO son catálogos propios: son personas con un
+           rol en una cartera. Por eso el alta pide también la cartera (la que
+           ya está elegida en el formulario sirve de propuesta) y el backend la
+           guarda como un solo renglón persona + cartera + rol. */
+        const porRol = Boolean(cfg.rol || cfg.unificado);
+        /* Sólo el catálogo de personas deja elegir el rol; para coordinadores y
+           gerentes el rol ya viene de la pestaña (cfg.rol). */
+        const pideRol = Boolean(cfg.unificado);
+        const carteraSugerida = selCartera?.value || '';
+
         const resultado = await Swal.fire({
             title: `Nuev${genero} ${cfg.etiqueta.toLowerCase()}`,
             html: `<div class="swal-cat-form">
@@ -2801,6 +2824,17 @@
                     max: 150,
                     placeholder: `Ej. ${cfg.etiqueta === 'Compañía' ? 'TELCEL' : 'Nombre'}` 
                 })}
+                ${porRol ? `<label class="swal-cat-label" for="swal-cel-cat-cartera">Cartera</label>
+                <select id="swal-cel-cat-cartera" class="swal-cat-input">
+                    ${opcionesCarteraHTML(carteraSugerida)}
+                </select>` : ''}
+                ${pideRol ? `<label class="swal-cat-label" for="swal-cel-cat-puesto">Rol</label>
+                <select id="swal-cel-cat-puesto" class="swal-cat-input">
+                    ${opcionesPuestoHTML(selPuesto?.value || '')}
+                </select>` : ''}
+                ${porRol ? `<p class="swal-cat-nota">Se da de alta a la persona una sola vez y queda
+                   asignada a esa cartera${pideRol ? ' con ese rol' : ` como ${escaparHTML(cfg.etiqueta.toLowerCase())}`}.
+                   Si ya existe con ese nombre se reutiliza, no se duplica.</p>` : ''}
                 <p class="swal-cat-error" role="alert" hidden></p>
             </div>`,
             focusConfirm: false,
@@ -2827,13 +2861,40 @@
                     input?.focus();
                     return false;
                 }
-                return { Nombre: valor };
+                if (!porRol) return { Nombre: valor };
+
+                /* Sin cartera la persona quedaría suelta (el problema del
+                   modelo viejo de dos catálogos): se exige aquí. */
+                const selectCartera = document.getElementById('swal-cel-cat-cartera');
+                const idCartera = Number(selectCartera?.value || 0);
+                if (!idCartera) {
+                    marcarErrorSwal(`Selecciona la cartera de ${articulo} ${cfg.etiqueta.toLowerCase()}.`);
+                    selectCartera?.focus();
+                    return false;
+                }
+                const datos = { Nombre: valor, IdCartera: idCartera };
+
+                /* Catálogo de personas: el rol es parte del mismo registro. */
+                if (pideRol) {
+                    const selectPuesto = document.getElementById('swal-cel-cat-puesto');
+                    const idPuesto = Number(selectPuesto?.value || 0);
+                    if (!idPuesto) {
+                        marcarErrorSwal('Selecciona el rol de la persona en esa cartera.');
+                        selectPuesto?.focus();
+                        return false;
+                    }
+                    datos.IdPuesto = idPuesto;
+                }
+                return datos;
             }
         });
 
         if (!resultado.isConfirmed || !resultado.value) return;
 
         try {
+            /* El backend enruta coordinadores/gerentes al alta unificada
+               (persona + cartera + rol); los demás catálogos se crean igual
+               que siempre. */
             const res = await window.api.celulares.crearCatalogo(clave, resultado.value);
             if (!res || !res.ok) {
                 await alertaError('No se pudo crear', mensajeDeError(res, 'Inténtalo de nuevo.'));
@@ -2857,9 +2918,17 @@
             };
             if (!(await cargarCatalogos())) return;
 
+            /* El alta de coordinador/gerente también toca la relación
+               persona-cartera: el panel de responsables se refresca solo. */
+            if (porRol) await cargarResponsablesCarteras({ silencioso: true });
+
             const select = SELECTS_CATALOGO[clave]?.();
             const nuevo = opcionesDeCatalogo(clave)
-                .find(x => normalizarBusqueda(x.Nombre) === normalizarBusqueda(resultado.value.Nombre));
+                .find(x => normalizarBusqueda(x.Nombre) === normalizarBusqueda(resultado.value.Nombre))
+                /* Si la vista del catálogo todavía no refleja a la persona, el
+                   backend ya devolvió su Id: se selecciona con ese Id. */
+                || (porRol && res.id ? { Id: res.id, Nombre: resultado.value.Nombre } : null);
+
 
             if (select && nuevo) {
                 if (select === selAccesorios) {
@@ -2922,6 +2991,28 @@
             ).join('');
     }
 
+    /* Carteras para el <select> del alta de coordinador/gerente. */
+    function opcionesCarteraHTML(seleccionada) {
+        const valor = String(seleccionada ?? '');
+        const lista = catalogos.carteras || [];
+        if (!lista.length) return '<option value="">— Sin carteras activas —</option>';
+        return '<option value="">— Seleccionar cartera —</option>' +
+            lista.map(c =>
+                `<option value="${escaparHTML(c.Id)}"${String(c.Id) === valor ? ' selected' : ''}>${escaparHTML(c.Nombre)}</option>`
+            ).join('');
+    }
+
+    /* Roles (ActivoFijoPuestos) para el <select> del catálogo de personas. */
+    function opcionesPuestoHTML(seleccionado) {
+        const valor = String(seleccionado ?? '');
+        const lista = catalogos.puestos || [];
+        if (!lista.length) return '<option value="">— Sin roles en el catálogo —</option>';
+        return '<option value="">— Seleccionar rol —</option>' +
+            lista.map(p =>
+                `<option value="${escaparHTML(p.Id)}"${String(p.Id) === valor ? ' selected' : ''}>${escaparHTML(p.Nombre)}</option>`
+            ).join('');
+    }
+
     /* ---------- Panel: gerente y coordinador por cartera ---------- */
     function opcionesResponsableHTML(lista, seleccionado) {
         const valor = String(seleccionado ?? '');
@@ -2934,6 +3025,10 @@
     function panelResponsablesCarteras(cfg, activo) {
         const filas = responsablesCarteras || [];
         const instalado = filas.length ? filas[0].Instalado !== false : true;
+        /* La lista de personas es UNA: el catálogo de usuarios asignados. Antes
+           cada rol tenía su propio catálogo y una persona dada de alta como
+           gerente no se podía elegir como coordinador sin duplicarla. */
+        const personas = catalogos.usuariosAsignados || [];
 
         const cuerpo = filas.length
             ? filas.map(fila => `
@@ -2941,12 +3036,12 @@
                     <td data-label="Cartera"><span class="crud-catalogo-nombre">${escaparHTML(fila.Cartera)}</span></td>
                     <td data-label="Gerente">
                         <select class="cel-resp-select" data-resp-gerente aria-label="Gerente de ${escaparHTML(fila.Cartera)}">
-                            ${opcionesResponsableHTML(catalogos.gerentes, fila.IdGerenteCelular)}
+                            ${opcionesResponsableHTML(personas, fila.IdGerenteCelular)}
                         </select>
                     </td>
                     <td data-label="Coordinador">
                         <select class="cel-resp-select" data-resp-coordinador aria-label="Coordinador de ${escaparHTML(fila.Cartera)}">
-                            ${opcionesResponsableHTML(catalogos.coordinadores, fila.IdCoordinadorCelular)}
+                            ${opcionesResponsableHTML(personas, fila.IdCoordinadorCelular)}
                         </select>
                     </td>
                     <td class="crud-catalogo-acciones" data-label="Acciones">
@@ -2965,10 +3060,13 @@
                     <b>${filas.length}</b>
                 </div>
                 <p class="cel-catalogo-ayuda">Cada cartera tiene un gerente y un coordinador asignado.
-                   Los teléfonos que se registren en esa cartera los toman por omisión.</p>
+                   Los teléfonos que se registren en esa cartera los toman por omisión. La persona
+                   es la misma del catálogo de usuarios asignados: aquí sólo se le da su rol en la cartera.</p>
                 ${instalado ? '' : `<p class="cel-catalogo-ayuda cel-resp-aviso">
-                   Falta la tabla de responsables por cartera. Ejecuta
-                   <code>scripts/celulares-carteras-responsables.sql</code> para poder guardar cambios.</p>`}
+                   Falta la relación persona ↔ cartera. Ejecuta
+                   <code>scripts/activo-fijo-usuarios-carteras.sql</code> (y
+                   <code>scripts/activo-fijo-roles-unificados.sql</code> si vienes del modelo viejo)
+                   para poder guardar cambios.</p>`}
                 <div class="crud-catalogo-lista">
                     <table class="data-table cel-tabla-catalogos">
                         <thead><tr><th>Cartera</th><th>Gerente</th><th>Coordinador</th><th>Acciones</th></tr></thead>
@@ -3005,7 +3103,13 @@
 
     function pintarCatalogos() {
         if (!catTabs || !catPaneles) return;
-        catTabs.innerHTML = OPCIONES_CATALOGO.map(cfg => {
+        const visibles = catalogosDePantalla();
+        /* Si la pestaña activa ya no se pinta (p. ej. coordinadores), se cae
+           en la primera disponible para no dejar el panel en blanco. */
+        if (!visibles.some(cfg => cfg.clave === catalogoActivo)) {
+            catalogoActivo = visibles[0]?.clave || catalogoActivo;
+        }
+        catTabs.innerHTML = visibles.map(cfg => {
             const total = cfg.responsables
                 ? responsablesCarteras.length
                 : opcionesDeCatalogo(cfg.clave).length;
@@ -3017,7 +3121,7 @@
                     </button>`;
         }).join('');
 
-        catPaneles.innerHTML = OPCIONES_CATALOGO.map(cfg => {
+        catPaneles.innerHTML = visibles.map(cfg => {
             const registros = opcionesDeCatalogo(cfg.clave);
             const activo = cfg.clave === catalogoActivo;
 
@@ -3025,7 +3129,9 @@
 
             /* Sólo el catálogo de modelos lleva columna de marca. */
             const conMarca = Boolean(cfg.conMarca) && modelosTraenMarca();
-            const columnas = conMarca ? 4 : 3;
+            /* Personas: la cartera y el rol son parte del registro. */
+            const conCarteraYRol = Boolean(cfg.unificado);
+            const columnas = 3 + (conMarca ? 1 : 0) + (conCarteraYRol ? 2 : 0);
 
             const filas = registros.length
                 ? registros.map(registro => `
@@ -3034,6 +3140,12 @@
                         ${conMarca ? `<td data-label="Marca">${registro.IdMarcaCelular
                             ? escaparHTML(nombreMarca(registro.IdMarcaCelular))
                             : '<span class="cel-catalogo-sin-marca">Sin marca</span>'}</td>` : ''}
+                        ${conCarteraYRol ? `<td data-label="Cartera">${registro.Cartera
+                            ? escaparHTML(registro.Cartera)
+                            : '<span class="cel-catalogo-sin-marca">Sin cartera</span>'}</td>
+                        <td data-label="Rol">${registro.Rol
+                            ? escaparHTML(registro.Rol)
+                            : '<span class="cel-catalogo-sin-marca">Sin rol</span>'}</td>` : ''}
                         <td data-label="Estado"><span class="cel-catalogo-estado ${registro.Activo === false || registro.Activo === 0 ? 'cel-catalogo-estado--inactivo' : ''}">${registro.Activo === false || registro.Activo === 0 ? 'Inactivo' : 'Activo'}</span></td>
                         <td class="crud-catalogo-acciones" data-label="Acciones">
                             <button type="button" class="btn-ghost" data-cat-editar="${cfg.clave}"
@@ -3051,9 +3163,13 @@
                         <span>Registros de catálogo</span>
                         <b>${registros.length}</b>
                     </div>
-                    <p class="cel-catalogo-ayuda">${cfg.externo
-                        ? 'Este catálogo se comparte con Activo Fijo: lo que cambies aquí también cambia allá.'
-                        : 'Los cambios de especificación se reflejan en la responsiva vigente; al renombrar una opción se solicitará una firma actualizada.'}</p>
+                    <p class="cel-catalogo-ayuda">${cfg.unificado
+                        ? `Esta es la lista única de personas: se capturan una sola vez con su cartera y su rol, y los mismos datos se usan en Activo Fijo, Celulares y Responsivas. Si la persona ya existe se reutiliza, no se duplica.`
+                        : cfg.externo
+                            ? 'Este catálogo se comparte con Activo Fijo: lo que cambies aquí también cambia allá.'
+                            : cfg.rol
+                                ? `Los ${escaparHTML(cfg.titulo.toLowerCase())} son personas con ese rol en una cartera. El alta pide la cartera y guarda persona + cartera + rol de una sola vez; la persona se reutiliza si ya existe.`
+                                : 'Los cambios de especificación se reflejan en la responsiva vigente; al renombrar una opción se solicitará una firma actualizada.'}</p>
                     <div class="crud-catalogo-alta">
                         ${conMarca ? `<select class="crud-catalogo-marca"
                                              aria-label="Marca del nuevo modelo">
@@ -3061,12 +3177,20 @@
                         </select>` : ''}
                         <input type="text" maxlength="150" placeholder="Nuevo registro"
                                aria-label="Nuevo registro para ${escaparHTML(cfg.titulo)}">
+                        ${cfg.rol || cfg.unificado ? `<select class="crud-catalogo-cartera"
+                                             aria-label="Cartera del nuevo ${escaparHTML(cfg.etiqueta.toLowerCase())}">
+                            ${opcionesCarteraHTML('')}
+                        </select>` : ''}
+                        ${cfg.unificado ? `<select class="crud-catalogo-puesto"
+                                             aria-label="Rol de la nueva persona en esa cartera">
+                            ${opcionesPuestoHTML('')}
+                        </select>` : ''}
                         <button type="button" class="btn-primary" data-cat-agregar="${cfg.clave}"
                                 data-permiso="cel:cat:crear">Agregar</button>
                     </div>
                     <div class="crud-catalogo-lista">
                         <table class="data-table cel-tabla-catalogos">
-                            <thead><tr><th>Nombre</th>${conMarca ? '<th>Marca</th>' : ''}<th>Estado</th><th>Acciones</th></tr></thead>
+                            <thead><tr><th>${cfg.rol || cfg.unificado ? 'Persona' : 'Nombre'}</th>${conMarca ? '<th>Marca</th>' : ''}${conCarteraYRol ? '<th>Cartera</th><th>Rol</th>' : ''}<th>Estado</th><th>Acciones</th></tr></thead>
                             <tbody>${filas}</tbody>
                         </table>
                     </div>
@@ -3127,6 +3251,7 @@
         const agregar = evento.target.closest('[data-cat-agregar]');
         if (agregar) {
             const clave = agregar.dataset.catAgregar;
+            const cfg = configCatalogo(clave);
             const panel = agregar.closest('[data-catalogo]');
             const input = panel?.querySelector('.crud-catalogo-alta input');
             const nombre = (input?.value || '').trim();
@@ -3136,7 +3261,33 @@
             }
             /* El selector de marca sólo existe en el panel de modelos. */
             const marca = panel?.querySelector('.crud-catalogo-marca')?.value;
-            await guardarRegistroCatalogo(clave, nombre, null, marca);
+            /* Las personas (coordinadores, gerentes y usuarios asignados) se
+               dan de alta CON su cartera y su rol: es un solo renglón, no un
+               nombre suelto que después hay que ir a completar a otro lado. */
+            const conCarteraYRol = Boolean(cfg?.rol || cfg?.unificado);
+            const selectCartera = panel?.querySelector('.crud-catalogo-cartera');
+            const selectPuesto  = panel?.querySelector('.crud-catalogo-puesto');
+            const idCartera = conCarteraYRol ? Number(selectCartera?.value || 0) : null;
+            /* En coordinadores/gerentes el rol es el de la pestaña; en el
+               catálogo de personas lo elige el usuario. */
+            const idPuesto = cfg?.unificado ? Number(selectPuesto?.value || 0) : null;
+            if (conCarteraYRol && !idCartera) {
+                await alertaError('Falta la cartera',
+                    `Selecciona la cartera a la que pertenece ${cfg.etiqueta.toLowerCase() === 'gerente' ? 'el gerente' : 'el coordinador'}.`);
+                selectCartera?.focus();
+                return;
+            }
+            if (cfg?.unificado && !idPuesto) {
+                await alertaError('Falta el rol',
+                    'Selecciona el rol de la persona en esa cartera (gerente, coordinador, agente…).');
+                selectPuesto?.focus();
+                return;
+            }
+            await guardarRegistroCatalogo(clave, nombre, null, marca, idCartera, idPuesto);
+            /* El alta quedó guardada: se limpia para no capturar dos veces. */
+            if (input) input.value = '';
+            if (selectCartera) selectCartera.value = '';
+            if (selectPuesto) selectPuesto.value = '';
             return;
         }
 
@@ -3152,6 +3303,9 @@
                la columna existe de verdad en la tabla; si no, el modal queda
                igual que antes. */
             const conMarca = Boolean(cfg.conMarca) && modelosTraenMarca();
+            /* Personas: en el mismo modal se corrige el nombre, la cartera y
+               el rol. Es el único lugar donde se edita ese dato. */
+            const conPersona = Boolean(cfg.unificado);
 
             const resultado = await Swal.fire({
                 title: `Editar ${cfg.etiqueta.toLowerCase()}`,
@@ -3166,6 +3320,16 @@
                     <select id="swal-cel-cat-marca" class="swal-cat-input">
                         ${opcionesMarcaHTML(registro.IdMarcaCelular)}
                     </select>` : ''}
+                    ${conPersona ? `<label class="swal-cat-label" for="swal-cel-cat-cartera">Cartera</label>
+                    <select id="swal-cel-cat-cartera" class="swal-cat-input">
+                        ${opcionesCarteraHTML(registro.IdCartera)}
+                    </select>
+                    <label class="swal-cat-label" for="swal-cel-cat-puesto">Rol</label>
+                    <select id="swal-cel-cat-puesto" class="swal-cat-input">
+                        ${opcionesPuestoHTML(registro.IdPuesto)}
+                    </select>
+                    <p class="swal-cat-nota">El nombre y la relación con la cartera son los
+                       mismos que usan Activo Fijo, Celulares y Responsivas.</p>` : ''}
                     <p class="swal-cat-error" role="alert" hidden></p>
                 </div>`,
                 focusConfirm: false,
@@ -3192,15 +3356,43 @@
                         input?.focus();
                         return false;
                     }
-                    return {
-                        nombre: valor,
-                        marca: conMarca ? (document.getElementById('swal-cel-cat-marca')?.value || '') : ''
-                    };
+                    if (!conPersona) {
+                        return {
+                            nombre: valor,
+                            marca: conMarca ? (document.getElementById('swal-cel-cat-marca')?.value || '') : ''
+                        };
+                    }
+                    /* Sin cartera la persona quedaría suelta en el organigrama. */
+                    const selectCartera = document.getElementById('swal-cel-cat-cartera');
+                    const idCartera = Number(selectCartera?.value || 0);
+                    if (!idCartera) {
+                        marcarErrorSwal('Selecciona la cartera a la que pertenece la persona.');
+                        selectCartera?.focus();
+                        return false;
+                    }
+                    /* El rol también se pide: sin él la persona quedaría sin
+                       puesto en esa cartera y nadie sabría qué es. */
+                    const selectPuesto = document.getElementById('swal-cel-cat-puesto');
+                    const idPuesto = Number(selectPuesto?.value || 0);
+                    if (!idPuesto) {
+                        marcarErrorSwal('Selecciona el rol de la persona en esa cartera.');
+                        selectPuesto?.focus();
+                        return false;
+                    }
+                    return { nombre: valor, marca: '', idCartera, idPuesto };
                 }
             });
 
             if (!resultado.isConfirmed) return;
-            await guardarRegistroCatalogo(clave, resultado.value.nombre, id, resultado.value.marca);
+            await guardarRegistroCatalogo(
+                clave,
+                resultado.value.nombre,
+                id,
+                resultado.value.marca,
+                resultado.value.idCartera ?? null,
+                resultado.value.idPuesto ?? null,
+                registro.IdUsuarioCartera ?? null
+            );
             return;
         }
 
@@ -3249,7 +3441,7 @@
         input.closest('.crud-catalogo-alta')?.querySelector('[data-cat-agregar]')?.click();
     });
 
-    async function guardarRegistroCatalogo(clave, nombre, id, marca = null) {
+    async function guardarRegistroCatalogo(clave, nombre, id, marca = null, idCartera = null, idPuesto = null, idUsuarioCartera = null) {
         const cfg = configCatalogo(clave);
         /* La marca sólo viaja en el catálogo que la maneja (modelos) y cuando
            la columna existe. Al editar sin tocar la marca el backend conserva
@@ -3257,6 +3449,32 @@
         const cuerpo = { Nombre: nombre };
         if (cfg.conMarca && modelosTraenMarca()) {
             cuerpo.IdMarcaCelular = Number(marca) > 0 ? Number(marca) : null;
+        }
+        /* Coordinadores y gerentes: el alta es persona + cartera + rol. */
+        if (cfg.rol && !id) {
+            const cartera = Number(idCartera || 0);
+            if (!cartera) {
+                await alertaError('Falta la cartera',
+                    `Selecciona la cartera a la que pertenece ${cfg.etiqueta.toLowerCase() === 'gerente' ? 'el gerente' : 'el coordinador'}.`);
+                return;
+            }
+            cuerpo.IdCartera = cartera;
+        }
+        /* Usuarios asignados: la MISMA persona con su cartera y su rol. Al
+           editar se mueve la relación existente (IdUsuarioCartera), no se
+           crea otra, para no dejar renglones huérfanos ni duplicados. */
+        if (cfg.unificado) {
+            const cartera = Number(idCartera || 0);
+            if (!cartera) {
+                await alertaError('Falta la cartera', 'Selecciona la cartera a la que pertenece la persona.');
+                return;
+            }
+            cuerpo.IdCartera = cartera;
+            cuerpo.IdPuesto  = Number(idPuesto) > 0 ? Number(idPuesto) : null;
+            if (id) {
+                cuerpo.IdUsuarioAsignado = Number(id);
+                if (Number(idUsuarioCartera) > 0) cuerpo.IdUsuarioCartera = Number(idUsuarioCartera);
+            }
         }
         try {
             const res = id
@@ -3269,8 +3487,12 @@
                 return;
             }
             await cargarCatalogos();
+            if (cfg.rol) {
+                /* La relación persona-cartera cambió: se refresca el panel. */
+                await cargarResponsablesCarteras({ silencioso: true });
+            }
             pintarCatalogos();
-            toastExito(`${cfg.etiqueta} guardada`);
+            toastExito(res.mensaje || `${cfg.etiqueta} guardada`);
         } catch (err) {
             await alertaError('No se pudo guardar', err.message);
         }
@@ -3834,19 +4056,19 @@
     }
 
     /* ------------------------------------------------------------------
-       Teléfono: en pantalla 55-5424-4423, en la base 5554244423.
+       Teléfono: en pantalla 55 2324 3231, en la base 5523243231.
        js/telefono-formato.js es el único lugar donde vive esa diferencia;
        estas tres funciones sólo la usan (y degradan a sólo dígitos si el
        módulo no se cargó).
        ------------------------------------------------------------------ */
     const Tel = window.TelefonoFormato || null;
 
-    /** Cadena de 10 dígitos lista para el backend (acepta '55-5424-4423'). */
+    /** Cadena de 10 dígitos lista para el backend (acepta '55 2324 3231'). */
     function telPlano(valor) {
         return Tel ? Tel.plano(valor) : soloDigitos(valor);
     }
 
-    /** Cómo se muestra un número al usuario: '5554244423' → '55-5424-4423'. */
+    /** Cómo se muestra un número al usuario: '5523243231' → '55 2324 3231'. */
     function telVisible(valor) {
         return Tel ? Tel.formatear(valor) : soloDigitos(valor);
     }
@@ -3915,7 +4137,7 @@
         lineasLista.innerHTML = lineasFormulario.map((linea, i) => `
             <div class="cel-linea-fila" data-indice="${i}">
                 <input type="tel" class="cel-linea-numero" inputmode="numeric" maxlength="12"
-                       value="${escaparHTML(telVisible(linea.NoTelefono))}" placeholder="55-5424-4423"
+                       value="${escaparHTML(telVisible(linea.NoTelefono))}" placeholder="55 2324 3231"
                        aria-label="Número de la línea ${i + 1}">
                 <select class="cel-linea-compania" aria-label="Compañía de la línea ${i + 1}">
                     ${opcionesCompaniaLineaHTML(linea.IdCompaniaCelular)}
@@ -4190,9 +4412,11 @@
         const id = Number(idFirma);
         const puedeCorreo = Number.isInteger(id) && id > 0;
 
+        const nota = String(mensaje || '').trim();
         const resultado = await Swal.fire({
             title: 'Liga de firma',
             html: `<div class="swal-cat-form">
+                ${nota ? `<p class="cel-swal-nota">${escaparHTML(nota)}</p>` : ''}
                 <p>Comparte esta liga con el responsable del teléfono.</p>
                 <input id="swal-liga-firma" class="swal-cat-input" readonly
                        value="${escaparHTML(liga)}">
@@ -4229,26 +4453,14 @@
        CORREO DE LA LIGA DE FIRMA
        ---------------------------------------------------------
        El destinatario SIEMPRE lo escribe una persona: no se deduce del
-       catálogo ni del correo del responsable. El envío sale por la cuenta
-       configurada aquí (el Gmail de soporte); su contraseña queda cifrada
-       en el proceso principal (DPAPI) y no se vuelve a mostrar.
+       catálogo ni del correo del responsable (se puede mandar a cualquier
+       correo). La cuenta SALIENTE es fija y vive en el código: ver
+       CUENTA_FIJA en src/js/correo/credenciales-smtp.js (soporte7@coperva.com,
+       remitente «TI CELULARES»). Por eso esta pantalla ya no tiene formulario
+       de correo: si la contraseña de aplicación caduca o cambia la cuenta
+       maestra, se corrige en ese archivo.
        ========================================================= */
     const RE_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
-    /* Último estado leído del correo saliente (sin contraseña). */
-    let estadoCorreo = null;
-
-    async function leerEstadoCorreo() {
-        try {
-            const res = await window.api.celulares.estadoCorreo();
-            if (res && res.ok !== false) {
-                estadoCorreo = res;
-                return res;
-            }
-        } catch (_) { /* si falla se trata como "sin configurar" */ }
-        estadoCorreo = null;
-        return null;
-    }
 
     /* Correos escritos en un solo campo: separa por coma, punto y coma o
        salto de línea (el backend acepta exactamente lo mismo). */
@@ -4312,169 +4524,6 @@
             }
         });
         return resultado.isConfirmed ? String(resultado.value || '') : '';
-    }
-
-    /* Formulario del correo saliente. Se precarga con el preset de Gmail
-       (servidor y puerto ya puestos) porque es la cuenta que se usa.
-       Devuelve true sólo si el servidor respondió: guardar y probar. */
-    async function configurarCorreoDialogo() {
-        const estado = (await leerEstadoCorreo()) || {};
-        const presets = Array.isArray(estado.presets) ? estado.presets : [];
-        const gmail = presets.find(p => p.preset === 'gmail') || null;
-
-        const presetActual = estado.preset || (gmail ? 'gmail' : '');
-        const servidor  = estado.servidor || (gmail ? gmail.host : '');
-        const puerto    = estado.puerto || (gmail ? gmail.port : 587);
-        const seguro    = estado.configurado ? estado.seguro === true
-                                            : Boolean(gmail ? gmail.secure : true);
-        const usuario   = estado.usuario || estado.remitente || '';
-        const remitente = estado.remitente || '';
-        const nombre    = estado.nombreRemitente || 'Inventario de Equipos';
-        const ayudaGmail = gmail?.ayuda
-            || 'Crear una "Contraseña de aplicación" en la cuenta de Google '
-             + '(requiere verificación en dos pasos).';
-
-        const resultado = await Swal.fire({
-            title: 'Correo saliente',
-            html: `
-                <div class="cel-stock-form">
-                    <div class="cel-swal-nota">
-                        Es la cuenta desde la que salen las ligas de firma. La contraseña
-                        se guarda cifrada en esta computadora y no se vuelve a mostrar.
-                    </div>
-                    <label class="swal-cat-label" for="swal-correo-preset">Servidor conocido</label>
-                    <select id="swal-correo-preset" class="swal-cat-input">
-                        <option value="gmail">Gmail / Google Workspace (smtp.gmail.com)</option>
-                        <option value="">Otro servidor</option>
-                    </select>
-                    <p id="swal-correo-ayuda" class="cel-correo-ayuda" hidden>${escaparHTML(ayudaGmail)}</p>
-                    <label class="swal-cat-label" for="swal-correo-host">Servidor (SMTP) <span class="req">*</span></label>
-                    <input id="swal-correo-host" type="text" class="swal-cat-input" maxlength="255"
-                        autocomplete="off" placeholder="smtp.gmail.com" value="${escaparHTML(servidor)}">
-                    <label class="swal-cat-label" for="swal-correo-puerto">Puerto <span class="req">*</span></label>
-                    <input id="swal-correo-puerto" type="number" class="swal-cat-input" min="1" max="65535"
-                        step="1" value="${escaparHTML(puerto)}">
-                    <label class="cel-correo-check" for="swal-correo-secure">
-                        <input id="swal-correo-secure" type="checkbox" ${seguro ? 'checked' : ''}>
-                        <span>Conexión cifrada SSL (normalmente el puerto 465)</span>
-                    </label>
-                    <label class="swal-cat-label" for="swal-correo-user">Cuenta de correo (usuario) <span class="req">*</span></label>
-                    <input id="swal-correo-user" type="text" class="swal-cat-input" maxlength="255"
-                        autocomplete="off" placeholder="soporte7@coperva.com" value="${escaparHTML(usuario)}">
-                    <label class="swal-cat-label" for="swal-correo-pass">Contraseña de aplicación <span class="req">*</span></label>
-                    <input id="swal-correo-pass" type="password" class="swal-cat-input" maxlength="120"
-                        autocomplete="new-password"
-                        placeholder="${estado.configurado ? 'Déjala en blanco para conservar la guardada' : 'Las 16 letras que da Google'}">
-                    <label class="swal-cat-label" for="swal-correo-remitente">Remitente (lo que ve quien recibe)</label>
-                    <input id="swal-correo-remitente" type="text" class="swal-cat-input" maxlength="255"
-                        autocomplete="off" placeholder="soporte7@coperva.com" value="${escaparHTML(remitente)}">
-                    <label class="swal-cat-label" for="swal-correo-nombre">Nombre del remitente</label>
-                    <input id="swal-correo-nombre" type="text" class="swal-cat-input" maxlength="120"
-                        autocomplete="off" value="${escaparHTML(nombre)}">
-                    <div class="swal-cat-error" role="alert" hidden></div>
-                </div>`,
-            showCloseButton: true,
-            showCancelButton: true,
-            confirmButtonText: 'Guardar y probar',
-            cancelButtonText: 'Cancelar',
-            focusConfirm: false,
-            customClass: { popup: 'cl-confirm cel-stock-modal' },
-            didOpen: () => {
-                const selPreset = document.getElementById('swal-correo-preset');
-                const inpHost   = document.getElementById('swal-correo-host');
-                const inpPuerto = document.getElementById('swal-correo-puerto');
-                const chkSeguro = document.getElementById('swal-correo-secure');
-                const ayuda     = document.getElementById('swal-correo-ayuda');
-
-                if (selPreset) selPreset.value = presetActual || '';
-
-                const pintarAyuda = () => {
-                    if (!ayuda) return;
-                    ayuda.hidden = selPreset?.value !== 'gmail';
-                };
-                pintarAyuda();
-
-                /* Al elegir Gmail se rellenan servidor y puerto; el usuario
-                   todavía puede corregirlos a mano. */
-                selPreset?.addEventListener('change', () => {
-                    if (selPreset.value === 'gmail' && gmail) {
-                        if (inpHost) inpHost.value = gmail.host;
-                        if (inpPuerto) inpPuerto.value = String(gmail.port);
-                        if (chkSeguro) chkSeguro.checked = gmail.secure === true;
-                    }
-                    pintarAyuda();
-                });
-
-                document.getElementById('swal-correo-user')?.focus();
-            },
-            preConfirm: () => {
-                const valor = id => String(document.getElementById(id)?.value || '').trim();
-                const host = valor('swal-correo-host');
-                const puerto = Number(valor('swal-correo-puerto'));
-                const user = valor('swal-correo-user');
-                const pass = String(document.getElementById('swal-correo-pass')?.value || '').trim();
-                const remitenteNuevo = valor('swal-correo-remitente') || user;
-
-                if (!host) {
-                    marcarErrorSwal('Escribe el servidor de correo (por ejemplo smtp.gmail.com).');
-                    return false;
-                }
-                if (!Number.isInteger(puerto) || puerto < 1 || puerto > 65535) {
-                    marcarErrorSwal('El puerto debe ser un número entre 1 y 65535.');
-                    return false;
-                }
-                if (!user) {
-                    marcarErrorSwal('Escribe la cuenta de correo que va a enviar.');
-                    return false;
-                }
-                if (!pass && !estado.configurado) {
-                    marcarErrorSwal('Falta la contraseña de aplicación de la cuenta.');
-                    return false;
-                }
-                if (!RE_CORREO.test(remitenteNuevo)) {
-                    marcarErrorSwal('El remitente no tiene un formato de correo válido.');
-                    return false;
-                }
-                return {
-                    preset: valor('swal-correo-preset'),
-                    host,
-                    port: puerto,
-                    secure: Boolean(document.getElementById('swal-correo-secure')?.checked),
-                    user,
-                    password: pass,
-                    remitente: remitenteNuevo,
-                    nombreRemitente: valor('swal-correo-nombre') || 'Inventario de Equipos'
-                };
-            }
-        });
-
-        if (!resultado.isConfirmed) return false;
-
-        Swal.fire({
-            title: 'Probando el correo…',
-            text: 'Se conecta al servidor y valida la cuenta y la contraseña.',
-            allowOutsideClick: false,
-            allowEscapeKey: false,
-            showConfirmButton: false,
-            didOpen: () => Swal.showLoading()
-        });
-
-        let respuesta = null;
-        try {
-            respuesta = await window.api.celulares.configurarCorreo(resultado.value);
-        } catch (err) {
-            respuesta = { ok: false, mensaje: err.message };
-        }
-        Swal.close();
-        await leerEstadoCorreo();
-
-        if (!respuesta || respuesta.ok === false) {
-            await alertaError('No se guardó el correo',
-                mensajeDeError(respuesta, 'Revisa el servidor, la cuenta y la contraseña.'));
-            return false;
-        }
-        toastExito(respuesta.mensaje || 'Correo saliente configurado.');
-        return true;
     }
 
     /* ---------------------------------------------------------
@@ -4668,10 +4717,11 @@
         return true;
     }
 
-    /* Envía la liga ya con el destinatario elegido. Si el correo no está
-       configurado se abre el formulario y, al guardarlo, se reintenta sin
-       volver a preguntar la dirección. */
-    async function enviarLigaCorreo(idFirma, destino, reintento = false) {
+    /* Envía la liga ya con el destinatario elegido. La cuenta saliente está
+       fija en el código (ver CUENTA_FIJA en src/js/correo/credenciales-smtp.js):
+       si el servidor rechaza la contraseña, se avisa y se corrige ahí, no en
+       un formulario de esta pantalla. */
+    async function enviarLigaCorreo(idFirma, destino) {
         let respuesta = null;
         try {
             respuesta = await window.api.celulares.enviarFirmaCorreo(idFirma, destino);
@@ -4683,10 +4733,12 @@
             toastExito(respuesta.mensaje || 'Liga enviada.');
             return true;
         }
-        if (respuesta && respuesta.faltaConfigurar && !reintento) {
-            const configurado = await configurarCorreoDialogo();
-            if (!configurado) return false;
-            return enviarLigaCorreo(idFirma, destino, true);
+        if (respuesta && respuesta.faltaConfigurar) {
+            await alertaError('No se pudo enviar el correo',
+                (respuesta.mensaje || 'La cuenta saliente no está configurada.')
+                + ' La cuenta de envío está fija en el código: revisa CUENTA_FIJA en '
+                + 'src/js/correo/credenciales-smtp.js.');
+            return false;
         }
         await alertaError('No se pudo enviar el correo',
             mensajeDeError(respuesta, 'Inténtalo de nuevo.'));
@@ -4704,6 +4756,63 @@
         if (!destino) return;
 
         await enviarLigaCorreo(id, destino);
+    }
+
+    /* Si la responsiva YA estaba firmada, el backend contesta
+       { requiereMotivo: true } con el folio, la fecha, quién firmó y los
+       cambios detectados. Aquí se pide el motivo y se reintenta: sin motivo no
+       se vuelve a firmar, y lo que se escriba queda en el historial (auditoría). */
+    async function pedirMotivoRefirma(res) {
+        const cambios = Array.isArray(res?.cambios) ? res.cambios : [];
+        const lista = cambios.length
+            ? '<ul class="cel-refirma-cambios">'
+                + cambios.map(c => {
+                    /* El backend puede mandar el nombre del campo tal cual o el
+                       renglón del historial (Campo/ValorAntes/ValorDespues). */
+                    if (typeof c === 'string') return `<li><strong>${escaparHTML(c)}</strong></li>`;
+                    return `<li><strong>${escaparHTML(c.Campo || 'Cambio')}</strong>: `
+                        + `${escaparHTML(c.ValorAntes || '—')} → ${escaparHTML(c.ValorDespues || '—')}</li>`;
+                }).join('')
+                + '</ul>'
+            : '';
+        const ficha = [
+            res?.folio ? `Folio ${escaparHTML(res.folio)}` : null,
+            res?.fechaFirma ? `firmada el ${escaparHTML(res.fechaFirma)}` : null,
+            res?.firmante ? `por ${escaparHTML(res.firmante)}` : null
+        ].filter(Boolean).join(' · ');
+
+        const resultado = await Swal.fire({
+            title: 'Volver a firmar la responsiva',
+            html: `
+                <div class="cel-stock-form">
+                    <div class="cel-swal-nota">
+                        Esta responsiva ya está firmada${ficha ? ` (${ficha})` : ''} y el teléfono
+                        no ha cambiado desde entonces. Para firmarla otra vez hay que dejar
+                        escrito por qué: el motivo queda en el historial del teléfono.
+                    </div>
+                    ${lista}
+                    <label class="swal-cat-label" for="swal-refirma-motivo">Motivo de la nueva firma <span class="req">*</span></label>
+                    <textarea id="swal-refirma-motivo" class="swal-cat-input" rows="3" maxlength="400"
+                        placeholder="Ej. firmó quien no era; se capturó mal el puesto del responsable"></textarea>
+                    <div class="swal-cat-error" role="alert" hidden></div>
+                </div>`,
+            showCancelButton: true,
+            confirmButtonText: 'Volver a solicitar',
+            cancelButtonText: 'Cancelar',
+            focusConfirm: false,
+            customClass: { popup: 'cl-confirm cel-stock-modal' },
+            didOpen: () => document.getElementById('swal-refirma-motivo')?.focus(),
+            preConfirm: () => {
+                const motivo = String(document.getElementById('swal-refirma-motivo')?.value || '').trim();
+                if (!motivo) {
+                    marcarErrorSwal('Escribe el motivo por el que se vuelve a firmar.');
+                    document.getElementById('swal-refirma-motivo')?.focus();
+                    return false;
+                }
+                return motivo;
+            }
+        });
+        return resultado.isConfirmed ? String(resultado.value || '') : '';
     }
 
     /* La firma se pide SIEMPRE desde la fila del listado (recibe el Id): el
@@ -4728,7 +4837,13 @@
         if (!confirmacion.isConfirmed) return;
 
         try {
-            const res = await window.api.celulares.solicitarFirma(id, {});
+            let res = await window.api.celulares.solicitarFirma(id, {});
+            /* Ya estaba firmada: se pide el motivo y se reintenta con él. */
+            if (res && res.ok === false && res.requiereMotivo) {
+                const motivo = await pedirMotivoRefirma(res);
+                if (!motivo) return;
+                res = await window.api.celulares.solicitarFirma(id, { MotivoRefirma: motivo });
+            }
             if (!res || res.ok === false) {
                 await alertaError('No se pudo solicitar la firma',
                     mensajeDeError(res, 'Inténtalo de nuevo.'));
@@ -4771,14 +4886,6 @@
             await alertaError('No se pudo cancelar', err.message);
         }
     }
-
-    /* Botón "Correo saliente": configura la cuenta desde la que se manda la
-       liga (Gmail de soporte). También se abre solo cuando se intenta enviar
-       y todavía no hay nada configurado. */
-    btnConfigCorreo?.addEventListener('click', evento => {
-        evento.preventDefault();
-        configurarCorreoDialogo();
-    });
 
     /* Botón "Página de firma": en qué carpeta del hosting quedaron
        FirmaCelular.html y firma.aspx. Se puede probar antes de guardar. */
@@ -4910,7 +5017,7 @@
 
         if (inpFechaAsig) inpFechaAsig.value = hoyISO();
 
-        /* Los dos campos de teléfono se ven 55-5424-4423 y viajan planos. */
+        /* Los dos campos de teléfono se ven 55 2324 3231 y viajan planos. */
         telEnganchar(inpTelefono, inpTelAnterior);
         /* Los IMEI se capturan a mano: sólo números y con tope de 17. */
         engancharImei(inpImei1, inpImei2);

@@ -494,6 +494,659 @@ function tipoSql(tipo, longitud) {
 }
 
 /* =========================================================
+   USUARIOS ASIGNADOS = PERSONA + CARTERA + ROL
+   ---------------------------------------------------------
+   El catálogo "Usuarios asignados" es el ÚNICO lugar donde se dan de
+   alta las personas del organigrama, y desde aquí mismo se captura la
+   cartera que atienden y el rol que tienen en ella. Es el mismo dato
+   que consumen Activo Fijo, Celulares (y su alta por USB) y Responsivas:
+
+       dbo.ActivoFijoUsuariosAsignados  → la PERSONA (una sola vez)
+       dbo.ActivoFijoPuestos            → el ROL (agente, gerente, ...)
+       dbo.ActivoFijoUsuariosCarteras   → persona + cartera + rol
+
+   Antes cada módulo escribía su propia versión (dos catálogos de rol y
+   una tabla puente en Celulares) y la misma persona acababa con dos Id
+   distintos. La escritura se concentra AQUÍ: los módulos sólo llaman a
+   crear/actualizar/eliminar de este catálogo, así que no puede volver a
+   dispersarse el dato.
+   ========================================================= */
+const TABLA_USUARIOS_ASIGNADOS = 'ActivoFijoUsuariosAsignados';
+const TABLA_USUARIOS_CARTERAS  = 'ActivoFijoUsuariosCarteras';
+
+/* Id opcional: cualquier cosa que no sea un entero positivo se toma como
+   "sin valor" (los <select> mandan '' cuando no hay elección). */
+function enteroPositivo(valor) {
+    const n = Number(valor);
+    return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function textoLimpio(valor) {
+    return typeof valor === 'string' ? valor.trim() : '';
+}
+
+/* ¿Está aplicada la relación persona-cartera? Sin ella el catálogo sigue
+   funcionando como lista de nombres (degradación limpia, igual que el
+   resto de los catálogos que dependen de un script). */
+async function usuariosCarterasDisponible() {
+    return tablaExiste(TABLA_USUARIOS_CARTERAS);
+}
+
+/* Id del ROL en ActivoFijoPuestos por su nombre; si todavía no existe se
+   crea, porque un catálogo a medias no debe impedir dar de alta a la
+   persona. */
+async function idPuestoPorRol(rol) {
+    const nombre = textoLimpio(rol).toUpperCase();
+    if (!nombre) return null;
+    const pool = await getPool();
+    const buscar = await pool.request()
+        .input('Rol', sql.NVarChar(100), nombre)
+        .query(`SELECT MIN(IdPuesto) AS Id
+                FROM dbo.ActivoFijoPuestos
+                WHERE UPPER(LTRIM(RTRIM(Nombre))) = @Rol AND Activo = 1`);
+    const existente = buscar.recordset[0] && buscar.recordset[0].Id;
+    if (existente) return existente;
+    const ins = await pool.request()
+        .input('Rol', sql.NVarChar(100), nombre)
+        .query(`INSERT INTO dbo.ActivoFijoPuestos (Nombre)
+                OUTPUT INSERTED.IdPuesto AS Id
+                VALUES (@Rol)`);
+    return (ins.recordset[0] && ins.recordset[0].Id) || null;
+}
+
+/* Persona por nombre, sin distinguir mayúsculas ni espacios sobrantes.
+   Si ya existe se reutiliza (y se reactiva si estaba dada de baja): así
+   "alta del usuario" y "asignación a su cartera" son el mismo paso y la
+   misma persona nunca se duplica con dos Id. */
+async function idPersonaPorNombre(nombre, { crear = true } = {}) {
+    const buscado = textoLimpio(nombre);
+    if (!buscado) return null;
+    const pool = await getPool();
+    const buscar = await pool.request()
+        .input('Nombre', sql.NVarChar(200), buscado)
+        .query(`SELECT TOP (1) IdUsuarioAsignado AS Id
+                FROM dbo.${TABLA_USUARIOS_ASIGNADOS}
+                WHERE UPPER(LTRIM(RTRIM(Nombre))) = UPPER(LTRIM(RTRIM(@Nombre)))
+                ORDER BY Activo DESC, IdUsuarioAsignado`);
+    const existente = buscar.recordset[0] && buscar.recordset[0].Id;
+    if (existente) {
+        await pool.request()
+            .input('Id', sql.Int, existente)
+            .query(`UPDATE dbo.${TABLA_USUARIOS_ASIGNADOS} SET Activo = 1
+                    WHERE IdUsuarioAsignado = @Id AND Activo = 0`);
+        return existente;
+    }
+    if (!crear) return null;
+    const ins = await pool.request()
+        .input('Nombre', sql.NVarChar(200), buscado)
+        .query(`INSERT INTO dbo.${TABLA_USUARIOS_ASIGNADOS} (Nombre)
+                OUTPUT INSERTED.IdUsuarioAsignado AS Id
+                VALUES (@Nombre)`);
+    return (ins.recordset[0] && ins.recordset[0].Id) || null;
+}
+
+/* Lectura del catálogo: UN renglón por persona, con la cartera y el rol
+   de su relación principal. Se publica además cuántas carteras atiende
+   (Carteras / CarterasTexto) para que la pantalla pueda avisar cuando
+   alguien no cabe en un solo renglón. */
+async function listarUsuariosAsignados(filtros = {}) {
+    const pool = await getPool();
+    const conCarteras = await usuariosCarterasDisponible();
+
+    let where = 'WHERE ua.Activo = 1';
+    if (filtros.soloEliminados) where = 'WHERE ua.Activo = 0';
+    else if (filtros.incluirInactivos) where = '';
+
+    const orden = filtros.incluirInactivos
+        ? 'ua.Activo DESC, ua.Nombre'
+        : 'ua.Nombre';
+
+    if (!conCarteras) {
+        const simple = await pool.request().query(`
+            /* Se publica el Id con los dos nombres que usan las pantallas:
+               "Id" (listas y buscadores) y "IdUsuarioAsignado" (la clave del
+               catálogo en los CRUD de Activo Fijo y Responsivas). */
+            SELECT ua.IdUsuarioAsignado AS Id, ua.IdUsuarioAsignado, ua.Nombre, ua.Activo,
+                   CAST(NULL AS INT)           AS IdUsuarioCartera,
+                   CAST(NULL AS INT)           AS IdCartera,
+                   CAST(NULL AS NVARCHAR(100)) AS Cartera,
+                   CAST(NULL AS INT)           AS IdPuesto,
+                   CAST(NULL AS NVARCHAR(100)) AS Rol,
+                   CAST(NULL AS NVARCHAR(150)) AS Correo,
+                   CAST(0 AS INT)              AS Carteras,
+                   CAST(NULL AS NVARCHAR(4000)) AS CarterasTexto
+            FROM dbo.${TABLA_USUARIOS_ASIGNADOS} ua
+            ${where}
+            ORDER BY ${orden}`);
+        return simple.recordset;
+    }
+
+    const r = await pool.request().query(`
+        SELECT ua.IdUsuarioAsignado AS Id,
+               ua.IdUsuarioAsignado,
+               ua.Nombre,
+               ua.Activo,
+               uc.IdUsuarioCartera,
+               ca.IdCartera,
+               ca.Nombre AS Cartera,
+               p.IdPuesto,
+               p.Nombre  AS Rol,
+               uc.Correo,
+               cuenta.Carteras,
+               cuenta.CarterasTexto
+        FROM dbo.${TABLA_USUARIOS_ASIGNADOS} ua
+        OUTER APPLY (
+            SELECT TOP (1) x.IdUsuarioCartera, x.IdCartera, x.IdPuesto, x.Correo
+            FROM dbo.${TABLA_USUARIOS_CARTERAS} x
+            WHERE x.IdUsuarioAsignado = ua.IdUsuarioAsignado AND x.Activo = 1
+            ORDER BY x.Predeterminada DESC, x.IdUsuarioCartera
+        ) uc
+        LEFT JOIN dbo.ActivoFijoCarteras ca ON ca.IdCartera = uc.IdCartera
+        LEFT JOIN dbo.ActivoFijoPuestos  p  ON p.IdPuesto  = uc.IdPuesto
+        OUTER APPLY (
+            SELECT COUNT(*) AS Carteras,
+                   STRING_AGG(c2.Nombre, N', ') AS CarterasTexto
+            FROM dbo.${TABLA_USUARIOS_CARTERAS} x2
+            INNER JOIN dbo.ActivoFijoCarteras c2 ON c2.IdCartera = x2.IdCartera
+            WHERE x2.IdUsuarioAsignado = ua.IdUsuarioAsignado AND x2.Activo = 1
+        ) cuenta
+        ${where}
+        ORDER BY ${orden}`);
+    return r.recordset;
+}
+
+/* Los dos roles fijos de una cartera en el organigrama. */
+const ROLES_CARTERA = { gerente: 'GERENTE', coordinador: 'COORDINADOR' };
+
+/* Escritura de UNA relación persona ↔ cartera ↔ rol (el MERGE y la
+   limpieza de la "predeterminada"). Recibe la fábrica de peticiones para
+   que la operación pueda correr dentro de una transacción cuando es
+   compuesta (por ejemplo, gerente + coordinador de una cartera). */
+async function escribirRelacion(nuevaPeticion, datos) {
+    const { idPersona, idCartera, idPuesto, correo, predeterminada, origen } = datos;
+
+    /* A lo más una cartera predeterminada por persona (índice filtrado de
+       la tabla): primero se limpian las demás. */
+    if (predeterminada) {
+        await nuevaPeticion()
+            .input('IdUsuarioAsignado', sql.Int, idPersona)
+            .input('IdCartera',         sql.Int, idCartera)
+            .query(`UPDATE dbo.${TABLA_USUARIOS_CARTERAS}
+                    SET Predeterminada = 0
+                    WHERE IdUsuarioAsignado = @IdUsuarioAsignado
+                      AND IdCartera <> @IdCartera
+                      AND Predeterminada = 1`);
+    }
+
+    const guardado = await nuevaPeticion()
+        .input('IdUsuarioAsignado', sql.Int, idPersona)
+        .input('IdCartera',         sql.Int, idCartera)
+        .input('IdPuesto',          sql.Int, idPuesto)
+        .input('Correo',            sql.NVarChar(150), correo)
+        .input('Predeterminada',    sql.Bit, predeterminada)
+        .input('Origen',            sql.NVarChar(20), origen)
+        .query(`
+            MERGE dbo.${TABLA_USUARIOS_CARTERAS} AS destino
+            USING (SELECT @IdUsuarioAsignado AS IdUsuarioAsignado,
+                          @IdCartera         AS IdCartera) AS origen
+               ON destino.IdUsuarioAsignado = origen.IdUsuarioAsignado
+              AND destino.IdCartera         = origen.IdCartera
+            WHEN MATCHED THEN
+                UPDATE SET IdPuesto          = @IdPuesto,
+                           Correo            = COALESCE(@Correo, destino.Correo),
+                           Predeterminada    = CASE WHEN @Predeterminada = 1 THEN 1
+                                                    ELSE destino.Predeterminada END,
+                           Activo            = 1,
+                           Origen            = @Origen,
+                           FechaModificacion = SYSDATETIME()
+            WHEN NOT MATCHED THEN
+                INSERT (IdUsuarioAsignado, IdCartera, IdPuesto, Correo,
+                        Predeterminada, Activo, Origen)
+                VALUES (@IdUsuarioAsignado, @IdCartera, @IdPuesto, @Correo,
+                        @Predeterminada, 1, @Origen)
+            OUTPUT INSERTED.IdUsuarioCartera AS Id;
+        `);
+    return (guardado.recordset[0] && guardado.recordset[0].Id) || null;
+}
+
+/* Vaciar un rol de una cartera: deja esa casilla sin ocupante (quien la
+   tuviera deja de tenerla). Es la operación complementaria de
+   asignarPersonaCartera y la usa la pantalla "gerente y coordinador por
+   cartera" cuando un combo se guarda vacío. */
+async function retirarRolCartera(idCartera, idPuesto) {
+    const idCar = enteroPositivo(idCartera);
+    const idPue = enteroPositivo(idPuesto);
+    if (!idCar || !idPue) return 0;
+    const pool = await getPool();
+    const r = await pool.request()
+        .input('IdCartera', sql.Int, idCar)
+        .input('IdPuesto',  sql.Int, idPue)
+        .query(`UPDATE dbo.${TABLA_USUARIOS_CARTERAS}
+                SET Activo = 0, FechaModificacion = SYSDATETIME()
+                WHERE IdCartera = @IdCartera AND IdPuesto = @IdPuesto AND Activo = 1`);
+    return r.rowsAffected[0] || 0;
+}
+
+/* Retirar a UNA persona de un rol: se queda en el catálogo (puede tener
+   otros roles) pero deja de ocupar ese puesto en todas sus carteras. */
+async function retirarRolPersona(idPersona, rol) {
+    const idPer = enteroPositivo(idPersona);
+    if (!idPer) return 0;
+    const pool = await getPool();
+    const idPuesto = await idPuestoPorRol(rol);
+    if (!idPuesto) return 0;
+    const r = await pool.request()
+        .input('Id',       sql.Int, idPer)
+        .input('IdPuesto', sql.Int, idPuesto)
+        .query(`UPDATE dbo.${TABLA_USUARIOS_CARTERAS}
+                SET Activo = 0, FechaModificacion = SYSDATETIME()
+                WHERE IdUsuarioAsignado = @Id AND IdPuesto = @IdPuesto AND Activo = 1`);
+    return r.rowsAffected[0] || 0;
+}
+
+/* =========================================================
+   ASIGNAR PERSONA ↔ CARTERA ↔ ROL (una sola implementación)
+   ---------------------------------------------------------
+   Es la operación que usan el catálogo (los tres módulos), el alta
+   rápida del formulario y la pantalla de gerente/coordinador por
+   cartera. Si la persona ya existe se reutiliza; si la relación
+   (persona, cartera) ya existe se actualiza su rol.
+   ========================================================= */
+async function asignarPersonaCartera(datos) {
+    const idCartera = enteroPositivo(datos && datos.IdCartera);
+    if (!idCartera) {
+        return { ok: false, mensaje: 'Selecciona la cartera a la que pertenece la persona.' };
+    }
+
+    try {
+        if (!(await usuariosCarterasDisponible())) {
+            return {
+                ok: false,
+                mensaje: 'Falta la relación persona-cartera. Ejecuta scripts/activo-fijo-usuarios-carteras.sql.'
+            };
+        }
+
+        const pool = await getPool();
+
+        const cartera = await pool.request()
+            .input('IdCartera', sql.Int, idCartera)
+            .query('SELECT Nombre FROM dbo.ActivoFijoCarteras WHERE IdCartera = @IdCartera');
+        if (!cartera.recordset.length) {
+            return { ok: false, mensaje: 'La cartera ya no existe en el catálogo.' };
+        }
+        const nombreCartera = cartera.recordset[0].Nombre;
+
+        /* El rol puede llegar como Id de ActivoFijoPuestos o como nombre
+           (GERENTE, COORDINADOR, AGENTE...). Es opcional: hay personas que
+           se capturan sin rol y se completa después. */
+        let idPuesto = enteroPositivo(datos.IdPuesto);
+        if (idPuesto) {
+            const puesto = await pool.request()
+                .input('IdPuesto', sql.Int, idPuesto)
+                .query('SELECT Nombre FROM dbo.ActivoFijoPuestos WHERE IdPuesto = @IdPuesto');
+            if (!puesto.recordset.length) {
+                return { ok: false, mensaje: 'El rol elegido ya no existe en el catálogo de puestos.' };
+            }
+        } else {
+            idPuesto = await idPuestoPorRol(datos.Rol);
+        }
+
+        let idPersona = enteroPositivo(datos.IdUsuarioAsignado);
+        if (!idPersona) idPersona = await idPersonaPorNombre(datos.Nombre);
+        if (!idPersona) {
+            return { ok: false, mensaje: 'Escribe el nombre de la persona.' };
+        }
+
+        const predeterminada = datos.Predeterminada ? 1 : 0;
+        const correo = textoLimpio(datos.Correo) || null;
+        const origen = textoLimpio(datos.Origen) || 'manual';
+
+        const tx = new sql.Transaction(pool);
+        await tx.begin();
+        let idUsuarioCartera = null;
+        try {
+            idUsuarioCartera = await escribirRelacion(() => new sql.Request(tx), {
+                idPersona, idCartera, idPuesto, correo, predeterminada, origen
+            });
+            await tx.commit();
+        } catch (error) {
+            await tx.rollback();
+            throw error;
+        }
+
+        const persona = await pool.request()
+            .input('Id', sql.Int, idPersona)
+            .query(`SELECT Nombre FROM dbo.${TABLA_USUARIOS_ASIGNADOS} WHERE IdUsuarioAsignado = @Id`);
+        const nombrePersona = (persona.recordset[0] && persona.recordset[0].Nombre)
+            || textoLimpio(datos.Nombre);
+
+        const nombreRol = idPuesto
+            ? (await pool.request().input('IdPuesto', sql.Int, idPuesto)
+                .query('SELECT Nombre FROM dbo.ActivoFijoPuestos WHERE IdPuesto = @IdPuesto')
+              ).recordset.map(f => f.Nombre)[0]
+            : '';
+
+        return {
+            ok: true,
+            mensaje: `${nombrePersona} quedó asignado a la cartera "${nombreCartera}"` +
+                     (nombreRol ? ` como ${nombreRol}.` : '.'),
+            id: idPersona,
+            IdUsuarioAsignado: idPersona,
+            IdCartera: idCartera,
+            IdPuesto: idPuesto,
+            IdUsuarioCartera: idUsuarioCartera
+        };
+    } catch (err) {
+        return { ok: false, mensaje: 'Error al asignar la persona a la cartera: ' + err.message };
+    }
+}
+
+/* =========================================================
+   GERENTE Y COORDINADOR POR CARTERA
+   ---------------------------------------------------------
+   Una cartera tiene UN gerente y UN coordinador. Es la misma relación
+   persona ↔ cartera ↔ rol del catálogo, así que se guarda con la misma
+   implementación (escribirRelacion) y en UNA sola transacción: los dos
+   combos de la pantalla nunca pueden quedar a medias.
+   ========================================================= */
+async function asignarResponsablesCartera(datos) {
+    const datosOk = datos || {};
+    const idCartera = enteroPositivo(datosOk.IdCartera);
+    if (!idCartera) {
+        return { ok: false, mensaje: 'Selecciona la cartera que vas a configurar.' };
+    }
+    const idGerente     = enteroPositivo(datosOk.IdGerenteCelular ?? datosOk.IdGerente);
+    const idCoordinador = enteroPositivo(datosOk.IdCoordinadorCelular ?? datosOk.IdCoordinador);
+    if (idGerente && idGerente === idCoordinador) {
+        return {
+            ok: false,
+            mensaje: 'La misma persona no puede ser gerente y coordinador de la misma cartera: elige a dos personas distintas.'
+        };
+    }
+
+    try {
+        if (!(await usuariosCarterasDisponible())) {
+            return {
+                ok: false,
+                mensaje: 'Falta la relación persona-cartera. Ejecuta scripts/activo-fijo-usuarios-carteras.sql.'
+            };
+        }
+        const pool = await getPool();
+        const cartera = await pool.request()
+            .input('IdCartera', sql.Int, idCartera)
+            .query('SELECT Nombre FROM dbo.ActivoFijoCarteras WHERE IdCartera = @IdCartera');
+        if (!cartera.recordset.length) {
+            return { ok: false, mensaje: 'La cartera ya no existe en el catálogo.' };
+        }
+        const nombreCartera = cartera.recordset[0].Nombre;
+
+        const idRolGerente     = await idPuestoPorRol(ROLES_CARTERA.gerente);
+        const idRolCoordinador = await idPuestoPorRol(ROLES_CARTERA.coordinador);
+        const origen = textoLimpio(datosOk.Origen) || 'celulares';
+
+        const tx = new sql.Transaction(pool);
+        await tx.begin();
+        try {
+            const nuevaPeticion = () => new sql.Request(tx);
+            /* Sin persona el rol queda vacío: se retira a quien lo tuviera. */
+            const ocupar = async (idPersona, idPuesto) => {
+                if (!idPersona) {
+                    await nuevaPeticion()
+                        .input('IdCartera', sql.Int, idCartera)
+                        .input('IdPuesto',  sql.Int, idPuesto)
+                        .query(`UPDATE dbo.${TABLA_USUARIOS_CARTERAS}
+                                SET Activo = 0, FechaModificacion = SYSDATETIME()
+                                WHERE IdCartera = @IdCartera AND IdPuesto = @IdPuesto AND Activo = 1`);
+                    return;
+                }
+                await escribirRelacion(nuevaPeticion, {
+                    idPersona,
+                    idCartera,
+                    idPuesto,
+                    correo: null,
+                    predeterminada: 0,
+                    origen
+                });
+            };
+            await ocupar(idGerente, idRolGerente);
+            await ocupar(idCoordinador, idRolCoordinador);
+            await tx.commit();
+        } catch (error) {
+            await tx.rollback();
+            throw error;
+        }
+
+        return {
+            ok: true,
+            mensaje: `Responsables de la cartera "${nombreCartera}" guardados correctamente.`
+        };
+    } catch (err) {
+        return { ok: false, mensaje: 'Error al guardar los responsables: ' + err.message };
+    }
+}
+
+/* Lectura: una cartera activa por renglón con su gerente y su coordinador
+   (null si todavía no tienen). Los Id que publica son IdUsuarioAsignado
+   —la persona—, no Ids de catálogo. */
+async function responsablesPorCartera() {
+    const pool = await getPool();
+    if (!(await usuariosCarterasDisponible())) {
+        const simple = await pool.request().query(`
+            SELECT IdCartera AS IdCartera, Nombre AS Cartera
+            FROM dbo.ActivoFijoCarteras
+            WHERE Activo = 1
+            ORDER BY Nombre`);
+        return simple.recordset.map(c => ({
+            ...c,
+            IdGerenteCelular: null,
+            Gerente: null,
+            IdCoordinadorCelular: null,
+            Coordinador: null,
+            Instalado: false
+        }));
+    }
+    const r = await pool.request().query(`
+        SELECT ca.IdCartera AS IdCartera,
+               ca.Nombre    AS Cartera,
+               ger.IdUsuarioAsignado AS IdGerenteCelular,
+               ger.Persona           AS Gerente,
+               coo.IdUsuarioAsignado AS IdCoordinadorCelular,
+               coo.Persona           AS Coordinador
+        FROM dbo.ActivoFijoCarteras ca
+        OUTER APPLY (
+            SELECT TOP (1) uc.IdUsuarioAsignado, ua.Nombre AS Persona
+            FROM dbo.${TABLA_USUARIOS_CARTERAS} uc
+            INNER JOIN dbo.${TABLA_USUARIOS_ASIGNADOS} ua ON ua.IdUsuarioAsignado = uc.IdUsuarioAsignado
+            INNER JOIN dbo.ActivoFijoPuestos p            ON p.IdPuesto          = uc.IdPuesto
+            WHERE uc.IdCartera = ca.IdCartera AND uc.Activo = 1 AND ua.Activo = 1
+              AND UPPER(LTRIM(RTRIM(p.Nombre))) = N'${ROLES_CARTERA.gerente}'
+            ORDER BY uc.Predeterminada DESC, ua.Nombre
+        ) ger
+        OUTER APPLY (
+            SELECT TOP (1) uc.IdUsuarioAsignado, ua.Nombre AS Persona
+            FROM dbo.${TABLA_USUARIOS_CARTERAS} uc
+            INNER JOIN dbo.${TABLA_USUARIOS_ASIGNADOS} ua ON ua.IdUsuarioAsignado = uc.IdUsuarioAsignado
+            INNER JOIN dbo.ActivoFijoPuestos p            ON p.IdPuesto          = uc.IdPuesto
+            WHERE uc.IdCartera = ca.IdCartera AND uc.Activo = 1 AND ua.Activo = 1
+              AND UPPER(LTRIM(RTRIM(p.Nombre))) = N'${ROLES_CARTERA.coordinador}'
+            ORDER BY uc.Predeterminada DESC, ua.Nombre
+        ) coo
+        WHERE ca.Activo = 1
+        ORDER BY ca.Nombre`);
+    return r.recordset.map(fila => ({ ...fila, Instalado: true }));
+}
+
+/* Renombrar a la persona: el nombre vive UNA sola vez y se refleja en
+   todas sus carteras, en los equipos y en las responsivas. */
+async function renombrarPersona(idPersona, nombre) {
+    const buscado = textoLimpio(nombre);
+    if (!buscado) return { ok: false, mensaje: 'El nombre de la persona es obligatorio.' };
+    const pool = await getPool();
+    const dup = await pool.request()
+        .input('Nombre', sql.NVarChar(200), buscado)
+        .input('Id',     sql.Int, idPersona)
+        .query(`SELECT TOP (1) Nombre FROM dbo.${TABLA_USUARIOS_ASIGNADOS}
+                WHERE UPPER(LTRIM(RTRIM(Nombre))) = UPPER(LTRIM(RTRIM(@Nombre)))
+                  AND IdUsuarioAsignado <> @Id AND Activo = 1`);
+    if (dup.recordset.length) {
+        return { ok: false, mensaje: `Ya existe otra persona activa con Nombre = "${buscado}".` };
+    }
+    const res = await pool.request()
+        .input('Nombre', sql.NVarChar(200), buscado)
+        .input('Id',     sql.Int, idPersona)
+        .query(`UPDATE dbo.${TABLA_USUARIOS_ASIGNADOS} SET Nombre = @Nombre
+                WHERE IdUsuarioAsignado = @Id`);
+    if (!res.rowsAffected[0]) return { ok: false, mensaje: 'La persona ya no existe.' };
+    return { ok: true };
+}
+
+/* Alta desde el catálogo: persona (reutilizada si ya existe) + cartera +
+   rol en un solo paso. La cartera es obligatoria para que nadie quede
+   suelto; el rol puede completarse después. */
+async function crearUsuarioAsignado(datos) {
+    const nombre = textoLimpio(datos && datos.Nombre);
+    if (!nombre) return { ok: false, mensaje: 'El nombre de la persona es obligatorio.' };
+
+    const idCartera = enteroPositivo(datos && datos.IdCartera);
+    if (idCartera) {
+        return asignarPersonaCartera({
+            Nombre:          nombre,
+            IdCartera:       idCartera,
+            IdPuesto:        datos.IdPuesto,
+            Rol:             datos.Rol,
+            Correo:          datos.Correo,
+            Predeterminada:  datos.Predeterminada,
+            Origen:          datos.Origen || 'manual'
+        });
+    }
+
+    try {
+        const idPersona = await idPersonaPorNombre(nombre);
+        if (!idPersona) return { ok: false, mensaje: 'No se pudo dar de alta a la persona.' };
+        return {
+            ok: true,
+            id: idPersona,
+            IdUsuarioAsignado: idPersona,
+            mensaje: `${nombre} se agregó al catálogo de usuarios asignados. ` +
+                     'Captura su cartera y su rol para que quede en el organigrama.'
+        };
+    } catch (err) {
+        return { ok: false, mensaje: 'Error al crear: ' + err.message };
+    }
+}
+
+/* Edición desde el catálogo. Acepta:
+   - { Nombre }                          → renombrar a la persona
+   - { IdCartera, IdPuesto|Rol, Correo } → mover/actualizar la relación
+     indicada por IdUsuarioCartera (o crear la relación si aún no existe). */
+async function actualizarUsuarioAsignado(id, datos) {
+    try {
+        const pool = await getPool();
+        const idUsuarioCartera = enteroPositivo(datos && datos.IdUsuarioCartera);
+        const idCartera        = enteroPositivo(datos && datos.IdCartera);
+        const nombre           = textoLimpio(datos && datos.Nombre);
+
+        if (!idUsuarioCartera && !idCartera && !nombre) {
+            return { ok: false, mensaje: 'No hay campos para actualizar.' };
+        }
+
+        /* ¿De qué persona estamos hablando? */
+        let idPersona = enteroPositivo(datos && datos.IdUsuarioAsignado);
+        if (!idPersona && idUsuarioCartera) {
+            const fila = await pool.request()
+                .input('Id', sql.Int, idUsuarioCartera)
+                .query(`SELECT IdUsuarioAsignado FROM dbo.${TABLA_USUARIOS_CARTERAS}
+                        WHERE IdUsuarioCartera = @Id`);
+            idPersona = fila.recordset[0] && fila.recordset[0].IdUsuarioAsignado;
+        }
+        if (!idPersona) idPersona = enteroPositivo(id);
+
+        if (nombre && idPersona) {
+            const renombrado = await renombrarPersona(idPersona, nombre);
+            if (renombrado.ok === false) return renombrado;
+        }
+
+        if (!idCartera) {
+            return { ok: true, mensaje: 'Registro actualizado correctamente.' };
+        }
+
+        /* Cambiar cartera o rol de una relación existente: se MUEVE el
+           renglón en lugar de crear otro, para no dejar asignaciones
+           huérfanas ni duplicar a la persona en la misma cartera. */
+        if (idUsuarioCartera && idPersona) {
+            if (!(await usuariosCarterasDisponible())) {
+                return { ok: false, mensaje: 'Falta la relación persona-cartera. Ejecuta scripts/activo-fijo-usuarios-carteras.sql.' };
+            }
+            const choque = await pool.request()
+                .input('Id',     sql.Int, idUsuarioCartera)
+                .input('IdPer',  sql.Int, idPersona)
+                .input('IdCar',  sql.Int, idCartera)
+                .query(`SELECT TOP (1) IdUsuarioCartera FROM dbo.${TABLA_USUARIOS_CARTERAS}
+                        WHERE IdUsuarioAsignado = @IdPer AND IdCartera = @IdCar AND IdUsuarioCartera <> @Id`);
+            if (choque.recordset.length) {
+                return { ok: false, mensaje: 'Esa persona ya tiene otra relación con esa cartera: edítala en lugar de crear una segunda.' };
+            }
+            let idPuesto = enteroPositivo(datos.IdPuesto);
+            if (!idPuesto) idPuesto = await idPuestoPorRol(datos.Rol);
+            const correo = textoLimpio(datos.Correo) || null;
+            await pool.request()
+                .input('Id',       sql.Int, idUsuarioCartera)
+                .input('IdCar',    sql.Int, idCartera)
+                .input('IdPuesto', sql.Int, idPuesto)
+                .input('Correo',   sql.NVarChar(150), correo)
+                .query(`UPDATE dbo.${TABLA_USUARIOS_CARTERAS}
+                        SET IdCartera         = @IdCar,
+                            IdPuesto          = @IdPuesto,
+                            Correo            = COALESCE(@Correo, Correo),
+                            Activo            = 1,
+                            FechaModificacion = SYSDATETIME()
+                        WHERE IdUsuarioCartera = @Id`);
+            return { ok: true, mensaje: 'Registro actualizado correctamente.' };
+        }
+
+        return asignarPersonaCartera({
+            IdUsuarioAsignado: idPersona,
+            IdCartera:         idCartera,
+            IdPuesto:          datos.IdPuesto,
+            Rol:               datos.Rol,
+            Correo:            datos.Correo,
+            Predeterminada:    datos.Predeterminada,
+            Origen:            datos.Origen || 'manual'
+        });
+    } catch (err) {
+        return { ok: false, mensaje: 'Error al actualizar: ' + err.message };
+    }
+}
+
+/* Dar de baja a la persona TAMBIÉN la retira de sus carteras: si no, la
+   tabla puente quedaría con renglones activos apuntando a alguien
+   inactivo (el origen de los datos "regados"). */
+async function desactivarUsuarioAsignado(id) {
+    const idPersona = enteroPositivo(id);
+    if (!idPersona) return { ok: false, mensaje: 'El registro ya estaba dado de baja o no existe.' };
+    try {
+        const pool = await getPool();
+        const res = await pool.request()
+            .input('Id', sql.Int, idPersona)
+            .query(`UPDATE dbo.${TABLA_USUARIOS_ASIGNADOS} SET Activo = 0
+                    WHERE IdUsuarioAsignado = @Id AND Activo = 1`);
+        if (!res.rowsAffected[0]) {
+            return { ok: false, mensaje: 'El registro ya estaba dado de baja o no existe.' };
+        }
+        if (await usuariosCarterasDisponible()) {
+            await pool.request()
+                .input('Id', sql.Int, idPersona)
+                .query(`UPDATE dbo.${TABLA_USUARIOS_CARTERAS}
+                        SET Activo = 0, FechaModificacion = SYSDATETIME()
+                        WHERE IdUsuarioAsignado = @Id AND Activo = 1`);
+        }
+        return { ok: true, mensaje: 'Registro dado de baja. Puedes verlo en la pestaña "Eliminados".' };
+    } catch (err) {
+        return { ok: false, mensaje: 'Error al dar de baja: ' + err.message };
+    }
+}
+
+/* =========================================================
    LISTAR
    - filtros.soloEliminados = true     → sólo Activo = 0
    - filtros.incluirInactivos = true   → activos + inactivos
@@ -503,6 +1156,9 @@ function tipoSql(tipo, longitud) {
    ========================================================= */
 async function listar(clave, filtros = {}) {
     await asegurarCatalogosExtendidos();
+    /* Personas del organigrama: un renglón por persona, con su cartera y
+       su rol (una sola consulta para los tres módulos). */
+    if (clave === 'usuariosAsignados') return listarUsuariosAsignados(filtros);
     const { tabla, pk } = getConfig(clave);
     const pool = await getPool();
 
@@ -528,6 +1184,8 @@ async function listar(clave, filtros = {}) {
 async function crear(clave, datos) {
     try {
         await asegurarCatalogosExtendidos();
+        /* Usuario asignado = persona + cartera + rol en un solo paso. */
+        if (clave === 'usuariosAsignados') return crearUsuarioAsignado(datos);
         const cfg = getConfig(clave);
         const pool = await getPool();
 
@@ -615,6 +1273,8 @@ async function crear(clave, datos) {
 async function actualizar(clave, id, datos) {
     try {
         await asegurarCatalogosExtendidos();
+        /* Persona + cartera + rol: un solo camino de escritura. */
+        if (clave === 'usuariosAsignados') return actualizarUsuarioAsignado(id, datos || {});
         const cfg = getConfig(clave);
         const pool = await getPool();
 
@@ -712,6 +1372,8 @@ async function actualizar(clave, id, datos) {
 async function eliminar(clave, id) {
     try {
         await asegurarCatalogosExtendidos();
+        /* Dar de baja a la persona la retira también de sus carteras. */
+        if (clave === 'usuariosAsignados') return desactivarUsuarioAsignado(id);
         const cfg = getConfig(clave);
         const pool = await getPool();
 
@@ -758,6 +1420,17 @@ async function restaurar(clave, id) {
             return { ok: false, mensaje: 'El registro no está dado de baja o no existe.' };
         }
 
+        /* Restaurar a la persona la devuelve TAMBIÉN a sus carteras: la baja
+           desactivó sus relaciones en el mismo paso, así que se deshace
+           junto para no dejarla "activa y sin cartera". */
+        if (clave === 'usuariosAsignados' && await usuariosCarterasDisponible()) {
+            await pool.request()
+                .input('Id', sql.Int, id)
+                .query(`UPDATE dbo.${TABLA_USUARIOS_CARTERAS}
+                        SET Activo = 1, FechaModificacion = SYSDATETIME()
+                        WHERE IdUsuarioAsignado = @Id AND Activo = 0`);
+        }
+
         return { ok: true, mensaje: 'Registro restaurado. Vuelve al listado activo.' };
     } catch (err) {
         return { ok: false, mensaje: 'Error al restaurar: ' + err.message };
@@ -791,6 +1464,14 @@ function etiquetaReferencia(tabla) {
    columnas NULL-ables; si alguna no lo fuera, se bloquea como cualquier
    referencia viva. */
 const TABLAS_HISTORIAL = new Set(['ActivoFijoHistoricos', 'ActivoFijoAsignacionesHist']);
+
+/* Tablas PUENTE del modelo persona ↔ cartera ↔ rol. Un renglón de la puente
+   sólo tiene sentido mientras viva la persona, así que no bloquea la purga:
+   se borra junto con ella. Si se quedara, sería justo el dato "regado" que
+   ensucia el organigrama (una cartera con un ocupante que ya no existe). */
+const PUENTES_POR_CATALOGO = {
+    usuariosAsignados: [TABLA_USUARIOS_CARTERAS]
+};
 
 /* Tablas cuyas FK apuntan a la tabla indicada. */
 async function referenciasDeTabla(tx, tabla) {
@@ -852,6 +1533,8 @@ async function eliminarDefinitivo(clave, id) {
 
             const usos    = [];   // referencias vivas: bloquean la purga
             const enlaces = [];   // referencias de historial: se desvinculan
+            const puentes = new Set(PUENTES_POR_CATALOGO[clave] || []);
+            const puentesBorrar = [];  // relaciones propias: se borran con el registro
             for (const [tabla, cols] of porTabla) {
                 const filtro = cols.map(c => `${c.columna} = @Id`).join(' OR ');
                 const conteo = await new sql.Request(tx)
@@ -859,6 +1542,11 @@ async function eliminarDefinitivo(clave, id) {
                     .query(`SELECT COUNT(*) AS Total FROM dbo.${tabla} WHERE ${filtro}`);
                 const total = conteo.recordset[0]?.Total || 0;
                 if (total === 0) continue;
+
+                if (puentes.has(tabla)) {
+                    puentesBorrar.push({ tabla, cols: cols.map(c => c.columna), total });
+                    continue;
+                }
 
                 if (TABLAS_HISTORIAL.has(tabla) && cols.every(c => c.nulable)) {
                     enlaces.push({ tabla, cols: cols.map(c => c.columna), total });
@@ -887,6 +1575,18 @@ async function eliminarDefinitivo(clave, id) {
                 desvinculados += total;
             }
 
+            /* Relaciones persona ↔ cartera ↔ rol: se borran antes que la
+               persona para no dejar la FK apuntando a la nada. */
+            let relaciones = 0;
+            for (const { tabla, cols, total } of puentesBorrar) {
+                const filtro = cols.map(c => `${c} = @Id`).join(' OR ');
+                await new sql.Request(tx)
+                    .input('Id', sql.Int, id)
+                    .query(`DELETE FROM dbo.${tabla} WHERE ${filtro}`);
+                relaciones += total;
+            }
+
+
             const borrado = await new sql.Request(tx)
                 .input('Id', sql.Int, id)
                 .query(`DELETE FROM ${cfg.tabla} WHERE ${cfg.pk} = @Id AND Activo = 0`);
@@ -900,6 +1600,9 @@ async function eliminarDefinitivo(clave, id) {
             return {
                 ok: true,
                 mensaje: 'Registro eliminado definitivamente.' +
+                    (relaciones > 0
+                        ? ` Se borraron también ${relaciones} relación(es) persona-cartera-rol.`
+                        : '') +
                     (desvinculados > 0
                         ? ` Se conservaron ${desvinculados} movimiento(s) de histórico, ya sin este vínculo.`
                         : '')
@@ -1345,5 +2048,13 @@ module.exports = {
     tablaExiste, prepararAccesoriosEquipo, sincronizarAccesoriosEquipo,
     listaAccesorios, textoRespaldoAccesorios,
     TABLA_ACCESORIOS_EQUIPO,
-    tiposCelularSql
+    tiposCelularSql,
+    /* Modelo unificado persona ↔ cartera ↔ rol: es la ÚNICA
+       implementación de escritura de esas tres tablas. */
+    TABLA_USUARIOS_ASIGNADOS, TABLA_USUARIOS_CARTERAS, ROLES_CARTERA,
+    usuariosCarterasDisponible, idPuestoPorRol, idPersonaPorNombre,
+    listarUsuariosAsignados, asignarPersonaCartera, retirarRolCartera,
+    retirarRolPersona, asignarResponsablesCartera, responsablesPorCartera,
+    renombrarPersona, crearUsuarioAsignado, actualizarUsuarioAsignado,
+    desactivarUsuarioAsignado
 };

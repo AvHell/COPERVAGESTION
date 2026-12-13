@@ -1570,6 +1570,19 @@ ipcMain.handle('cel-responsables-cartera-guardar', async (_e, datos) => {
     }
 });
 
+/* Alta unificada: persona + cartera + rol en un solo paso. Es la misma
+   operación que respalda el alta de coordinadores y gerentes; el rol viaja
+   como nombre (GERENTE / COORDINADOR) o como Id de ActivoFijoPuestos. */
+ipcMain.handle('cel-persona-cartera-guardar', async (_e, datos) => {
+    const err = requerirSesion('cel:cat:crear');
+    if (err) return err;
+    try {
+        return await celularesDB.altaPersonaCartera(datos || {});
+    } catch (error) {
+        return { ok: false, mensaje: `No se pudo asignar la persona a la cartera: ${error.message}` };
+    }
+});
+
 /* ---------- líneas del teléfono (WhatsApp normal / Business) ---------- */
 /* La lectura va dentro del equipo (cel-obtener ya devuelve Lineas), pero el
    modal de edición también pide sólo las líneas al abrirse, sin recargar

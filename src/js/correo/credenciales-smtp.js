@@ -19,6 +19,53 @@ const VERSION_FORMATO = 1;
 const REMITENTE_NOMBRE_DEFECTO = 'Inventario de Equipos';
 const PUERTO_DEFECTO = 587;
 
+/* =========================================================
+   CUENTA FIJA DEL CORREO SALIENTE  (temporal)
+   ---------------------------------------------------------
+   La cuenta maestra desde la que salen las ligas de firma va escrita
+   aquí, en el código, porque hoy no hay un almacén central de
+   credenciales.
+
+   PENDIENTE PARA DESPUÉS: mover estas credenciales a un lugar seguro
+   (variable de entorno, secretos del instalador o un servicio propio) y
+   dejar CUENTA_FIJA = null. Con CUENTA_FIJA en null el módulo vuelve a su
+   comportamiento anterior: usa las variables SMTP_* o el archivo cifrado
+   smtp-credentials.dat y la interfaz pide configurarlo.
+
+   Mientras tenga valor, manda sobre el archivo cifrado (ver cargar()), así
+   que la aplicación nunca se queda sin correo aunque el equipo sea nuevo.
+
+   >>> SI EL CORREO DEJA DE SALIR, SE CORRIGE AQUÍ (no hay pantalla para
+   >>> esto): los dos casos reales son
+   >>>   1. Google caduca o revoca la contraseña de aplicación → generar una
+   >>>      nueva en la cuenta de Google (Seguridad → Verificación en dos
+   >>>      pasos → Contraseñas de aplicación) y pegar las 16 letras en
+   >>>      `password`, sin espacios.
+   >>>   2. Cambia la cuenta maestra de soporte → actualizar `user`,
+   >>>      `remitente` y `password` (el `nombreRemitente` es el que ve quien
+   >>>      recibe: hoy «TI CELULARES»).
+   >>> Tras editar este archivo hay que reiniciar la aplicación (el módulo se
+   >>> carga en el proceso principal, no se recarga solo).
+   ========================================================= */
+const CUENTA_FIJA = {
+    preset: 'gmail',
+    host: 'smtp.gmail.com',
+    port: 465,
+    secure: true,
+    user: 'soporte7@coperva.com',
+    /* Contraseña de aplicación de la cuenta (Gmail exige las 16 letras). */
+    password: 'asxftwuzwkbyalit',
+    remitente: 'soporte7@coperva.com',
+    /* Lo que ve quien recibe el correo. */
+    nombreRemitente: 'TI CELULARES'
+};
+
+/* Configuración de fábrica ya normalizada (misma forma que cargar()). */
+function deFabrica() {
+    if (!CUENTA_FIJA) return null;
+    return validar(CUENTA_FIJA);
+}
+
 /* Servidores conocidos: evitan que alguien tenga que saberse el host y el
    puerto de memoria. Gmail es el caso real: la cuenta de soporte de la
    empresa (soporte7@coperva.com) es de Google, así que se manda por
@@ -149,6 +196,12 @@ function eliminar() {
 }
 
 function cargar() {
+    /* La cuenta fija (mientras exista) manda sobre el archivo cifrado: así
+       ninguna instalación se queda sin correo. Cuando se mueva a un almacén
+       seguro y CUENTA_FIJA quede en null, se vuelve a leer el archivo. */
+    const fabrica = deFabrica();
+    if (fabrica) return fabrica;
+
     const ruta = obtenerRuta();
     if (!fs.existsSync(ruta)) return null;
     if (!safeStorage.isEncryptionAvailable()) {
@@ -189,5 +242,6 @@ function presets() {
 
 module.exports = {
     guardar, cargar, eliminar, desdeEntorno, validar, correoValido,
-    obtenerRuta, presets, PRESETS, PUERTO_DEFECTO, REMITENTE_NOMBRE_DEFECTO
+    obtenerRuta, presets, deFabrica, CUENTA_FIJA,
+    PRESETS, PUERTO_DEFECTO, REMITENTE_NOMBRE_DEFECTO
 };

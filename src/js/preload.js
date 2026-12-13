@@ -91,6 +91,8 @@ contextBridge.exposeInMainWorld('api', {
         /* Gerente y coordinador asignados a cada cartera */
         responsablesCarteras:    ()      => ipcRenderer.invoke('cel-responsables-carteras'),
         guardarResponsablesCartera: datos => ipcRenderer.invoke('cel-responsables-cartera-guardar', datos),
+        /* Alta unificada: persona + cartera + rol (coordinador / gerente) */
+        altaPersonaCartera: datos => ipcRenderer.invoke('cel-persona-cartera-guardar', datos),
 
         /* Líneas del teléfono (varias por equipo, cada una con su WhatsApp) */
         lineas:           id          => ipcRenderer.invoke('cel-lineas-listar', id),

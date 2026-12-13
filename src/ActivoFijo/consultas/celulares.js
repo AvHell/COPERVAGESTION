@@ -9,7 +9,17 @@
      CelularesHistorial    → bitácora de cambios
      CelularesStockNumeros → un renglón por número/SIM (stock)
      CelularesNumerosMovimientos → traza de cada número
-     CelularesCompanias / Coordinadores / Gerentes → catálogos propios
+     CelularesCompanias              → catálogo propio
+
+   Coordinadores y Gerentes NO son catálogos propios: son personas con un
+   rol en una cartera. Viven en el modelo unificado que comparten Activo
+   Fijo y Responsivas (ver scripts/activo-fijo-roles-unificados.sql):
+       ActivoFijoUsuariosAsignados → la persona
+       ActivoFijoPuestos           → el rol
+       ActivoFijoUsuariosCarteras  → persona + cartera + rol
+   Las vistas CelularesCoordinadores / CelularesGerentes publican esas
+   personas con su rol para que las lecturas del módulo sigan igual.
+
 
    Los catálogos organizacionales (usuarios asignados, puestos y carteras)
    son referencias compartidas; el inventario de equipos de Activo Fijo
@@ -3189,6 +3199,108 @@ function soloGuid(valor) {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v : null;
 }
 
+/* =========================================================
+   ¿SE PUEDE VOLVER A FIRMAR UNA RESPONSIVA YA FIRMADA?
+   ---------------------------------------------------------
+   Antes bastaba con pulsar otra vez «Solicitar firma» para crear una segunda
+   solicitud sobre la MISMA versión ya firmada: el mismo documento quedaba
+   firmado dos veces, la constancia nueva tapaba a la anterior y nada decía
+   por qué. La regla ahora es explícita:
+
+     · Sin cambios y sin motivo  → se rechaza, diciendo folio, fecha y quién
+       firmó (nada de ligas nuevas «por si acaso»).
+     · El teléfono cambió después de la firma → se permite: se genera una
+       versión NUEVA con los datos de hoy y el historial muestra qué campos
+       cambiaron.
+     · Fue un error (firmó quien no era, datos mal capturados) → se permite
+       pidiendo el motivo, que queda escrito en el historial.
+
+   En los tres casos el rastro vive en CelularesHistorial, que es la tabla que
+   consulta «Historial de cambios» del listado.
+   ========================================================= */
+
+/* La firma que cerró una versión concreta (null si esa versión no se firmó). */
+async function firmaDeVersion(pool, idCelular, idVersion) {
+    if (!idVersion) return null;
+    const hayConstancia = await columnasConstanciaFirma(pool);
+    const r = await pool.request()
+        .input('IdCelular', sql.Int, idCelular)
+        .input('IdVersion', sql.Int, idVersion)
+        .query(`
+            SELECT TOP (1) f.Estado,
+                   f.NombreFirmante,
+                   CONVERT(varchar(19), f.FechaFirma, 120) AS FechaFirma
+                   ${columnasDeConstancia(hayConstancia)}
+            FROM dbo.${TABLA_FIRMAS} f
+            WHERE f.IdCelular = @IdCelular
+              AND f.IdResponsivaVersion = @IdVersion
+              AND f.Estado = N'Firmada'
+            ORDER BY f.IdFirmaCelular DESC
+        `);
+    return r.recordset[0] || null;
+}
+
+/* Lo que cambió en el teléfono DESPUÉS de que se firmó esa versión.
+   La comparación de fechas se hace dentro del mismo SELECT (y contra
+   FechaCarga como respaldo) para no depender de la zona horaria: firma.aspx
+   sella con GETDATE() y el resto del módulo escribe hora de México. */
+async function cambiosDesdeFirma(pool, idCelular, idVersion) {
+    if (!idVersion) return [];
+    try {
+        const r = await pool.request()
+            .input('IdCelular', sql.Int, idCelular)
+            .input('IdVersion', sql.Int, idVersion)
+            .query(`
+                SELECT TOP (20)
+                       h.Campo,
+                       LEFT(ISNULL(h.ValorAntes,  N''), 120) AS ValorAntes,
+                       LEFT(ISNULL(h.ValorDespues, N''), 120) AS ValorDespues,
+                       h.Usuario,
+                       CONVERT(varchar(19), h.Fecha, 120) AS Fecha
+                FROM dbo.${TABLA_HIST} h
+                WHERE h.IdCelular = @IdCelular
+                  AND h.Fecha > ISNULL(
+                        (SELECT MAX(f2.FechaFirma) FROM dbo.${TABLA_FIRMAS} f2
+                          WHERE f2.IdCelular = @IdCelular
+                            AND f2.IdResponsivaVersion = @IdVersion
+                            AND f2.Estado = N'Firmada'),
+                        (SELECT MAX(r2.FechaCarga) FROM dbo.${TABLA_RESPONSIVAS} r2
+                          WHERE r2.IdVersionResponsiva = @IdVersion))
+                  /* Los renglones que escribe el propio módulo al pedir la firma
+                     no son "cambios del teléfono": si se contaran, una re-firma
+                     anterior abriría la puerta a firmar otra vez sin motivo. */
+                  AND h.Campo NOT IN (N'Solicitud de firma', N'Re-firma de responsiva')
+                ORDER BY h.Fecha DESC
+            `);
+        return r.recordset || [];
+    } catch (_) {
+        /* Si el historial no se puede leer, la re-firma sigue exigiendo motivo
+           (mejor pecar de prudente que firmar dos veces en silencio). */
+        return [];
+    }
+}
+
+/* Texto corto del rastro de una re-firma: lo que había y por qué se repite.
+   Las columnas del historial son de 400 caracteres, así que se recorta. */
+function textosDeRefirma(refirma) {
+    const antes = [
+        refirma.folio ? `Folio ${refirma.folio}` : null,
+        refirma.version ? `versión ${refirma.version}` : null,
+        refirma.fechaFirma ? `firmada el ${refirma.fechaFirma}` : null,
+        refirma.firmante ? `por ${refirma.firmante}` : null
+    ].filter(Boolean).join(' · ') || 'Responsiva firmada';
+
+    const partes = [];
+    if (refirma.cambios && refirma.cambios.length) {
+        const campos = [...new Set(refirma.cambios.map(c => texto(c.Campo)).filter(Boolean))];
+        partes.push('Cambios después de la firma: ' + campos.join(', '));
+    }
+    if (refirma.motivo) partes.push('Motivo del error: ' + refirma.motivo);
+    const despues = partes.join(' · ') || 'Se volvió a solicitar la firma';
+
+    return { antes: antes.slice(0, 400), despues: despues.slice(0, 400) };
+}
+
 /* Solicita la firma de la responsiva de un teléfono. Si ya hay una solicitud
    pendiente para la MISMA versión del PDF se reutiliza (no se llena la tabla
    de ligas repetidas); si el PDF cambió (nueva versión) se crea otra. */
@@ -3243,13 +3355,83 @@ async function solicitarFirma(idCelular, datos = {}, idUsuario) {
                 ORDER BY NumeroVersion DESC
             `);
         let version = versionResult.recordset[0] || null;
+        let versionGenerada = false;
+
+        /* ---------- ¿SE PUEDE VOLVER A FIRMAR? ----------
+           Regla (el detalle está arriba, junto a firmaDeVersion):
+             · sin cambios y sin motivo → se rechaza y se devuelve folio,
+               fecha y firmante para que la pantalla lo explique;
+             · con cambios después de la firma → se genera una versión NUEVA
+               con los datos de hoy (el PDF refleja lo que se va a firmar);
+             · sin cambios pero con motivo (fue un error) → se permite sobre
+               la misma versión, pidiendo el motivo.
+           En los tres casos el rastro se escribe en CelularesHistorial dentro
+           de la misma transacción que la solicitud. */
+        let refirma = null;
+        if (version) {
+            const firmada = await firmaDeVersion(pool, id, version.IdVersionResponsiva);
+            if (firmada) {
+                const motivo = texto(datos.MotivoRefirma || datos.motivoRefirma);
+                const cambios = await cambiosDesdeFirma(pool, id, version.IdVersionResponsiva);
+                const folio = texto(firmada.FolioFirma) || folioDeRespaldo(firmada);
+
+                if (cambios.length === 0 && !motivo) {
+                    return {
+                        ok: false,
+                        requiereMotivo: true,
+                        motivoBloqueo: 'firmada-sin-cambios',
+                        folio,
+                        fechaFirma: texto(firmada.FechaFirma),
+                        firmante: texto(firmada.NombreFirmante),
+                        cambios: [],
+                        mensaje: 'Esta responsiva ya está firmada y no ha cambiado nada '
+                            + 'desde entonces. Si la firma fue un error, escribe el motivo '
+                            + 'para volver a solicitarla.'
+                    };
+                }
+
+                refirma = {
+                    firmada,
+                    folio,
+                    cambios,
+                    /* Nombres de los campos cambiados: es lo que se le enseña a
+                       quien vuelve a pedir la firma ("cambió Responsable y
+                       Puesto") y lo que queda escrito en el historial. */
+                    campos: [...new Set(cambios.map(c => texto(c.Campo)).filter(Boolean))],
+                    motivo,
+                    /* Se guarda aparte porque `version` cambia si se genera
+                       una nueva: el rastro debe decir cuál se firmó. */
+                    versionAnterior: version.NumeroVersion
+                };
+                versionGenerada = false;
+
+                if (cambios.length > 0) {
+                    /* El documento cambió: lo que se firme tiene que ser el de
+                       hoy, no el que ya estaba firmado. */
+                    const generada = await generarVersionResponsiva(id, idUsuario, {
+                        logo: datos.logo || null
+                    });
+                    if (!generada || !generada.ok) {
+                        return {
+                            ok: false,
+                            mensaje: 'No se pudo generar la versión nueva de la responsiva: '
+                                + ((generada && generada.mensaje) || 'intenta de nuevo.')
+                        };
+                    }
+                    version = {
+                        IdVersionResponsiva: generada.idVersion,
+                        NumeroVersion: generada.numeroVersion
+                    };
+                    versionGenerada = true;
+                }
+            }
+        }
 
         /* La responsiva ya no se sube a mano. Si el teléfono todavía no tiene
            ninguna versión, se genera aquí mismo con los datos actuales y se
            guarda SIN firmar: quien firma lo hace después, por la liga o
            devolviendo el PDF firmado. Antes este punto abortaba con "Sube
            primero el PDF", que nunca llegaba a pasar. */
-        let versionGenerada = false;
         if (!version) {
             /* Si ya hay una liga pendiente (de una versión anterior o de un
                alta sin PDF) se reutiliza: no tiene sentido generar otro PDF
@@ -3366,14 +3548,58 @@ async function solicitarFirma(idCelular, datos = {}, idUsuario) {
                             N'Solicitud de firma', @Valor)
                 `);
 
+            /* Rastro de la re-firma. Se escribe en la MISMA transacción que la
+               solicitud: o quedan la liga y su explicación, o no queda nada.
+               El texto "antes" dice qué documento se había firmado (folio,
+               versión, fecha y firmante) y el "después" qué cambió o qué
+               motivo se dio, que es lo que revisa una auditoría. */
+            if (refirma) {
+                const rastro = textosDeRefirma({
+                    folio: refirma.folio,
+                    version: refirma.versionAnterior,
+                    fechaFirma: refirma.firmada.FechaFirma,
+                    firmante: refirma.firmada.NombreFirmante,
+                    cambios: refirma.cambios,
+                    motivo: refirma.motivo
+                });
+                await new sql.Request(tx)
+                    .input('IdCelular', sql.Int,           id)
+                    .input('IdUsuario', sql.Int,           idUsuario ?? null)
+                    .input('Usuario',   sql.NVarChar(150), nombreCarga)
+                    .input('Antes',     sql.NVarChar(400), rastro.antes)
+                    .input('Despues',   sql.NVarChar(400), rastro.despues)
+                    .query(`
+                        INSERT INTO dbo.${TABLA_HIST}
+                            (IdCelular, Fecha, IdUsuario, Usuario, Campo, ValorAntes, ValorDespues)
+                        VALUES (@IdCelular, ${AHORA_MEXICO}, @IdUsuario, @Usuario,
+                                N'Re-firma de responsiva', @Antes, @Despues)
+                    `);
+            }
+
             await tx.commit();
             return {
                 ok: true,
                 versionGenerada,
                 idVersionResponsiva: idVersion,
-                mensaje: versionGenerada
-                    ? `Se generó la responsiva (versión ${version.NumeroVersion}) y la solicitud de firma quedó lista.`
-                    : 'Solicitud de firma creada.',
+                refirma: refirma
+                    ? {
+                        folio: refirma.folio,
+                        versionAnterior: refirma.versionAnterior,
+                        fechaFirma: texto(refirma.firmada.FechaFirma),
+                        firmante: texto(refirma.firmada.NombreFirmante),
+                        cambios: refirma.campos,
+                        motivo: refirma.motivo
+                    }
+                    : null,
+                mensaje: refirma
+                    ? (versionGenerada
+                        ? `La responsiva anterior ya estaba firmada: se generó la versión ${version.NumeroVersion} con los cambios`
+                            + (refirma.campos.length ? ` (${refirma.campos.join(', ')})` : '')
+                            + ' y una liga nueva. El historial registra el cambio.'
+                        : 'La responsiva anterior ya estaba firmada: se creó una liga nueva sobre la misma versión y el historial registra el motivo.')
+                    : versionGenerada
+                        ? `Se generó la responsiva (versión ${version.NumeroVersion}) y la solicitud de firma quedó lista.`
+                        : 'Solicitud de firma creada.',
                 firma: { ...nueva, UrlFirma: url }
             };
         } catch (error) {
@@ -3599,12 +3825,22 @@ async function listarCatalogo(clave, filtros = {}) {
     if (CATALOGOS_EXTERNOS[clave]) {
         const filas = await catalogosDB.listar(clave, filtros || {});
         /* catalogosDB devuelve la fila completa (IdUsuarioAsignado/IdPuesto):
-           aquí se normaliza a { Id, Nombre } como el resto de los catálogos
-           de Celulares, para que la pantalla no tenga dos formatos. */
+           aquí se normaliza a { Id, Nombre, Activo } como el resto de los
+           catálogos de Celulares, para que la pantalla no tenga dos formatos.
+           Usuarios asignados es la excepción: la pantalla necesita su cartera
+           y su rol para administrarlos en el mismo renglón. */
         return (Array.isArray(filas) ? filas : []).map(fila => ({
             Id: fila.Id ?? fila[Object.keys(fila)[0]],
             Nombre: fila.Nombre,
-            Activo: fila.Activo
+            Activo: fila.Activo,
+            IdUsuarioCartera: fila.IdUsuarioCartera ?? null,
+            IdCartera:        fila.IdCartera ?? null,
+            Cartera:          fila.Cartera ?? null,
+            IdPuesto:         fila.IdPuesto ?? null,
+            Rol:              fila.Rol ?? null,
+            Correo:           fila.Correo ?? null,
+            Carteras:         fila.Carteras ?? 0,
+            CarterasTexto:    fila.CarterasTexto ?? null
         }));
     }
     await requerirEsquema();
@@ -3633,7 +3869,17 @@ async function crearCatalogoExterno(cfg, datos) {
         return { ok: false, mensaje: `El nombre de ${cfg.etiqueta.toLowerCase()} es obligatorio.` };
     }
     try {
-        const res = await catalogosDB.crear(cfg.clave, { Nombre: nombre });
+        /* Usuarios asignados viaja con su cartera y su rol: catalogosDB hace
+           el alta unificada (persona reutilizada + relación), no un simple
+           INSERT de nombre. */
+        const res = await catalogosDB.crear(cfg.clave, {
+            Nombre:     nombre,
+            IdCartera:  datos?.IdCartera,
+            IdPuesto:   datos?.IdPuesto,
+            Rol:        datos?.Rol,
+            Correo:     datos?.Correo,
+            Predeterminada: datos?.Predeterminada
+        });
         if (!res || res.ok === false) {
             return { ok: false, mensaje: res?.mensaje || `No se pudo crear ${cfg.etiqueta}.` };
         }
@@ -3653,7 +3899,15 @@ async function actualizarCatalogoExterno(cfg, id, datos) {
         return { ok: false, mensaje: `El nombre de ${cfg.etiqueta.toLowerCase()} es obligatorio.` };
     }
     try {
-        const res = await catalogosDB.actualizar(cfg.clave, id, { Nombre: nombre });
+        const res = await catalogosDB.actualizar(cfg.clave, id, {
+            Nombre:     nombre,
+            IdUsuarioCartera: datos?.IdUsuarioCartera,
+            IdUsuarioAsignado: datos?.IdUsuarioAsignado,
+            IdCartera:  datos?.IdCartera,
+            IdPuesto:   datos?.IdPuesto,
+            Rol:        datos?.Rol,
+            Correo:     datos?.Correo
+        });
         if (!res || res.ok === false) {
             return { ok: false, mensaje: res?.mensaje || `No se pudo actualizar ${cfg.etiqueta}.` };
         }
@@ -3678,6 +3932,13 @@ async function eliminarCatalogoExterno(cfg, id) {
 async function crearCatalogo(clave, datos) {
     const externo = CATALOGOS_EXTERNOS[clave];
     if (externo) return crearCatalogoExterno(externo, datos);
+
+    /* Coordinadores y gerentes no son catálogos propios: son PERSONAS con un
+       rol en una cartera (modelo unificado). El alta crea/usa la persona y
+       escribe el par persona + cartera + rol de una sola vez. */
+    const porRol = CATALOGOS_ROL[clave];
+    if (porRol) return crearCatalogoRol(porRol, datos);
+
 
     const cfg = configCatalogo(clave);
     const nombre = texto(datos?.Nombre);
@@ -3722,6 +3983,10 @@ async function crearCatalogo(clave, datos) {
 async function actualizarCatalogo(clave, id, datos) {
     const externo = CATALOGOS_EXTERNOS[clave];
     if (externo) return actualizarCatalogoExterno(externo, id, datos);
+
+    const porRol = CATALOGOS_ROL[clave];
+    if (porRol) return actualizarCatalogoRol(porRol, id, datos);
+
 
     const cfg = configCatalogo(clave);
     const nombre = texto(datos?.Nombre);
@@ -3800,6 +4065,10 @@ async function eliminarCatalogo(clave, id) {
     const externo = CATALOGOS_EXTERNOS[clave];
     if (externo) return eliminarCatalogoExterno(externo, id);
 
+    const porRol = CATALOGOS_ROL[clave];
+    if (porRol) return eliminarCatalogoRol(porRol, id);
+
+
     const cfg = configCatalogo(clave);
     try {
         const pool = await getPool();
@@ -3838,127 +4107,182 @@ async function listarCarteras() {
 }
 
 /* =========================================================
-   GERENTE Y COORDINADOR POR CARTERA
+   PERSONA ↔ CARTERA ↔ ROL (modelo unificado)
    ---------------------------------------------------------
-   Tabla puente CelularesCarteraResponsables (un renglón por
-   cartera). La instala scripts/celulares-carteras-responsables.sql;
-   si falta, la pantalla sigue funcionando y avisa que hay que
-   correr el script.
+   Antes el módulo tenía dos catálogos de personas que en realidad eran
+   ROLES (CelularesCoordinadores / CelularesGerentes) y una tabla puente
+   propia (CelularesCarteraResponsables). El mismo dato vivía dos veces y
+   la misma persona aparecía con dos Id distintos.
+
+   Hoy hay UNA sola fuente, la que ya usaban Activo Fijo y Responsivas
+   (scripts/activo-fijo-roles-unificados.sql):
+
+       dbo.ActivoFijoUsuariosAsignados   → la PERSONA (una sola vez)
+       dbo.ActivoFijoPuestos             → el ROL (GERENTE, COORDINADOR…)
+       dbo.ActivoFijoUsuariosCarteras    → persona + cartera + rol
+
+   Dar de alta a un coordinador o a un gerente es, entonces, UNA sola
+   operación: "esta persona atiende esta cartera con este rol". Las vistas
+   CelularesCoordinadores / CelularesGerentes siguen existiendo (las
+   publica el script) para que las lecturas viejas del módulo —joins del
+   listado, combos del formulario— devuelvan lo mismo; aquí ya no se
+   escribe en ellas.
    ========================================================= */
-async function tablaCarteraResponsablesExiste(pool) {
-    const r = await pool.request().query(
-        `SELECT CASE WHEN OBJECT_ID(N'dbo.CelularesCarteraResponsables', N'U') IS NULL
-                     THEN 0 ELSE 1 END AS Existe`
-    );
-    return Boolean(r.recordset[0] && r.recordset[0].Existe);
+const TABLA_USUARIOS_CARTERAS = 'ActivoFijoUsuariosCarteras';
+
+/* Los dos catálogos del módulo que en realidad son roles. */
+const CATALOGOS_ROL = {
+    coordinadores: { etiqueta: 'Coordinador', rol: 'COORDINADOR' },
+    gerentes:      { etiqueta: 'Gerente',     rol: 'GERENTE' }
+};
+
+/* LA ESCRITURA DEL MODELO UNIFICADO VIVE EN catalogos.js
+   ---------------------------------------------------------
+   Persona, cartera y rol se dan de alta con `catalogosDB.asignarPersonaCartera`
+   y los dos roles de una cartera con `catalogosDB.asignarResponsablesCartera`.
+   Aquí sólo se valida y se delega: si el SQL viviera también en este archivo,
+   Celulares y Activo Fijo podrían volver a escribir distinto el mismo dato
+   (que es exactamente el problema que se está cerrando). */
+
+/* ¿Está aplicada la relación persona-cartera? (tabla o vista con el mismo
+   nombre, según cómo se haya migrado la base). */
+async function usuariosCarterasDisponible() {
+    return catalogosDB.usuariosCarterasDisponible();
 }
 
 /* Devuelve TODAS las carteras activas, con su gerente y coordinador
-   asignados (null si todavía no tienen). */
+   asignados (null si todavía no tienen). Los Id que publica son
+   IdUsuarioAsignado (la persona), no Ids de catálogo. La consulta vive en
+   catalogos.js: es la misma que debe ver Activo Fijo. */
 async function responsablesCarteras() {
-    const pool = await getPool();
-    const carteras = await listarCarteras();
-    if (!(await tablaCarteraResponsablesExiste(pool))) {
-        return carteras.map(c => ({
-            IdCartera: c.Id,
-            Cartera: c.Nombre,
-            IdGerenteCelular: null,
-            Gerente: null,
-            IdCoordinadorCelular: null,
-            Coordinador: null,
-            Instalado: false
-        }));
-    }
-    const r = await pool.request().query(`
-        SELECT ca.IdCartera AS IdCartera,
-               ca.Nombre    AS Cartera,
-               r.IdGerenteCelular,
-               g.Nombre     AS Gerente,
-               r.IdCoordinadorCelular,
-               co.Nombre    AS Coordinador
-        FROM dbo.ActivoFijoCarteras ca
-        LEFT JOIN dbo.CelularesCarteraResponsables r
-               ON r.IdCartera = ca.IdCartera AND r.Activo = 1
-        LEFT JOIN dbo.CelularesGerentes g
-               ON g.IdGerenteCelular = r.IdGerenteCelular
-        LEFT JOIN dbo.CelularesCoordinadores co
-               ON co.IdCoordinadorCelular = r.IdCoordinadorCelular
-        WHERE ca.Activo = 1
-        ORDER BY ca.Nombre
-    `);
-    return r.recordset.map(fila => ({ ...fila, Instalado: true }));
+    return catalogosDB.responsablesPorCartera();
 }
 
-/* Alta/edición de los responsables de UNA cartera (upsert por IdCartera).
-   Un valor vacío ('' o 0) deja el campo en NULL: "sin asignar". */
+/* Deja UN gerente y UN coordinador por cartera sobre el modelo unificado.
+   Un valor vacío ('' o 0) da de baja al que estaba en ese rol.
+   Los Id que llegan son IdUsuarioAsignado (personas). */
 async function guardarResponsablesCartera(datos) {
     const idCartera = idOpcional(datos?.IdCartera);
     if (!idCartera) {
         return { ok: false, mensaje: 'Selecciona la cartera que vas a configurar.' };
     }
-    const idGerente     = idOpcional(datos?.IdGerenteCelular);
-    const idCoordinador = idOpcional(datos?.IdCoordinadorCelular);
 
+    /* La validación fina y la transacción viven en catalogos.js. */
+    return catalogosDB.asignarResponsablesCartera({
+        IdCartera:           idCartera,
+        IdGerenteCelular:    idOpcional(datos?.IdGerenteCelular),
+        IdCoordinadorCelular: idOpcional(datos?.IdCoordinadorCelular),
+        Origen:              'celulares'
+    });
+}
+
+/* =========================================================
+   ALTA UNIFICADA: persona + cartera + rol en un solo paso
+   ---------------------------------------------------------
+   Es la operación que usa la pantalla cuando se da de alta a un
+   coordinador o a un gerente (tanto desde el alta rápida del
+   formulario como desde la pestaña Catálogos). Si la persona ya
+   existe en el catálogo único se reutiliza; si no, se crea. Nunca
+   se duplica el mismo nombre con dos Id distintos.
+   ========================================================= */
+async function altaPersonaCartera(datos) {
+    const datosOk = datos || {};
+    const idCartera = idOpcional(datosOk.IdCartera);
+    if (!idCartera) {
+        return { ok: false, mensaje: 'Selecciona la cartera a la que pertenece la persona.' };
+    }
+    /* Aquí el rol SÍ es obligatorio: la persona se está dando de alta como
+       gerente o coordinador de esa cartera. (En el catálogo general es
+       opcional y se puede completar después.) */
+    if (!idOpcional(datosOk.IdPuesto) && !texto(datosOk.Rol)) {
+        return { ok: false, mensaje: 'Selecciona el rol de la persona en esa cartera.' };
+    }
+
+    return catalogosDB.asignarPersonaCartera({
+        IdUsuarioAsignado: idOpcional(datosOk.IdUsuarioAsignado),
+        Nombre:            datosOk.Nombre,
+        IdCartera:         idCartera,
+        IdPuesto:          idOpcional(datosOk.IdPuesto),
+        Rol:               texto(datosOk.Rol),
+        Correo:            datosOk.Correo,
+        Predeterminada:    datosOk.Predeterminada,
+        Origen:            'manual'
+    });
+}
+
+/* Alta desde el catálogo de roles (coordinadores / gerentes). */
+async function crearCatalogoRol(cfg, datos) {
+    const nombre = texto(datos?.Nombre);
+    if (!nombre) {
+        return { ok: false, mensaje: `El nombre del ${cfg.etiqueta.toLowerCase()} es obligatorio.` };
+    }
+    return altaPersonaCartera({
+        Nombre: nombre,
+        IdCartera: datos?.IdCartera,
+        Rol: cfg.rol,
+        Correo: datos?.Correo,
+        Predeterminada: datos?.Predeterminada
+    });
+}
+
+/* Renombrar el rol es renombrar a la PERSONA: el nombre vive una sola vez
+   en ActivoFijoUsuariosAsignados y se refleja en todas sus carteras. */
+async function actualizarCatalogoRol(cfg, id, datos) {
+    const nombre = texto(datos?.Nombre);
+    if (!nombre) {
+        return { ok: false, mensaje: `El nombre del ${cfg.etiqueta.toLowerCase()} es obligatorio.` };
+    }
     try {
         const pool = await getPool();
-        if (!(await tablaCarteraResponsablesExiste(pool))) {
-            return {
-                ok: false,
-                mensaje: 'Falta la tabla de responsables por cartera. Ejecuta scripts/celulares-carteras-responsables.sql.'
-            };
+        const existe = await pool.request()
+            .input('Id', sql.Int, id)
+            .query('SELECT 1 AS Ok FROM dbo.ActivoFijoUsuariosAsignados WHERE IdUsuarioAsignado = @Id');
+        if (!existe.recordset.length) {
+            return { ok: false, mensaje: 'La persona ya no existe en el catálogo.' };
         }
-
-        const cartera = await pool.request()
-            .input('IdCartera', sql.Int, idCartera)
-            .query('SELECT Nombre FROM dbo.ActivoFijoCarteras WHERE IdCartera = @IdCartera');
-        if (!cartera.recordset.length) {
-            return { ok: false, mensaje: 'La cartera ya no existe en el catálogo.' };
+        const res = await catalogosDB.actualizar('usuariosAsignados', id, { Nombre: nombre });
+        if (!res || res.ok === false) {
+            return { ok: false, mensaje: res?.mensaje || 'No se pudo actualizar el nombre.' };
         }
-        const nombreCartera = cartera.recordset[0].Nombre;
-
-        await pool.request()
-            .input('IdCartera',     sql.Int, idCartera)
-            .input('IdGerente',     sql.Int, idGerente)
-            .input('IdCoordinador', sql.Int, idCoordinador)
-            .query(`
-                MERGE dbo.CelularesCarteraResponsables AS destino
-                USING (SELECT @IdCartera AS IdCartera) AS origen
-                   ON destino.IdCartera = origen.IdCartera
-                WHEN MATCHED THEN
-                    UPDATE SET IdGerenteCelular     = @IdGerente,
-                               IdCoordinadorCelular = @IdCoordinador,
-                               Activo               = 1,
-                               FechaCambio          = ${AHORA_MEXICO}
-                WHEN NOT MATCHED THEN
-                    INSERT (IdCartera, IdGerenteCelular, IdCoordinadorCelular, Activo)
-                    VALUES (@IdCartera, @IdGerente, @IdCoordinador, 1);
-            `);
-
         return {
             ok: true,
-            mensaje: `Responsables de la cartera "${nombreCartera}" guardados correctamente.`
+            mensaje: `${cfg.etiqueta} actualizado. El nombre se comparte con Activo Fijo y con todas sus carteras.`
         };
     } catch (err) {
-        if (err.number === 2601 || err.number === 2627) {
-            return { ok: false, mensaje: 'La cartera ya tenía un renglón de responsables; vuelve a intentarlo.' };
+        return { ok: false, mensaje: `Error al actualizar ${cfg.etiqueta}: ` + err.message };
+    }
+}
+
+/* Dar de baja a un coordinador/gerente = retirarlo de sus carteras con ese
+   rol. La persona sigue existiendo por si tiene otros roles. */
+async function eliminarCatalogoRol(cfg, id) {
+    try {
+        if (!(await usuariosCarterasDisponible())) {
+            return {
+                ok: false,
+                mensaje: 'Falta la relación persona-cartera. Ejecuta scripts/activo-fijo-usuarios-carteras.sql.'
+            };
         }
-        return { ok: false, mensaje: 'Error al guardar los responsables: ' + err.message };
+        const carteras = await catalogosDB.retirarRolPersona(id, cfg.rol);
+        return {
+            ok: true,
+            mensaje: carteras
+                ? `Se retiró como ${cfg.etiqueta.toLowerCase()} de ${carteras} cartera(s). La persona sigue en el catálogo.`
+                : `No tenía carteras asignadas como ${cfg.etiqueta.toLowerCase()}.`
+        };
+    } catch (err) {
+        return { ok: false, mensaje: `Error al eliminar ${cfg.etiqueta}: ` + err.message };
     }
 }
 
 /* Catálogo de asesores / usuarios asignados (el mismo que usan Activo
    Fijo y Responsivas). */
+/* Un renglón por persona CON su cartera y su rol (los publica catalogos.js,
+   que es la capa que conoce el modelo unificado). `Activo` viaja para que la
+   pestaña Catálogos pinte el estado igual que los catálogos del módulo; IdCartera,
+   Cartera, IdPuesto, Rol e IdUsuarioCartera son los que usa el alta y la edición. */
 async function listarUsuariosAsignados() {
-    const pool = await getPool();
-    /* `Activo` viaja para que la pestaña Catálogos pueda pintar el estado
-       del registro igual que los catálogos propios del módulo. */
-    const r = await pool.request().query(`
-        SELECT IdUsuarioAsignado AS Id, Nombre, Activo
-        FROM dbo.ActivoFijoUsuariosAsignados
-        WHERE Activo = 1
-        ORDER BY Nombre
-    `);
-    return r.recordset;
+    return catalogosDB.listarUsuariosAsignados();
 }
 
 /* Puestos (agentes, supervisores, etc.): catálogo de Activo Fijo que aquí
@@ -4249,8 +4573,8 @@ module.exports = {
     movimientosNumero, ESTADOS_STOCK,
     listarCatalogo, crearCatalogo, actualizarCatalogo, eliminarCatalogo,
     listarCarteras, listarUsuariosAsignados, listarPuestos, listarUsuarios, catalogos,
-    /* Gerente y coordinador por cartera */
-    responsablesCarteras, guardarResponsablesCartera,
+    /* Persona + cartera + rol (modelo unificado) y responsables por cartera */
+    responsablesCarteras, guardarResponsablesCartera, altaPersonaCartera,
     /* Líneas múltiples por teléfono (WhatsApp normal / Business) */
     lineasDeCelular, TIPOS_WHATSAPP,
     /* Firma digital de la responsiva */

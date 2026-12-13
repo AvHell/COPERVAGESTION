@@ -98,9 +98,12 @@ function ligaDe(fila) {
     return ligaFirma(token);
 }
 
+/* Primera parte fija del asunto: identifica el buzón de TI en la bandeja. */
+const ASUNTO_BASE = 'TI CELULARES';
+
 function asuntoDe(fila) {
     const equipo = texto(fila.NombreTelefono) || texto(fila.NoTelefono) || 'tu equipo';
-    return `Firma pendiente: responsiva de ${equipo}`;
+    return `${ASUNTO_BASE} · Firma pendiente: responsiva de ${equipo}`;
 }
 
 function cuerpoDe(fila) {

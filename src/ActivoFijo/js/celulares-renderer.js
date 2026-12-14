@@ -44,6 +44,11 @@
        módulo (las de la campanita). */
     let firmasEquipo      = [];
     let pendientesFirma   = [];
+    /* Avisos sin asignar (equipos y números en stock) que completan la campanita. */
+    let pendientesSinAsignar = null;
+    /* "Limpiar" de la campanita: oculta los avisos en memoria. Nunca se
+       guarda en disco, así al recargar el módulo vuelven los pendientes. */
+    let campanitaLimpiada = false;
     let cargandoPendientes = false;
 
 
@@ -210,9 +215,8 @@
 
     /* La firma de la responsiva ya no vive en el modal: se pide desde la
        acción de la fila ("Solicitar firma"), junto al resto de acciones. */
-    /* Ruta de la página pública de firma: en qué carpeta del hosting están
-       FirmaCelular.html y firma.aspx. También es un ajuste general. */
-    const btnConfigFirmaPagina = $('btn-config-firma-pagina');
+    /* El botón global "Página de firma" se retiró del módulo: la ruta
+       publicada ya no se configura desde aquí. */
 
     /* Campanita de pendientes de firma (sólo este módulo). */
     const bellWrap          = $('cel-bell-wrap');
@@ -221,6 +225,7 @@
     const bellPanel         = $('cel-bell-panel');
     const bellLista         = $('cel-bell-lista');
     const bellCerrar        = $('cel-bell-cerrar');
+    const bellLimpiar       = $('cel-bell-limpiar');
 
 
     /* Paginación de la tabla principal. Si el módulo Paginador no se
@@ -342,6 +347,20 @@
     function mensajeDeError(res, respaldo) {
         if (res && typeof res === 'object' && res.mensaje) return res.mensaje;
         return respaldo;
+    }
+
+    /* Tipo de movimiento del historial, tal como lo clasifica el backend:
+       Alta, Firma, Responsiva o Cambio. Se pinta como chip para distinguir de
+       un vistazo los eventos de firma/documento de los cambios de campo. */
+    function etiquetaTipoHistorial(tipo) {
+        const mapa = {
+            Alta:       { texto: 'Alta',       clase: 'alta' },
+            Firma:      { texto: 'Firma',      clase: 'firma' },
+            Responsiva: { texto: 'Responsiva', clase: 'responsiva' },
+            Cambio:     { texto: 'Cambio',     clase: 'cambio' }
+        };
+        const t = mapa[tipo] || mapa.Cambio;
+        return `<span class="cel-badge cel-badge--hist-${t.clase}">${escaparHTML(t.texto)}</span>`;
     }
 
     /* Nombre completo del usuario del sistema con la sesión abierta.
@@ -2368,6 +2387,7 @@
             historialBody.innerHTML = cambios.map(c => `
                 <tr>
                     <td>${formatearFechaHora(c.Fecha)}</td>
+                    <td>${etiquetaTipoHistorial(c.Tipo)}</td>
                     <td>${escaparHTML(c.Usuario ?? '—')}</td>
                     <td>${escaparHTML(c.Campo ?? '—')}</td>
                     <td>${c.ValorAntes ? escaparHTML(c.ValorAntes) : '<span class="cel-tenue">—</span>'}</td>
@@ -2664,9 +2684,7 @@
                 </td>
             </tr>`;
         }).join('');
-        const botonSubir = equipo.IdUsuarioAsignado && equipo.IdGestorCelular
-            ? '<button type="button" class="btn-primary" id="btn-resp-nueva">Subir o actualizar firma</button>'
-            : '';
+
 
         await Swal.fire({
             title: `Responsivas · ${escaparHTML(equipo.NombreTelefono || 'teléfono')}`,
@@ -2674,14 +2692,12 @@
                 ${versiones.length
                     ? `<table class="data-table"><thead><tr><th>Versión</th><th>Archivo</th><th>Fecha</th><th>Gestor</th><th>Cargó</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${filas}</tbody></table>`
                     : '<p class="cel-responsivas-vacio">Aún no se ha cargado una responsiva firmada.</p>'}
-                ${botonSubir}
             </div>`,
             showCloseButton: true,
-            confirmButtonText: 'Cerrar',
+            showConfirmButton: false,
             buttonsStyling: false,
             customClass: {
-                popup: 'cl-confirm cel-modal-versiones',
-                confirmButton: 'swal2-confirm swal2-styled'
+                popup: 'cl-confirm cel-modal-versiones'
             },
             didOpen: popup => {
                 popup.querySelectorAll('[data-resp-abrir]').forEach(button => {
@@ -2696,10 +2712,7 @@
                         abrirVersionResponsiva(equipo, Number(button.dataset.respDescargar), true);
                     });
                 });
-                popup.querySelector('#btn-resp-nueva')?.addEventListener('click', () => {
-                    Swal.close();
-                    subirResponsiva(equipo);
-                });
+
             }
         });
     }
@@ -4526,197 +4539,6 @@
         return resultado.isConfirmed ? String(resultado.value || '') : '';
     }
 
-    /* ---------------------------------------------------------
-       RUTA DE LA PÁGINA PÚBLICA DE FIRMA
-       ---------------------------------------------------------
-       Todo se publica en LA RAÍZ del sitio: el .zip se descomprime ahí y
-       quedan estas cuatro rutas absolutas:
-
-          /FirmaCelular.html · /css/firma-celular.css · /js/firma-celular.js
-          · /firma.aspx
-
-       Aquí sólo se indica dónde quedó la PÁGINA por si algún día hay que
-       moverla; el CSS, el JavaScript y la API ya no dependen de eso.
-       «Probar ruta» pide la página y la API con un token que no existe,
-       así que distingue «falta subir el archivo» (404) de «el hosting no lo
-       ejecuta» (500). Guardar no exige reiniciar la app: la ruta se lee en
-       cada llamada. */
-    async function configurarPaginaFirmaDialogo() {
-        let estado = null;
-        try {
-            const res = await window.api.celulares.estadoPaginaFirma();
-            if (res && res.ok !== false) estado = res.estado || null;
-        } catch (_) { /* sin IPC se muestran los valores de siempre */ }
-
-        /* Ruta de la API relativa a la raíz del sitio (la manda el backend
-           desde celulares-firma-pagina.js). */
-        const archivoHandler = estado?.handler || 'firma.aspx';
-        const baseInicial    = estado?.base || 'https://copervaservicios.bsite.net/';
-        const rutaInicial    = estado?.pagina || 'FirmaCelular.html';
-
-        /* Misma regla que el backend: la base puede ser sólo el dominio o ya
-           la página completa (.html); la ruta no puede llevar "?" ni "#". */
-        const sinDiagonal = valor => String(valor || '').trim().replace(/\/+$/, '');
-        const urlDePagina = (base, ruta) => {
-            const b = sinDiagonal(base);
-            const r = String(ruta || '').trim().replace(/^\/+/, '');
-            if (!r || /\.html?$/i.test(b)) return b;
-            return `${b}/${r}`;
-        };
-        /* El handler NO va junto a la página: su ruta es absoluta desde la raíz
-           del sitio. Si la base ya trae el archivo .html se le quita para
-           quedarse con la raíz. */
-        const urlDeHandler = base => {
-            let raiz = sinDiagonal(base);
-            if (/\.html?$/i.test(raiz)) {
-                const corte = raiz.lastIndexOf('/');
-                if (corte > 0) raiz = raiz.slice(0, corte);
-            }
-            return `${raiz}/${archivoHandler}`;
-        };
-
-        /* Lee y valida los dos campos. Con `silencioso` (botón «Probar») el
-           aviso se pinta en el recuadro del resultado en vez de bloquear:
-           se puede corregir y volver a probar sin guardar nada. */
-        const leerCampos = silencioso => {
-            const base   = String(document.getElementById('swal-firma-pagina-base')?.value || '').trim();
-            const pagina = String(document.getElementById('swal-firma-pagina-ruta')?.value || '').trim();
-
-            let error = '';
-            if (!/^https?:\/\/[^\s/?#]+/i.test(base)) {
-                error = 'El sitio debe empezar con http:// o https:// y llevar un dominio.';
-            } else if (/[?#]/.test(base)) {
-                error = 'El sitio no debe llevar "?" ni "#": eso lo arma la aplicación.';
-            } else if (!/\.html?$/i.test(base) && !/\.html?$/i.test(pagina)) {
-                error = 'Escribe el archivo de la página, por ejemplo FirmaCelular.html.';
-            } else if (pagina.includes('..') || /[?#]/.test(pagina)) {
-                error = 'La ruta de la página no puede llevar "?" , "#" ni "..".';
-            }
-
-            if (!error) return { base, pagina };
-            if (!silencioso) {
-                marcarErrorSwal(error);
-                return false;
-            }
-            const caja = document.getElementById('swal-firma-pagina-resultado');
-            if (caja) {
-                caja.hidden = false;
-                caja.className = 'cel-firma-prueba-resultado falla';
-                caja.textContent = error;
-            }
-            return null;
-        };
-
-        const resultado = await Swal.fire({
-            title: 'Página de firma',
-            html: `
-                <div class="cel-stock-form">
-                    <div class="cel-swal-nota">
-                        Lo normal es dejar todo en la raíz del sitio: el .zip se descomprime
-                        ahí y quedan <strong>FirmaCelular.html</strong>, <strong>/css/</strong>,
-                        <strong>/js/</strong> y <strong>/${escaparHTML(archivoHandler)}</strong>.
-                        El CSS, el JavaScript y el handler se buscan con ruta absoluta desde la
-                        raíz, así que no hay que duplicar archivos.
-                    </div>
-                    <label class="swal-cat-label" for="swal-firma-pagina-base">Sitio (dominio) <span class="req">*</span></label>
-                    <input id="swal-firma-pagina-base" type="text" class="swal-cat-input" maxlength="500"
-                        autocomplete="off" spellcheck="false"
-                        placeholder="https://copervaservicios.bsite.net/"
-                        value="${escaparHTML(baseInicial)}">
-                    <label class="swal-cat-label" for="swal-firma-pagina-ruta">Carpeta y archivo de la página <span class="req">*</span></label>
-                    <input id="swal-firma-pagina-ruta" type="text" class="swal-cat-input" maxlength="300"
-                        autocomplete="off" spellcheck="false"
-                        placeholder="FirmaCelular.html" value="${escaparHTML(rutaInicial)}">
-                    <p id="swal-firma-pagina-liga" class="cel-correo-ayuda"></p>
-                    <button type="button" id="swal-firma-pagina-probar" class="cel-firma-prueba">Probar ruta</button>
-                    <div id="swal-firma-pagina-resultado" class="cel-firma-prueba-resultado" hidden></div>
-                    <div class="swal-cat-error" role="alert" hidden></div>
-                </div>`,
-            showCloseButton: true,
-            showCancelButton: true,
-            confirmButtonText: 'Guardar',
-            cancelButtonText: 'Cancelar',
-            focusConfirm: false,
-            customClass: { popup: 'cl-confirm cel-stock-modal' },
-            didOpen: () => {
-                const inpBase = document.getElementById('swal-firma-pagina-base');
-                const inpRuta = document.getElementById('swal-firma-pagina-ruta');
-                const previa  = document.getElementById('swal-firma-pagina-liga');
-                const caja    = document.getElementById('swal-firma-pagina-resultado');
-                const btn     = document.getElementById('swal-firma-pagina-probar');
-
-                const pintarPrevia = () => {
-                    if (!previa) return;
-                    const urlPagina = urlDePagina(inpBase?.value, inpRuta?.value);
-                    if (!/^https?:\/\//i.test(urlPagina)) {
-                        previa.textContent = 'Escribe el sitio con http:// o https:// para ver la liga.';
-                        return;
-                    }
-                    /* Así queda la liga real (el token va al final) y dónde
-                       tiene que estar el handler. */
-                    previa.textContent = `Liga: ${urlPagina}?token=…\n`
-                        + `Handler: ${urlDeHandler(inpBase?.value)}`;
-                };
-                pintarPrevia();
-                inpBase?.addEventListener('input', pintarPrevia);
-                inpRuta?.addEventListener('input', pintarPrevia);
-
-                btn?.addEventListener('click', async () => {
-                    const datos = leerCampos(true);
-                    if (!datos) return;
-
-                    btn.disabled = true;
-                    btn.textContent = 'Probando…';
-                    if (caja) {
-                        caja.hidden = false;
-                        caja.className = 'cel-firma-prueba-resultado';
-                        caja.textContent = 'Pidiendo la página y el handler…';
-                    }
-
-                    let prueba = null;
-                    try {
-                        prueba = await window.api.celulares.probarPaginaFirma(datos);
-                    } catch (err) {
-                        prueba = { ok: false, mensaje: err.message };
-                    }
-
-                    btn.disabled = false;
-                    btn.textContent = 'Probar ruta';
-                    if (!caja) return;
-
-                    const lineas = [];
-                    if (prueba && prueba.pagina) lineas.push(`Página: ${prueba.pagina.mensaje}`);
-                    if (prueba && prueba.handler) lineas.push(`${archivoHandler}: ${prueba.handler.mensaje}`);
-                    if (!lineas.length) {
-                        lineas.push(mensajeDeError(prueba, 'No se pudo probar la ruta.'));
-                    }
-                    caja.textContent = lineas.join('\n');
-                    caja.className = 'cel-firma-prueba-resultado ' + (prueba && prueba.ok ? 'ok' : 'falla');
-                });
-
-                inpBase?.focus();
-                inpBase?.select();
-            },
-            preConfirm: () => leerCampos(false)
-        });
-
-        if (!resultado.isConfirmed) return false;
-
-        let respuesta = null;
-        try {
-            respuesta = await window.api.celulares.guardarPaginaFirma(resultado.value);
-        } catch (err) {
-            respuesta = { ok: false, mensaje: err.message };
-        }
-        if (!respuesta || respuesta.ok === false) {
-            await alertaError('No se guardó la ruta',
-                mensajeDeError(respuesta, 'Revisa el sitio y el nombre del archivo.'));
-            return false;
-        }
-        toastExito(respuesta.mensaje || 'Ruta de la página de firma guardada.');
-        return true;
-    }
-
     /* Envía la liga ya con el destinatario elegido. La cuenta saliente está
        fija en el código (ver CUENTA_FIJA en src/js/correo/credenciales-smtp.js):
        si el servidor rechaza la contraseña, se avisa y se corrige ahí, no en
@@ -4887,12 +4709,6 @@
         }
     }
 
-    /* Botón "Página de firma": en qué carpeta del hosting quedaron
-       FirmaCelular.html y firma.aspx. Se puede probar antes de guardar. */
-    btnConfigFirmaPagina?.addEventListener('click', evento => {
-        evento.preventDefault();
-        configurarPaginaFirmaDialogo();
-    });
 
     /* =========================================================
        CAMPANITA DE PENDIENTES DE FIRMA
@@ -4903,6 +4719,7 @@
            nada al servidor para no llenar la consola de rechazos. */
         if (btnFirmasPend.classList.contains('permiso-ui-oculto')) {
             pendientesFirma = [];
+            pendientesSinAsignar = null;
             pintarCampanita();
             return;
         }
@@ -4911,15 +4728,20 @@
             const res = await window.api.celulares.firmasPendientes({ limite: 50 });
             if (!res || res.ok === false) {
                 pendientesFirma = [];
+                pendientesSinAsignar = null;
                 if (!silencioso) {
                     await alertaError('No se pudieron leer las firmas pendientes',
                         mensajeDeError(res, 'Inténtalo de nuevo.'));
                 }
             } else {
                 pendientesFirma = res.instalado === false ? [] : (res.filas || []);
+                /* Equipos sin responsable y números en stock: viajan aparte
+                   de las firmas porque no dependen de la tabla de firmas. */
+                pendientesSinAsignar = res.sinAsignar || null;
             }
         } catch (err) {
             pendientesFirma = [];
+            pendientesSinAsignar = null;
             if (!silencioso) await alertaError('No se pudieron leer las firmas pendientes', err.message);
         } finally {
             cargandoPendientes = false;
@@ -4927,16 +4749,46 @@
         }
     }
 
+    /* Totales reales de los avisos que no son firmas: equipos activos sin
+       responsable y números en stock. Se piden al servidor junto con las
+       firmas, así el badge cuenta lo mismo que la lista. */
+    function totalesSinAsignar() {
+        const equipos = pendientesSinAsignar?.equipos?.total || 0;
+        const numeros = pendientesSinAsignar?.numeros?.total || 0;
+        return { equipos, numeros, total: equipos + numeros };
+    }
+
     function pintarCampanita() {
-        const total = pendientesFirma.length;
+        const firmas = pendientesFirma.length;
+        const sin = totalesSinAsignar();
+        /* "Limpiar" oculta los avisos sólo en memoria: al recargar el módulo
+           la bandera vuelve a false y los pendientes reaparecen. */
+        const total = campanitaLimpiada ? 0 : firmas + sin.total;
+
         if (bellBadge) {
             bellBadge.textContent = total > 99 ? '99+' : String(total);
             bellBadge.classList.toggle('oculto', total === 0);
         }
+        /* El mismo botón limpia y restaura, para no tener que recargar la
+           página si el usuario quiere volver a ver los avisos. */
+        if (bellLimpiar) bellLimpiar.textContent = campanitaLimpiada ? 'Restaurar' : 'Limpiar';
         if (!bellLista) return;
 
-        bellLista.innerHTML = total
-            ? pendientesFirma.map(firma => `
+        if (campanitaLimpiada) {
+            bellLista.innerHTML = '<p class="cel-bell-vacio">Avisos ocultos. Vuelven a aparecer al recargar el módulo.</p>';
+            return;
+        }
+        if (total === 0) {
+            bellLista.innerHTML = '<p class="cel-bell-vacio">No hay pendientes.</p>';
+            return;
+        }
+
+        /* Cada grupo con su título; un grupo vacío no pinta encabezado. */
+        const bloque = (titulo, items) => (items.length
+            ? `<p class="cel-bell-seccion">${escaparHTML(titulo)}</p>${items.join('')}`
+            : '');
+
+        const filasFirmas = pendientesFirma.map(firma => `
                 <div class="cel-bell-item">
                     <div class="cel-bell-item-datos">
                         <strong>${escaparHTML(firma.NombreTelefono || 'Teléfono')}</strong>
@@ -4951,8 +4803,32 @@
                         <button type="button" class="btn-ghost" data-permiso="cel:listado:ver"
                                 data-bell-ver="${escaparHTML(firma.IdCelular)}">Ver teléfono</button>
                     </div>
-                </div>`).join('')
-            : '<p class="cel-bell-vacio">No hay firmas pendientes.</p>';
+                </div>`);
+
+        const filasEquipos = (pendientesSinAsignar?.equipos?.filas || []).map(equipo => `
+                <div class="cel-bell-item">
+                    <div class="cel-bell-item-datos">
+                        <strong>${escaparHTML(equipo.NombreTelefono || equipo.NoTelefono || 'Teléfono')}</strong>
+                        <span class="cel-bell-item-meta">Sin responsable${equipo.Cartera ? ' · ' + escaparHTML(equipo.Cartera) : ''}</span>
+                    </div>
+                    <div class="cel-bell-item-acciones">
+                        <button type="button" class="btn-ghost" data-permiso="cel:listado:ver"
+                                data-bell-ver="${escaparHTML(equipo.IdCelular)}">Ver teléfono</button>
+                    </div>
+                </div>`);
+
+        const filasNumeros = (pendientesSinAsignar?.numeros?.filas || []).map(numero => `
+                <div class="cel-bell-item">
+                    <div class="cel-bell-item-datos">
+                        <strong>${escaparHTML(numero.NoTelefono || 'Número')}</strong>
+                        <span class="cel-bell-item-meta">En stock${numero.Compania ? ' · ' + escaparHTML(numero.Compania) : ''}</span>
+                    </div>
+                </div>`);
+
+        bellLista.innerHTML =
+            bloque(`Firmas pendientes (${firmas})`, filasFirmas) +
+            bloque(`Equipos sin responsable (${sin.equipos})`, filasEquipos) +
+            bloque(`Números en stock sin asignar (${sin.numeros})`, filasNumeros);
 
         /* Las filas son HTML nuevo: hay que pasarles el filtro de permisos
            igual que al resto de la página (mismo patrón que plano-renderer). */
@@ -4974,6 +4850,22 @@
     });
 
     bellCerrar?.addEventListener('click', cerrarPanelCampanita);
+
+    /* "Limpiar": oculta los avisos sólo en esta sesión de la página (la
+       bandera vive en memoria, nunca en disco), de modo que al recargar el
+       módulo vuelven a mostrarse los que sigan pendientes. Con la lista ya
+       limpia, el botón restaura los avisos sin recargar. */
+    bellLimpiar?.addEventListener('click', evento => {
+        evento.preventDefault();
+        if (campanitaLimpiada) {
+            campanitaLimpiada = false;
+            pintarCampanita();
+            cargarFirmasPendientes();
+            return;
+        }
+        campanitaLimpiada = true;
+        pintarCampanita();
+    });
 
     /* Clic fuera del panel: se cierra, como cualquier menú del sistema. */
     document.addEventListener('click', evento => {

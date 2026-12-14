@@ -110,6 +110,36 @@
     font-size: 1rem;
 }
 
+/* ---------- Globo del menú colapsado ----------
+   Un solo nodo para todo el menú (lo crea permisos-ui.js). Va con
+   position:fixed y coordenadas del enlace porque .app-sidebar-nav tiene
+   scroll propio: un tooltip hijo del botón saldría recortado. No reserva
+   espacio en el layout ni recibe clics, así que no puede mover nada. */
+.app-sidebar-tooltip {
+    position: fixed;
+    z-index: 1200;
+    left: 0;
+    top: 0;
+    max-width: min(240px, calc(100vw - 16px));
+    padding: 6px 10px;
+    border: 1px solid rgba(96,165,250,.32);
+    border-radius: 8px;
+    color: #f8fafc;
+    background: #0f172a;
+    box-shadow: 0 10px 26px -8px rgba(15,23,42,.5);
+    font: 600 .76rem/1.35 Poppins, sans-serif;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateX(-4px);
+    transition: opacity .12s ease, transform .12s ease;
+}
+.app-sidebar-tooltip.visible {
+    opacity: 1;
+    visibility: visible;
+    transform: translateX(0);
+}
+
 .app-sidebar-footer {
     display: flex;
     flex-direction: column;

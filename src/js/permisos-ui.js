@@ -109,6 +109,8 @@
     },
     'plano.html': {
       '#contenedor-principal': 'plano:ver',
+      '#btn-vista-previa': 'plano:ver',
+      '#btn-modo-visualizacion': 'plano:ver',
       '#btn-exportar-pdf-doc': 'plano:exportar',
       '#btn-aplicar-dim-izq': 'plano:editar-dim',
       '#btn-aplicar-dim-der': 'plano:editar-dim',
@@ -834,7 +836,7 @@
       <nav class="app-sidebar-nav" aria-label="Navegación principal"></nav>
       <div class="app-sidebar-footer">
         <div class="app-sidebar-user"><strong class="app-sidebar-user-name">Usuario</strong><small class="app-sidebar-user-role"></small></div>
-        <button type="button" class="app-sidebar-logout" title="Cerrar sesión" aria-label="Cerrar sesión">
+        <button type="button" class="app-sidebar-logout" aria-label="Cerrar sesión" data-tooltip="Cerrar sesión">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M10 17l5-5-5-5M15 12H3M21 19V5a2 2 0 0 0-2-2h-6"></path>
           </svg>
@@ -849,6 +851,7 @@
     document.body.classList.toggle('app-sidebar-collapsed', collapsed);
     aside.querySelector('.app-sidebar-toggle').textContent = collapsed ? '›' : '‹';
     aside.querySelector('.app-sidebar-toggle').setAttribute('aria-label', collapsed ? 'Expandir menú' : 'Contraer menú');
+    aside.querySelector('.app-sidebar-toggle').setAttribute('title', collapsed ? 'Expandir menú' : 'Contraer menú');
 
     const nav = aside.querySelector('.app-sidebar-nav');
     const actual = obtenerPagina();
@@ -866,8 +869,12 @@
         linkModulo.type = 'button';
         linkModulo.className = 'app-sidebar-link';
         linkModulo.dataset.modulo = modulo.key;
+        /* Con el menú cerrado sólo se ve el ícono: el nombre viaja en
+           data-tooltip (globo propio, ver "Tooltips del menú colapsado") y en
+           aria-label para lectores de pantalla. Sin title: el aviso nativo
+           tardaba ~1s y salía duplicado con el globo. */
         linkModulo.setAttribute('aria-label', modulo.label);
-        linkModulo.title = modulo.label;
+        linkModulo.dataset.tooltip = modulo.label;
         linkModulo.innerHTML = `<span class="app-sidebar-icon" aria-hidden="true">${modulo.icon}</span><span>${modulo.label}</span>`;
         linkModulo.hidden = !puede(permiso);
         linkModulo.classList.toggle('permiso-ui-oculto', linkModulo.hidden);
@@ -894,12 +901,78 @@
       if (modulosVisibles > 0) nav.appendChild(grupo);
     });
 
+    /* ---------- Tooltips del menú colapsado ----------
+       Con el menú cerrado cada módulo queda reducido a su ícono. Este globo
+       devuelve el nombre al pasar el ratón (o al llegar con el teclado). Se
+       dibuja UNA sola vez en el <body> y se coloca con las coordenadas reales
+       del botón: el menú tiene scroll propio (overflow) y un tooltip hijo del
+       enlace saldría recortado. No ocupa espacio en el layout, no intercepta
+       clics (pointer-events: none) y nunca se sale de la ventana. */
+    const tooltip = document.createElement('div');
+    tooltip.className = 'app-sidebar-tooltip';
+    tooltip.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(tooltip);
+    let tooltipVisible = false;
+
+    function ocultarTooltip() {
+      if (!tooltipVisible) return;
+      tooltip.classList.remove('visible');
+      tooltipVisible = false;
+    }
+
+    function mostrarTooltip(disparador) {
+      const texto = disparador?.dataset?.tooltip || '';
+      /* Sólo con el menú cerrado: abierto, el nombre ya está a la vista. */
+      if (!texto || !document.body.classList.contains('app-sidebar-collapsed')) return;
+      if (!disparador.getClientRects().length) return;
+
+      tooltip.textContent = texto;
+      tooltip.classList.add('visible');
+      tooltipVisible = true;
+
+      const enlace = disparador.getBoundingClientRect();
+      const ancho = tooltip.offsetWidth;
+      const alto = tooltip.offsetHeight;
+      const izquierda = Math.max(8, Math.min(enlace.right + 10, window.innerWidth - ancho - 8));
+      const arriba = Math.max(8, Math.min(
+        enlace.top + enlace.height / 2 - alto / 2,
+        window.innerHeight - alto - 8
+      ));
+      tooltip.style.left = Math.round(izquierda) + 'px';
+      tooltip.style.top = Math.round(arriba) + 'px';
+    }
+
+    /* Delegación: los enlaces se crean en bucle y el botón de sesión también
+       lleva globo. */
+    aside.addEventListener('mouseover', ev => {
+      const disparador = ev.target.closest?.('[data-tooltip]');
+      if (disparador) mostrarTooltip(disparador);
+    });
+    aside.addEventListener('mouseout', ev => {
+      const disparador = ev.target.closest?.('[data-tooltip]');
+      if (!disparador) return;
+      if (disparador.contains(ev.relatedTarget)) return;
+      if (ev.relatedTarget?.closest?.('[data-tooltip]') === disparador) return;
+      ocultarTooltip();
+    });
+    aside.addEventListener('focusin', ev => {
+      const disparador = ev.target.closest?.('[data-tooltip]');
+      if (disparador) mostrarTooltip(disparador);
+    });
+    aside.addEventListener('focusout', ocultarTooltip);
+    /* Si el menú se desplaza o cambia el tamaño de la ventana, el globo
+       apuntaría a otro sitio: se retira. */
+    nav.addEventListener('scroll', ocultarTooltip, { passive: true });
+    window.addEventListener('resize', ocultarTooltip);
+
     aside.querySelector('.app-sidebar-toggle').addEventListener('click', () => {
+      ocultarTooltip();
       document.body.classList.toggle('app-sidebar-collapsed');
       const colapsado = document.body.classList.contains('app-sidebar-collapsed');
       localStorage.setItem('app-sidebar-collapsed', String(colapsado));
       aside.querySelector('.app-sidebar-toggle').textContent = colapsado ? '›' : '‹';
       aside.querySelector('.app-sidebar-toggle').setAttribute('aria-label', colapsado ? 'Expandir menú' : 'Contraer menú');
+      aside.querySelector('.app-sidebar-toggle').setAttribute('title', colapsado ? 'Expandir menú' : 'Contraer menú');
     });
     aside.querySelector('.app-sidebar-logout').addEventListener('click', async () => {
       if (window.Swal) {

@@ -49,9 +49,7 @@ const celularesAdbDB          = require('../ActivoFijo/consultas/celulares-adb-d
 /* Correo de la liga de firma: el destinatario SIEMPRE lo escribe el usuario
    del sistema; la configuración SMTP se guarda cifrada (DPAPI). */
 const celularesCorreo         = require('../ActivoFijo/consultas/celulares-correo');
-/* Ruta donde está publicada la página de firma (raíz del sitio o carpeta).
-   Sin secretos: es una URL pública y se guarda sin cifrar. */
-const celularesFirmaPagina    = require('../ActivoFijo/consultas/celulares-firma-pagina');
+
 
 /* =========================================================
    RUTAS
@@ -1097,8 +1095,9 @@ ipcMain.handle('cel-exportar-excel', async (_e, filtros = {}) => {
             return { ok: false, mensaje: 'No hay celulares que coincidan con el filtro para exportar.' };
         }
 
+        /* Sin 'IdCelular': es la llave interna de la base y no aporta nada en
+           el reporte que se comparte con el usuario final. */
         const columnas = [
-            { header: 'ID celular', key: 'IdCelular', width: 12 },
             { header: 'Teléfono', key: 'NombreTelefono', width: 28 },
             { header: 'Marca', key: 'Marca', width: 18 },
             { header: 'Modelo', key: 'Modelo', width: 22 },
@@ -1133,8 +1132,10 @@ ipcMain.handle('cel-exportar-excel', async (_e, filtros = {}) => {
         const libro = new ExcelJS.Workbook();
         libro.creator = 'Inventario Equipos';
         libro.created = new Date();
+        /* Sólo se congela el encabezado (mismo patrón que Bitácora): el panel
+           vertical (xSplit) cortaba la columna B y dejaba una raya visible. */
         const hoja = libro.addWorksheet('Celulares', {
-            views: [{ state: 'frozen', ySplit: 4, xSplit: 2 }]
+            views: [{ state: 'frozen', ySplit: 4 }]
         });
         hoja.columns = columnas.map(columna => ({
             key: columna.key,
@@ -1715,53 +1716,6 @@ ipcMain.handle('cel-correo-probar', async () => {
         return await celularesCorreo.probarCorreo();
     } catch (error) {
         return { ok: false, mensaje: `No se pudo probar el correo: ${error.message}` };
-    }
-});
-
-/* ---------- ruta de la página pública de firma ----------
-   Dónde quedó publicada FirmaCelular.html (raíz del sitio o una carpeta).
-   Se lee en cada llamada, así que guardarla aplica al instante: no hay que
-   reiniciar la app ni tocar variables de entorno. */
-ipcMain.handle('cel-firma-pagina-estado', async () => {
-    const err = requerirPermiso(['cel:firma:gestionar', 'celulares'],
-        'cel:firma:gestionar');
-    if (err) return err;
-    try {
-        const config = celularesDB.configPaginaFirma();
-        return {
-            ok: true,
-            estado: {
-                ...config,
-                urlPagina: celularesDB.urlPaginaFirma(),
-                handler: celularesFirmaPagina.RUTA_HANDLER
-            }
-        };
-    } catch (error) {
-        return { ok: false, mensaje: `No se pudo leer la ruta de la página de firma: ${error.message}` };
-    }
-});
-
-ipcMain.handle('cel-firma-pagina-guardar', async (_e, datos) => {
-    const err = requerirPermiso(['cel:firma:gestionar', 'celulares'],
-        'cel:firma:gestionar');
-    if (err) return err;
-    try {
-        return celularesDB.guardarPaginaFirma(datos || {});
-    } catch (error) {
-        return { ok: false, mensaje: `No se pudo guardar la ruta: ${error.message}` };
-    }
-});
-
-/* Prueba real: pide la página y el handler con un token que no existe.
-   Así se distingue «falta subir el archivo» de «el hosting no compila». */
-ipcMain.handle('cel-firma-pagina-probar', async (_e, datos) => {
-    const err = requerirPermiso(['cel:firma:gestionar', 'celulares'],
-        'cel:firma:gestionar');
-    if (err) return err;
-    try {
-        return await celularesDB.probarPaginaFirma(datos || null);
-    } catch (error) {
-        return { ok: false, mensaje: `No se pudo probar la página de firma: ${error.message}` };
     }
 });
 

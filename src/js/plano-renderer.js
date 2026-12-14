@@ -130,6 +130,17 @@ const CSS_PDF = `
         margin: 6mm;
     }
 
+    /* La hoja de la TABLA DE EQUIPOS es SIEMPRE apaisada.
+       El plano hereda la orientación que le toca por su cuadrícula (un piso
+       de 12 × 37 va en A3 vertical), pero la tabla tiene once columnas: en
+       vertical no cabía y se salía de la hoja. Al declarar aquí su propia
+       página, el documento puede mezclar hojas verticales (plano) y
+       apaisadas (tabla) sin que nada se corte. */
+    @page tabla {
+        size: A3 landscape;
+        margin: 6mm;
+    }
+
     html, body {
         margin: 0;
         padding: 0;
@@ -158,6 +169,9 @@ const CSS_PDF = `
         width: 100%;
         padding: 12px 16px;
         page-break-before: always;
+        break-before: page;
+        /* Hoja propia (ver @page tabla): siempre apaisada. */
+        page: tabla;
         background: #fff;
     }
 
@@ -298,8 +312,21 @@ const CSS_PDF = `
         text-transform: uppercase;
         letter-spacing: 0.03em;
     }
-    .tabla-equipos tbody tr { border-bottom: 1px solid #e2e8f0; }
+    /* Una fila nunca se parte entre dos hojas: si hay que paginar, el corte
+       cae siempre entre filas. */
+    .tabla-equipos tbody tr {
+        border-bottom: 1px solid #e2e8f0;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
     .tabla-equipos tbody tr:nth-child(even) { background: #f8fafc; }
+    .tabla-equipos .tabla-vacia {
+        text-align: center;
+        font-style: italic;
+        color: #64748b;
+        padding: 16px 6px;
+        white-space: normal;
+    }
     .tabla-equipos tbody td {
         padding: 3px 6px;
         color: #334155;
@@ -353,9 +380,13 @@ const CSS_PDF = `
         background: #e2e8f0;
     }
 
+    /* Rejilla de columnas fijas: al no depender del ancho del texto, el número
+       de líneas (y por tanto el alto del bloque) se calcula de antemano. Eso es
+       lo que permite paginar la tabla de equipos en hojas exactas, idénticas en
+       la vista previa y en el PDF. */
     .identificadores {
-        display: flex;
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
         gap: 5px;
         padding: 8px 10px;
         background: #f8fafc;
@@ -367,11 +398,21 @@ const CSS_PDF = `
         display: flex;
         align-items: center;
         gap: 5px;
+        min-width: 0;
+        overflow: hidden;
         padding: 3px 9px;
         background: #fff;
         border-radius: 4px;
         border: 1px solid #e2e8f0;
         font-size: 0.72rem;
+        white-space: nowrap;
+    }
+    .identificador-item .nombre-zona-libre,
+    .identificador-item .badge-cli,
+    .identificador-item .badge-rol {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
     .identificador-item .cant {
         font-weight: 700;
@@ -515,6 +556,13 @@ const btnModoZonaLibre    = document.getElementById('btn-modo-zona-libre');
 const btnModoEdicion      = document.getElementById('btn-modo-edicion');
 const btnVistaPrevia      = document.getElementById('btn-vista-previa');
 const btnExportarPDFDoc   = document.getElementById('btn-exportar-pdf-doc');
+const btnModoVisualizacion = document.getElementById('btn-modo-visualizacion');
+
+/* Visor embebido: el documento de la vista previa dentro de la propia app. */
+const visorPlano       = document.getElementById('visor-plano');
+const visorIframe      = document.getElementById('visor-iframe');
+const visorTituloPiso  = document.getElementById('visor-titulo-piso');
+const visorCerrar      = document.getElementById('visor-cerrar');
 
 const filtroClientesIzq = document.getElementById('filtro-clientes-izq');
 const filtroClientesDer = document.getElementById('filtro-clientes-der');
@@ -2946,6 +2994,9 @@ async function cargarPanelDatos(panel) {
 
 async function recargarPanel(panel) {
     await cargarPanel(panel);
+    /* Si el modo visualización está abierto se regenera con los datos nuevos:
+       nunca debe quedarse mostrando el plano de antes de mover un equipo. */
+    if (panel === panelActivo) actualizarVisorPlano();
 }
 
 function actualizarControlesFuturos(panel) {
@@ -4345,6 +4396,74 @@ btnVistaPrevia.addEventListener('click', () => {
 });
 
 /* =========================================================
+   MODO VISUALIZACIÓN (dentro de la app, sin ventana nueva)
+   Es el MISMO documento de la vista previa: se genera con
+   generarHTMLVistaPrevia(panel, { embebido: true }) y se muestra en un
+   iframe a pantalla completa. Al compartir el generador, el visor y el PDF
+   documentado nunca divergen, y la app no abre ventanas nuevas.
+   ========================================================= */
+function nombreDelPisoActivo() {
+    const piso = pisos.find(p => Number(p.IdPiso) === Number(panelActivo.idPiso));
+    return piso ? piso.Nombre : '';
+}
+
+function visorAbierto() {
+    return Boolean(visorPlano && !visorPlano.hidden);
+}
+
+function marcarBotonVisor(activo) {
+    if (!btnModoVisualizacion) return;
+    btnModoVisualizacion.setAttribute('aria-pressed', activo ? 'true' : 'false');
+}
+
+function abrirVisorPlano() {
+    if (!panelActivo.idPiso) { alert('Selecciona un piso primero.'); return; }
+    if (!visorPlano || !visorIframe) return;
+
+    try {
+        const opciones = generarHTMLVistaPrevia(panelActivo, { embebido: true });
+        if (visorTituloPiso) visorTituloPiso.textContent = nombreDelPisoActivo() || 'Plano';
+        visorIframe.srcdoc = opciones.html;
+        visorPlano.hidden = false;
+        marcarBotonVisor(true);
+    } catch (err) {
+        mostrarToast('Error al abrir el modo visualización: ' + err.message, 'error', 4000);
+    }
+}
+
+function cerrarVisorPlano() {
+    if (!visorAbierto()) return;
+    visorPlano.hidden = true;
+    /* Vaciar el iframe libera el documento (hojas, filas y estilos) al instante. */
+    if (visorIframe) visorIframe.srcdoc = '';
+    marcarBotonVisor(false);
+}
+
+/* Con el visor abierto, cualquier recarga del panel lo regenera: nunca
+   muestra datos viejos si se mueve un equipo o se cambia el piso. */
+function actualizarVisorPlano() {
+    if (!visorAbierto()) return;
+    if (!panelActivo.idPiso) { cerrarVisorPlano(); return; }
+    abrirVisorPlano();
+}
+
+if (btnModoVisualizacion) {
+    btnModoVisualizacion.addEventListener('click', () => {
+        if (visorAbierto()) cerrarVisorPlano();
+        else abrirVisorPlano();
+    });
+}
+
+if (visorCerrar) visorCerrar.addEventListener('click', cerrarVisorPlano);
+
+/* El documento embebido pide cerrarse con Esc mediante postMessage: los
+   atajos de dentro del iframe no llegan solos a esta ventana. */
+window.addEventListener('message', (ev) => {
+    if (!visorIframe || !ev || ev.source !== visorIframe.contentWindow) return;
+    if (ev.data && ev.data.tipo === 'plano-visor:cerrar') cerrarVisorPlano();
+});
+
+/* =========================================================
    EXPORTAR PDF
    ========================================================= */
 btnExportarPDFDoc.addEventListener('click', async () => {
@@ -4429,6 +4548,11 @@ function calcularLayoutPlano(panel) {
         cols, filas,
         esHorizontal,
         orientacionPagina,
+        /* Medidas REALES de la hoja (A3 menos los márgenes de @page), en px.
+           La vista previa las usa para dibujar cada página con el mismo tamaño
+           con el que se compone el PDF. */
+        hojaAncho: hoja.ancho,
+        hojaAlto: hoja.alto,
         GAP,
         GRID_PADDING,
         BORDE_GRID,
@@ -4625,7 +4749,10 @@ function construirBloquesPlano(panel, layout) {
         }
     });
 
-    const filasTabla = equiposList.map(e => {
+    /* Filas de la tabla como LISTA: la tabla se pagina por hojas, así que cada
+       hoja necesita su propio tramo de filas (antes se unían en un único
+       string y no había forma de cortarlas sin romper una fila a medias). */
+    const filasTablaHTML = equiposList.map(e => {
         const esDhcpSinIp = ['DHC', 'DHCP'].includes(String(e.TipoIP || '').trim().toUpperCase())
             && !String(e.IP || '').trim();
         const celdaRed = valor => esDhcpSinIp
@@ -4648,7 +4775,7 @@ function construirBloquesPlano(panel, layout) {
                 <td class="mono">${e.UsuarioAdmin || '-'}</td>
             </tr>
         `;
-    }).join('');
+    });
 
     const porRol = {};
     equiposList.forEach(e => {
@@ -4730,12 +4857,17 @@ function construirBloquesPlano(panel, layout) {
         celdasAngostas,
         bandaCliente,
         altoBanda,
-        filasTabla,
+        filasTablaHTML,
         rolesHTML,
         clientesHTML,
         zonasLibresHTML,
         zonasLibresBloques,
         totalEquipos,
+        /* Chips de la fila de identificadores: la paginación de la tabla
+           necesita saber cuántas líneas ocupa ese bloque. */
+        totalIdentificadores: Object.keys(porCliente).length +
+            Object.keys(porRol).length +
+            zonasLibresGrupos.length,
         equiposList
     };
 }
@@ -4846,6 +4978,179 @@ function cssBandasCliente({ bandaCliente, celdasAngostas, altoBanda, CELL_H, FON
     `;
 }
 
+/* =========================================================
+   HOJA DE LA TABLA DE EQUIPOS (vista previa y PDF)
+   ---------------------------------------------------------
+   La tabla tiene once columnas. El ancho de cada una se declara en PORCENTAJE
+   sobre el de la hoja: así la tabla nunca puede desbordarla, ni en el A3
+   apaisado ni en cualquier otro tamaño que se imprima (antes los anchos iban
+   en píxeles fijos — 1165 px en total — y en un piso con cuadrícula alta, cuya
+   hoja es A3 vertical (1045 px útiles), la tabla se salía de la hoja: eso era
+   el corte que se veía).
+
+   Además la tabla se PAGINA aquí, en hojas exactas, y no se deja que el
+   navegador la corte por su cuenta: cada hoja de la vista previa mide lo mismo
+   que su hoja del PDF y ninguna fila queda partida entre dos páginas.
+   ========================================================= */
+const HOJA_TABLA = { ancho: 1542, alto: 1077 };
+
+/* Anchos en % (suman 100). */
+const COLUMNAS_TABLA = [
+    { titulo: 'Hostname', ancho: 12.5 },
+    { titulo: 'Cliente', ancho: 5.5 },
+    { titulo: 'Rol', ancho: 5 },
+    { titulo: 'IP', ancho: 9.5 },
+    { titulo: 'Máscara', ancho: 9 },
+    { titulo: 'Puerta enlace', ancho: 8.5 },
+    { titulo: 'DNS 1', ancho: 8 },
+    { titulo: 'DNS 2', ancho: 7.5 },
+    { titulo: 'Dominio', ancho: 12 },
+    { titulo: 'Password admin', ancho: 11 },
+    { titulo: 'Usuario admin', ancho: 11.5 }
+];
+
+/* Tamaños de fila, de mayor a menor. Se usa el primero que deje toda la tabla
+   en UNA hoja; si no cabe ni con el más apretado se pagina en varias. */
+const ESCALAS_TABLA = [
+    { altoFila: 22, fuente: '0.72rem', padFila: 3, padHead: 6 },
+    { altoFila: 18, fuente: '0.62rem', padFila: 2, padHead: 5 },
+    { altoFila: 16, fuente: '0.55rem', padFila: 1.5, padHead: 4 }
+];
+
+/* Medidas del cromo de una hoja de tabla, en px. Son cotas ALTAS: si sobra un
+   poco de espacio la hoja queda airada, pero nunca se desborda. */
+const MEDIDAS_TABLA = {
+    paddingY: 24,        // .pagina-tabla (12 px arriba + 12 abajo)
+    encabezado: 100,     // encabezado + borde + margen
+    seccion: 38,         // .seccion-titulo con sus márgenes
+    altoChip: 24,        // una celda de la rejilla de identificadores
+    gapChips: 5,         // separación de la rejilla
+    rellenoChips: 18,    // padding 8+8 + borde 1+1 de .identificadores
+    chipsPorFila: 6,     // columnas de la rejilla .identificadores
+    altoLineaHead: 12    // alto de la línea del thead (0.62rem)
+};
+
+function paginarTablaConEscala(escala, totalEquipos, totalIdentificadores) {
+    const M = MEDIDAS_TABLA;
+    const lineasChips = totalIdentificadores > 0
+        ? Math.max(1, Math.ceil(totalIdentificadores / M.chipsPorFila))
+        : 0;
+    const altoChips = lineasChips > 0
+        ? lineasChips * M.altoChip + (lineasChips - 1) * M.gapChips + M.rellenoChips
+        : 0;
+
+    const altoHead = escala.padHead * 2 + M.altoLineaHead;
+    const cromoPrimera = M.paddingY + M.encabezado + altoHead +
+        (altoChips > 0 ? M.seccion + altoChips : 0) + M.seccion;
+    const cromoResto = M.paddingY + M.encabezado + altoHead + M.seccion;
+
+    const cabenPrimera = Math.max(1,
+        Math.floor((HOJA_TABLA.alto - cromoPrimera) / escala.altoFila));
+    const cabenResto = Math.max(1,
+        Math.floor((HOJA_TABLA.alto - cromoResto) / escala.altoFila));
+
+    const hojas = [];
+    if (totalEquipos === 0) {
+        hojas.push({ inicio: 0, filas: 0, conIdentificadores: true });
+    } else {
+        let inicio = 0;
+        while (inicio < totalEquipos) {
+            const maximo = hojas.length === 0 ? cabenPrimera : cabenResto;
+            const filas = Math.min(maximo, totalEquipos - inicio);
+            hojas.push({ inicio, filas, conIdentificadores: hojas.length === 0 });
+            inicio += filas;
+        }
+    }
+
+    return { escala, hojas, cabenPrimera, cabenResto };
+}
+
+/* Devuelve el plan de hojas de la tabla: escala de fila elegida y el tramo de
+   filas que va en cada hoja. */
+function planificarTablaEquipos(totalEquipos, totalIdentificadores) {
+    let plan = null;
+    for (const escala of ESCALAS_TABLA) {
+        plan = paginarTablaConEscala(escala, totalEquipos, totalIdentificadores);
+        if (plan.hojas.length === 1) return plan;
+    }
+    return plan;
+}
+
+/* Serializa datos para incrustarlos en un <script> inline: el escape de "<"
+   impide que un texto de la base cierre la etiqueta antes de tiempo. */
+function jsonParaScript(valor) {
+    return JSON.stringify(valor).replace(/</g, '\\u003c');
+}
+
+/* Encabezado de columnas de la tabla. Se genera desde el mismo arreglo
+   COLUMNAS_TABLA que la paginación, así los anchos del PDF, de la vista previa y
+   de la tabla repaginada al buscar no pueden divergir. */
+function colgroupTablaHTML() {
+    return `<colgroup>${COLUMNAS_TABLA
+        .map(col => `<col style="width:${col.ancho}%;">`).join('')}</colgroup>`;
+}
+
+function theadTablaHTML() {
+    return `<thead><tr>${COLUMNAS_TABLA
+        .map(col => `<th>${col.titulo}</th>`).join('')}</tr></thead>`;
+}
+
+/* Markup de TODAS las hojas de la tabla. Lo comparten la vista previa y el PDF
+   tal cual: es la garantía de que lo que se ve es lo que se imprime. */
+function construirPaginasTablaHTML(datos) {
+    const {
+        nombrePiso, fecha, marcaPropuesta, totalEquipos, totalIdentificadores,
+        filasTablaHTML, clientesHTML, rolesHTML, zonasLibresHTML, plan
+    } = datos;
+
+    const { escala, hojas } = plan;
+
+    const colgroup = colgroupTablaHTML();
+    const thead = theadTablaHTML();
+
+    /* El tamaño de fila se aplica sólo a la tabla: el resto de la hoja conserva
+       la tipografía del documento. */
+    const estilo = `
+                .tabla-equipos { font-size: ${escala.fuente}; }
+                .tabla-equipos thead th { padding: ${escala.padHead}px 6px; }
+                .tabla-equipos tbody td { padding: ${escala.padFila}px 6px; }`;
+
+    const html = hojas.map((hoja, indice) => {
+        const cuerpo = hoja.filas > 0
+            ? filasTablaHTML.slice(hoja.inicio, hoja.inicio + hoja.filas).join('')
+            : `<tr><td class="tabla-vacia" colspan="${COLUMNAS_TABLA.length}">Sin equipos ubicados en el plano</td></tr>`;
+        const sufijoHoja = hojas.length > 1 ? ` — hoja ${indice + 1} de ${hojas.length}` : '';
+
+        return `
+                        <div class="pagina-tabla" data-hoja-tabla="${indice + 1}">
+                            <div class="encabezado">
+                                <div class="titulo">
+                                    <h1>Tabla de Equipos</h1>
+                                    <div class="sub">${nombrePiso} — ${totalEquipos} equipos</div>
+                                </div>
+                                <div class="meta">
+                                    ${marcaPropuesta}
+                                    <div><strong>Fecha:</strong> ${fecha}</div>
+                                </div>
+                            </div>
+                            ${hoja.conIdentificadores ? `<div class="seccion-titulo">Identificadores</div>
+                            <div class="identificadores">
+                                ${clientesHTML}
+                                ${rolesHTML}
+                                ${zonasLibresHTML}
+                            </div>` : ''}
+                            <div class="seccion-titulo">Equipos (${totalEquipos})${sufijoHoja}</div>
+                            <table class="tabla-equipos">
+                                ${colgroup}
+                                ${thead}
+                                <tbody>${cuerpo}</tbody>
+                            </table>
+                        </div>`;
+    }).join('');
+
+    return { html, estilo, hojas: hojas.length };
+}
+
 /* HTML de las etiquetas de zona libre en la versión IMPRESA.
    Se posicionan con el mismo origen y las mismas medidas que las celdas
    (desplazadas por el padding de la cuadrícula), así lo que se ve en pantalla y
@@ -4890,7 +5195,12 @@ function cssEtiquetasZonasLibres() {
                 }`;
 }
 
-function generarHTMLVistaPrevia(panel) {
+function generarHTMLVistaPrevia(panel, opcionesVisor) {
+    /* embebido: el documento se muestra dentro de la app (iframe del modo
+       visualización). El contenido es idéntico; sólo se añaden las pestañas
+       Plano / Tabla de equipos, porque en el visor cada hoja ocupa el ancho
+       completo y no tiene sentido apilarlas. */
+    const embebido = Boolean(opcionesVisor && opcionesVisor.embebido);
     const piso = pisos.find(p => Number(p.IdPiso) === Number(panel.idPiso));
     const nombrePiso = piso ? piso.Nombre : '';
     const fecha = new Date().toLocaleString('es-MX');
@@ -4901,15 +5211,62 @@ function generarHTMLVistaPrevia(panel) {
 
     const {
         cols, filas, GAP, GRID_PADDING, CELL_W, CELL_H,
-        FONT_HOST, FONT_IP
+        FONT_HOST, FONT_IP, orientacionPagina, hojaAncho, hojaAlto
     } = layout;
+    /* La tabla vive en su propia hoja apaisada y se pagina en hojas exactas. */
+    const planTabla = planificarTablaEquipos(bloques.totalEquipos, bloques.totalIdentificadores);
+    /* La vista previa usa TAL CUAL el CSS del PDF: es la única forma de que la
+       pantalla y el documento no diverjan (antes enlazaba
+       ../css/planorenderer.css, que no resuelve desde la ventana emergente
+       about:blank: los datos se veían pero la hoja salía sin estilos). */
+    const cssFinal = CSS_PDF.replace('var(--pdf-orientation, landscape)', orientacionPagina);
     const {
         celdasHTML, bordesEquipoHTML, etiquetasEquipoHTML,
-        celdasAngostas, bandaCliente, altoBanda, filasTabla, rolesHTML,
-        clientesHTML, zonasLibresHTML, zonasLibresBloques, totalEquipos
+        celdasAngostas, bandaCliente, altoBanda, filasTablaHTML, rolesHTML,
+        clientesHTML, zonasLibresHTML, zonasLibresBloques, totalEquipos,
+        totalIdentificadores
     } = bloques;
 
     const etiquetasZonasHTML = etiquetasZonasLibresHTML(zonasLibresBloques, GRID_PADDING);
+
+    /* Mismas hojas de tabla que el PDF: el markup lo genera el helper
+       compartido, así lo que se ve aquí es exactamente lo que se imprime. */
+    const tabla = construirPaginasTablaHTML({
+        nombrePiso, fecha, marcaPropuesta, totalEquipos, totalIdentificadores,
+        filasTablaHTML, clientesHTML, rolesHTML, zonasLibresHTML, plan: planTabla
+    });
+
+    /* El documento ya no tiene un ancho único: el plano puede ser A3 vertical y
+       la tabla A3 apaisada. El visor se dimensiona con la hoja más ancha y cada
+       hoja se centra por su cuenta. */
+    const anchoDoc = Math.max(hojaAncho, HOJA_TABLA.ancho);
+    const altoDoc  = Math.max(hojaAlto, HOJA_TABLA.alto);
+
+    /* Pestañas del modo visualización: el plano y la hoja de la tabla tienen
+       tamaños distintos, así que dentro de la app se ven de una en una. El
+       documento (contenido, medidas y estilos) es el mismo del PDF. */
+    /* Búsqueda de la tabla. En la vista previa en ventana flota sobre el
+       documento; en el visor se coloca en la misma franja que las pestañas
+       (una sola fila de herramientas, no dos pastillas sueltas). */
+    const busquedaTablaHTML = `
+            <div class="barra-busqueda-tabla" id="barra-busqueda-tabla">
+                <input type="search" id="buscar-tabla" placeholder="Buscar en la tabla: hostname, IP, cliente…"
+                       autocomplete="off" spellcheck="false">
+                <span class="contador" id="buscar-contador"></span>
+                <button type="button" id="buscar-limpiar" title="Limpiar la búsqueda">Limpiar</button>
+            </div>`;
+
+    const pestanasHTML = embebido ? `
+            <div class="barra-documento">
+                <div class="pestanas-documento" role="tablist" aria-label="Hojas del documento">
+                    <button type="button" class="pestana-documento activa" data-vista="plano"
+                            role="tab" aria-selected="true">Plano</button>
+                    <button type="button" class="pestana-documento" data-vista="tabla"
+                            role="tab" aria-selected="false">Tabla de equipos
+                        <span class="pestana-conteo">(${totalEquipos})</span></button>
+                </div>
+                ${busquedaTablaHTML}
+            </div>` : '';
 
     const html = `
         <!DOCTYPE html>
@@ -4917,7 +5274,242 @@ function generarHTMLVistaPrevia(panel) {
         <head>
             <meta charset="UTF-8">
             <title>Vista previa — ${nombrePiso || 'Plano'}</title>
-            <link rel="stylesheet" href="../css/planorenderer.css">
+
+            <!-- 1) Las MISMAS reglas que el documento (CSS_PDF). El PDF no carga
+                    hojas externas; la vista previa tampoco debe hacerlo. -->
+            <style>${cssFinal}</style>
+
+            <!-- 2) Cáscara de la vista previa: fondo, sombras y controles de zoom. -->
+            <style>
+                html,
+                body.vista-previa-body {
+                    width: 100%;
+                    height: 100%;
+                    overflow: hidden;
+                    background: #eef2f7;
+                }
+                .zoom-scroll-area {
+                    position: fixed;
+                    inset: 0;
+                    overflow: auto;
+                    padding: 24px;
+                    background: #eef2f7;
+                }
+                /* El script le fija el ancho y el alto YA escalados: así el área
+                   de scroll y el centrado (margin auto) son correctos con
+                   cualquier zoom, igual que en el documento. */
+                .zoom-center {
+                    margin: 0 auto;
+                }
+                #pdf-zoom-target {
+                    transform-origin: top left;
+                    width: ${anchoDoc}px;
+                }
+                .pagina-plano,
+                .pagina-tabla {
+                    background: #ffffff;
+                    border-radius: 6px;
+                    box-shadow: 0 10px 30px rgba(15, 23, 42, .14);
+                    /* Cada hoja se centra por su cuenta: el plano puede ser más
+                       angosto que la tabla (A3 vertical + tabla apaisada). */
+                    margin: 0 auto 20px;
+                }
+
+                /* Barra de búsqueda de la tabla (sólo vista previa: no se imprime). */
+                .barra-busqueda-tabla {
+                    position: fixed;
+                    top: 16px;
+                    right: 20px;
+                    z-index: 99999;
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 8px 12px;
+                    background: rgba(15, 23, 42, .92);
+                    border-radius: 10px;
+                    box-shadow: 0 12px 32px rgba(0, 0, 0, .28);
+                    color: #e2e8f0;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+                .barra-busqueda-tabla input {
+                    width: 260px;
+                    padding: 6px 10px;
+                    border: 1px solid #334155;
+                    border-radius: 7px;
+                    background: #0f172a;
+                    color: #f8fafc;
+                    font-family: inherit;
+                    font-size: 12px;
+                    outline: none;
+                }
+                .barra-busqueda-tabla input:focus { border-color: #38bdf8; }
+                .barra-busqueda-tabla .contador {
+                    font-variant-numeric: tabular-nums;
+                    color: #94a3b8;
+                    min-width: 54px;
+                    text-align: right;
+                }
+                .barra-busqueda-tabla button {
+                    padding: 5px 9px;
+                    border: 1px solid #334155;
+                    border-radius: 7px;
+                    background: #1e293b;
+                    color: #e2e8f0;
+                    font-family: inherit;
+                    font-size: 11px;
+                    font-weight: 700;
+                    cursor: pointer;
+                }
+                .barra-busqueda-tabla button:hover { background: #334155; }
+
+                @media print {
+                    .barra-documento,
+                    .barra-busqueda-tabla,
+                    .pestanas-documento,
+                    .zoom-indicador,
+                    .zoom-hint { display: none !important; }
+                }
+
+                /* Pestañas Plano / Tabla de equipos: sólo en el visor embebido
+                   (dentro de la app la hoja ocupa todo el ancho, así que cada
+                   una se muestra por separado). Pestañas y búsqueda forman UNA
+                   sola franja de herramientas de ancho completo pegada al
+                   borde superior: así no tapan la hoja, no se solapan entre sí
+                   y no quedan como dos pastillas flotantes. */
+                .barra-documento {
+                    position: fixed;
+                    inset: 0 0 auto 0;
+                    z-index: 99999;
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 16px;
+                    height: 54px;
+                    padding: 0 18px;
+                    background: #ffffff;
+                    border-bottom: 1px solid #dbe3ef;
+                    box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+                }
+                .pestanas-documento {
+                    display: flex;
+                    flex: 0 1 auto;
+                    gap: 4px;
+                    min-width: 0;
+                }
+                .pestana-documento {
+                    padding: 7px 14px;
+                    border: 1px solid transparent;
+                    border-radius: 8px;
+                    background: transparent;
+                    color: #475569;
+                    font-family: inherit;
+                    font-size: 12px;
+                    font-weight: 700;
+                    letter-spacing: .02em;
+                    white-space: nowrap;
+                    cursor: pointer;
+                }
+                .pestana-documento:hover { background: #eef2f7; color: #0f172a; }
+                .pestana-documento.activa { background: #dbeafe; border-color: #bfdbfe; color: #1d4ed8; }
+                .pestana-documento:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+                .pestana-documento .pestana-conteo { font-weight: 600; opacity: .72; }
+
+                /* La búsqueda vive en la franja del visor: fondo blanco, mismo
+                   lenguaje visual que la barra de la aplicación. */
+                body.vista-previa-embebida .barra-busqueda-tabla {
+                    position: static;
+                    padding: 0;
+                    background: transparent;
+                    box-shadow: none;
+                    border-radius: 0;
+                    color: #475569;
+                }
+                body.vista-previa-embebida .barra-busqueda-tabla input {
+                    width: 300px;
+                    max-width: 42vw;
+                    border: 1px solid #cbd5e1;
+                    background: #f8fafc;
+                    color: #0f172a;
+                }
+                body.vista-previa-embebida .barra-busqueda-tabla input::placeholder { color: #94a3b8; }
+                body.vista-previa-embebida .barra-busqueda-tabla input:focus {
+                    border-color: #2563eb;
+                    background: #fff;
+                }
+                body.vista-previa-embebida .barra-busqueda-tabla .contador { color: #64748b; }
+                body.vista-previa-embebida .barra-busqueda-tabla button {
+                    border: 1px solid #cbd5e1;
+                    background: #fff;
+                    color: #334155;
+                }
+                body.vista-previa-embebida .barra-busqueda-tabla button:hover { background: #f1f5f9; }
+
+                /* La franja es fija: el área de scroll deja su hueco (54 + 24). */
+                body.vista-previa-embebida .zoom-scroll-area { padding-top: 78px; }
+                /* Con pestañas se ve UNA hoja a la vez: dentro de la app cada
+                   hoja ocupa el ancho completo, así que apilarlas obligaría a
+                   desplazarse en dos direcciones sin aportar nada. */
+                body.vista-previa-embebida.vista-plano #paginas-tabla { display: none; }
+                body.vista-previa-embebida.vista-tabla .pagina-plano { display: none; }
+
+                .marca-plano-actual {
+                    display: inline-block; margin-bottom: 5px; padding: 4px 8px;
+                    border: 1px solid #cbd5e1; border-radius: 6px;
+                    background: #dbeafe; color: #1d4ed8;
+                    font-size: .68rem; font-weight: 800; letter-spacing: .06em;
+                }
+
+                /* Indicador de zoom y ayuda (sólo vista previa) */
+                .zoom-indicador {
+                    position: fixed;
+                    bottom: 20px;
+                    right: 20px;
+                    background: rgba(15, 23, 42, .92);
+                    color: #fff;
+                    padding: 10px 16px;
+                    border-radius: 10px;
+                    font-size: 13px;
+                    font-weight: 600;
+                    letter-spacing: .02em;
+                    z-index: 99999;
+                    display: none;
+                    align-items: center;
+                    gap: 8px;
+                    box-shadow: 0 12px 32px rgba(0, 0, 0, .4), 0 4px 12px rgba(0, 0, 0, .25);
+                    pointer-events: none;
+                    user-select: none;
+                }
+                .zoom-indicador.visible { display: flex; }
+                .zoom-indicador .zoom-valor {
+                    background: rgba(255, 255, 255, .18);
+                    padding: 3px 10px;
+                    border-radius: 5px;
+                    font-variant-numeric: tabular-nums;
+                }
+                .zoom-hint {
+                    position: fixed;
+                    bottom: 20px;
+                    left: 20px;
+                    background: rgba(15, 23, 42, .82);
+                    color: #cbd5e1;
+                    padding: 8px 14px;
+                    border-radius: 10px;
+                    font-size: 12px;
+                    font-weight: 500;
+                    z-index: 99999;
+                    pointer-events: none;
+                    user-select: none;
+                    box-shadow: 0 8px 24px rgba(0, 0, 0, .25);
+                    transition: opacity .6s ease, transform .6s ease;
+                }
+                .zoom-hint.oculto { opacity: 0; transform: translateY(10px); }
+                body.zoom-activo { cursor: zoom-in; }
+            </style>
+
+            <!-- 3) Medidas del piso: las mismas que usa el PDF. Cada página toma
+                    el tamaño REAL de la hoja para la que se calculó la
+                    cuadrícula, así nada se desborda ni se recorta. -->
             <style>
                 .grid-plano {
                     grid-template-columns: repeat(${cols}, ${CELL_W}px);
@@ -4933,34 +5525,19 @@ function generarHTMLVistaPrevia(panel) {
                 .celda-ip       { font-size: ${FONT_IP}rem; }
                 ${cssBandasCliente({ bandaCliente, celdasAngostas, altoBanda, CELL_H, FONT_HOST, FONT_IP })}
                 ${cssEtiquetasZonasLibres()}
-                .marca-propuesta {
-                    display: inline-flex; flex-direction: column; max-width: 250px; margin-bottom: 5px;
-                    padding: 4px 8px; border: 1px solid var(--plano-oro); border-radius: 6px;
-                    background: var(--plano-superficie-suave); color: var(--plano-oliva-oscuro);
-                    font-size: .68rem; font-weight: 800; letter-spacing: .06em; line-height: 1.25;
-                    text-align: right; overflow-wrap: anywhere;
+                .pagina-plano { width: ${hojaAncho}px; height: ${hojaAlto}px; }
+                /* Hoja de la tabla: el tamaño REAL de su hoja apaisada. Las
+                   filas ya vienen repartidas por hoja, así que nunca crece. */
+                .pagina-tabla {
+                    width: ${HOJA_TABLA.ancho}px;
+                    height: ${HOJA_TABLA.alto}px;
+                    overflow: hidden;
                 }
-                .marca-propuesta small { color: var(--plano-texto-secundario); font-size: .66rem; font-weight: 600; letter-spacing: 0; }
-                .marca-plano-actual {
-                    display: inline-block; margin-bottom: 5px; padding: 4px 8px;
-                    border: 1px solid var(--plano-borde-fuerte); border-radius: 6px;
-                    background: var(--plano-oliva-suave); color: var(--plano-oliva-oscuro);
-                    font-size: .68rem; font-weight: 800; letter-spacing: .06em;
-                }
-
-                /* Mismo relleno de página que el PDF. */
-                .pagina-plano {
-                    padding: 8px 12px;
-                }
-                .plano-wrap {
-                    padding: 12px 8px;
-                    overflow: visible;
-                    align-items: flex-start;
-                }
+                ${tabla.estilo}
             </style>
         </head>
-        <body class="vista-previa-body">
-
+        <body class="vista-previa-body${embebido ? ' vista-previa-embebida vista-plano' : ''}">
+${pestanasHTML}
             <div class="zoom-scroll-area" id="zoom-scroll-area">
                 <div class="zoom-center" id="zoom-center">
                     <div id="pdf-zoom-target">
@@ -4989,106 +5566,181 @@ function generarHTMLVistaPrevia(panel) {
                             </div>
                         </div>
 
-                        <div class="pagina-tabla">
-                            <div class="encabezado">
-                                <div class="titulo">
-                                    <h1>Tabla de Equipos</h1>
-                                    <div class="sub">${nombrePiso} — ${totalEquipos} equipos</div>
-                                </div>
-                                <div class="meta">
-                                    ${marcaPropuesta}
-                                    <div><strong>Fecha:</strong> ${fecha}</div>
-                                </div>
-                            </div>
-
-                            <div class="seccion-titulo">Identificadores</div>
-                            <div class="identificadores">
-                                ${clientesHTML}
-                                ${rolesHTML}
-                                ${zonasLibresHTML}
-                            </div>
-
-                            <div class="seccion-titulo">Equipos (${totalEquipos})</div>
-                            <table class="tabla-equipos">
-                                <thead>
-                                    <tr>
-                                        <th style="width:130px;">Hostname</th>
-                                        <th style="width:55px;">Cliente</th>
-                                        <th style="width:50px;">Rol</th>
-                                        <th style="width:110px;">IP</th>
-                                        <th style="width:110px;">Máscara</th>
-                                        <th style="width:110px;">Puerta enlace</th>
-                                        <th style="width:100px;">DNS 1</th>
-                                        <th style="width:90px;">DNS 2</th>
-                                        <th style="width:150px;">Dominio</th>
-                                        <th style="width:130px;">Password admin</th>
-                                        <th style="width:130px;">Usuario admin</th>
-                                    </tr>
-                                </thead>
-                                <tbody>${filasTabla}</tbody>
-                            </table>
-                        </div>
+                        <!-- Las hojas de la tabla se repaginan aquí mismo al
+                             buscar: arrancan idénticas al PDF y, mientras hay
+                             búsqueda, sólo se dibujan las hojas necesarias. -->
+                        <div id="paginas-tabla">${tabla.html}</div>
 
                     </div>
                 </div>
             </div>
+
+            <!-- Búsqueda en la tabla. Filtra en el propio documento (las filas ya
+                 están en pantalla): no hay viaje a la base, es instantáneo.
+                 No se imprime: es una ayuda de la vista previa. En el visor ya
+                 se dibujó dentro de la franja de herramientas de arriba. -->
+            ${embebido ? '' : busquedaTablaHTML}
 
             <div class="zoom-indicador" id="zoom-indicador">
                 Zoom: <span class="zoom-valor" id="zoom-valor">100%</span>
             </div>
 
             <div class="zoom-hint" id="zoom-hint">
-                Ctrl + rueda del ratón para hacer zoom · Ctrl + 0 para restablecer
+                Ctrl + rueda del ratón para hacer zoom · Ctrl + 0 para ajustar a la ventana
             </div>
 
             <script>
             (function() {
-                let zoom = 1;
-                const MIN_ZOOM = 0.3, MAX_ZOOM = 4, PASO = 0.1;
+                const MIN_ZOOM = 0.2, MAX_ZOOM = 4, PASO = 0.1;
+                /* Medidas del documento: la hoja MÁS ANCHA y la MÁS ALTA. El
+                   plano puede ser A3 vertical y la tabla apaisada, así que el
+                   zoom de arranque se calcula con la que manda (la tabla) para
+                   que nada quede recortado en pantalla. */
+                /* Medidas del documento. Sin pestañas se usa la hoja MÁS ANCHA y
+                   la MÁS ALTA (el plano puede ser A3 vertical y la tabla
+                   apaisada). Con pestañas manda la hoja visible, así cada una
+                   se ajusta sola a la ventana. */
+                const ANCHO_DOC = ${anchoDoc}, ALTO_DOC = ${altoDoc};
+                const ANCHO_PLANO = ${hojaAncho}, ALTO_PLANO = ${hojaAlto};
+                const ANCHO_TABLA = ${HOJA_TABLA.ancho}, ALTO_TABLA = ${HOJA_TABLA.alto};
+                const MODO_PESTANAS = ${embebido ? 'true' : 'false'};
+                let vistaActiva = 'plano';
+
+                function medidasVista() {
+                    if (!MODO_PESTANAS) return { ancho: ANCHO_DOC, alto: ALTO_DOC };
+                    return vistaActiva === 'tabla'
+                        ? { ancho: ANCHO_TABLA, alto: ALTO_TABLA }
+                        : { ancho: ANCHO_PLANO, alto: ALTO_PLANO };
+                }
                 const scrollArea = document.getElementById('zoom-scroll-area');
+                const centro     = document.getElementById('zoom-center');
                 const target     = document.getElementById('pdf-zoom-target');
                 const indicador  = document.getElementById('zoom-indicador');
                 const valorTxt   = document.getElementById('zoom-valor');
                 const hint       = document.getElementById('zoom-hint');
                 let ocultarTimer = null, hintTimer = null;
+                let zoom = 1;
+                /* Mientras nadie mueva el zoom, la hoja se mantiene ajustada a la
+                   ventana (el documento se adapta igual al imprimirse). */
+                let sigueVentana = true;
 
-                function aplicarZoom() {
-                    const rect = scrollArea.getBoundingClientRect();
-                    const centerX = scrollArea.scrollLeft + rect.width / 2;
-                    const centerY = scrollArea.scrollTop + rect.height / 2;
+                function ajusteAVentana() {
+                    /* El área útil es el alto/ancho MENOS su propio relleno: en
+                       el visor la franja de herramientas ya ocupa la parte de
+                       arriba, así que restar un margen fijo dejaba la hoja más
+                       alta que el hueco y aparecía la barra de desplazamiento. */
+                    const estilo = getComputedStyle(scrollArea);
+                    const rellenoX = (parseFloat(estilo.paddingLeft) || 0) + (parseFloat(estilo.paddingRight) || 0);
+                    const rellenoY = (parseFloat(estilo.paddingTop) || 0) + (parseFloat(estilo.paddingBottom) || 0);
+                    const ancho = Math.max(240, scrollArea.clientWidth - rellenoX);
+                    const alto  = Math.max(240, scrollArea.clientHeight - rellenoY);
+                    /* Se ajusta a la hoja VISIBLE: con pestañas, el plano y la
+                       tabla tienen tamaños distintos y cada uno debe caber. */
+                    const medidas = medidasVista();
+                    const escala = Math.min(ancho / medidas.ancho, alto / medidas.alto, 1);
+                    return Math.max(MIN_ZOOM, escala);
+                }
+
+                function aplicarZoom(avisar) {
+                    const medidas = medidasVista();
                     target.style.transform = 'scale(' + zoom + ')';
+                    /* El contenedor toma el tamaño YA escalado: así el área de
+                       scroll y el centrado siguen siendo correctos. */
+                    centro.style.width  = Math.round(medidas.ancho * zoom) + 'px';
+                    centro.style.height = Math.round(target.offsetHeight * zoom) + 'px';
                     valorTxt.textContent = Math.round(zoom * 100) + '%';
-                    requestAnimationFrame(() => {
-                        scrollArea.scrollLeft = Math.max(0, centerX * zoom - rect.width / 2);
-                        scrollArea.scrollTop  = Math.max(0, centerY * zoom - rect.height / 2);
-                    });
-                    indicador.classList.add('visible');
-                    clearTimeout(ocultarTimer);
-                    ocultarTimer = setTimeout(() => indicador.classList.remove('visible'), 1200);
-                    if (hint) {
-                        hint.classList.remove('oculto');
-                        clearTimeout(hintTimer);
-                        hintTimer = setTimeout(() => hint.classList.add('oculto'), 2500);
+
+                    if (avisar !== false) {
+                        indicador.classList.add('visible');
+                        clearTimeout(ocultarTimer);
+                        ocultarTimer = setTimeout(() => indicador.classList.remove('visible'), 1200);
+                        if (hint) {
+                            hint.classList.remove('oculto');
+                            clearTimeout(hintTimer);
+                            hintTimer = setTimeout(() => hint.classList.add('oculto'), 2500);
+                        }
                     }
                 }
+
+                function ajustarALaVentana() {
+                    sigueVentana = true;
+                    zoom = ajusteAVentana();
+                    aplicarZoom();
+                    scrollArea.scrollTo(0, 0);
+                }
+
+                /* =====================================================
+                   PESTAÑAS PLANO / TABLA (sólo modo visualización)
+                   Cada pestaña muestra su hoja y reajusta el zoom a ella:
+                   el plano puede ser A3 vertical y la tabla apaisada, así que
+                   una misma escala no serviría para ambas.
+                   ===================================================== */
+                const pestanas = Array.prototype.slice.call(
+                    document.querySelectorAll('.pestana-documento')
+                );
+
+                function setVista(vista, opciones) {
+                    const nueva = vista === 'tabla' ? 'tabla' : 'plano';
+                    if (!MODO_PESTANAS && nueva === 'tabla') return false;
+                    vistaActiva = nueva;
+                    document.body.classList.toggle('vista-plano', nueva === 'plano');
+                    document.body.classList.toggle('vista-tabla', nueva === 'tabla');
+                    pestanas.forEach(function(boton) {
+                        const activa = boton.getAttribute('data-vista') === nueva;
+                        boton.classList.toggle('activa', activa);
+                        boton.setAttribute('aria-selected', activa ? 'true' : 'false');
+                        boton.tabIndex = activa ? 0 : -1;
+                    });
+                    sigueVentana = true;
+                    zoom = ajusteAVentana();
+                    aplicarZoom(false);
+                    scrollArea.scrollTo(0, 0);
+                    if (opciones && opciones.enfocar) {
+                        /* Se busca el input en el DOM (y no por la variable del
+                           cierre) para no depender del orden de declaración. */
+                        const caja = document.getElementById('buscar-tabla');
+                        if (caja) { try { caja.focus(); } catch (e) { /* sin foco */ } }
+                    }
+                    return true;
+                }
+
+                pestanas.forEach(function(boton) {
+                    boton.addEventListener('click', function() {
+                        const destino = boton.getAttribute('data-vista');
+                        setVista(destino, { enfocar: destino === 'tabla' });
+                    });
+                });
+
+                zoom = ajusteAVentana();
+                aplicarZoom(false);
 
                 if (hint) setTimeout(() => hint.classList.add('oculto'), 5000);
 
                 document.addEventListener('wheel', function(ev) {
                     if (!ev.ctrlKey && !ev.metaKey) return;
                     ev.preventDefault();
+                    sigueVentana = false;
                     const delta = ev.deltaY > 0 ? -PASO : PASO;
                     zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom + delta));
                     aplicarZoom();
                 }, { passive: false });
 
                 document.addEventListener('keydown', function(ev) {
-                    if ((ev.ctrlKey || ev.metaKey) && ev.key === '0') { ev.preventDefault(); zoom = 1; aplicarZoom(); return; }
-                    if ((ev.ctrlKey || ev.metaKey) && (ev.key === '+' || ev.key === '=' || ev.key === 'Add')) {
-                        ev.preventDefault(); zoom = Math.min(MAX_ZOOM, zoom + PASO); aplicarZoom(); return;
+                    if (!ev.ctrlKey && !ev.metaKey) return;
+                    if (ev.key === '0') { ev.preventDefault(); ajustarALaVentana(); return; }
+                    if (ev.key === '+' || ev.key === '=' || ev.key === 'Add') {
+                        ev.preventDefault();
+                        sigueVentana = false;
+                        zoom = Math.min(MAX_ZOOM, zoom + PASO);
+                        aplicarZoom();
+                        return;
                     }
-                    if ((ev.ctrlKey || ev.metaKey) && (ev.key === '-' || ev.key === 'Subtract')) {
-                        ev.preventDefault(); zoom = Math.max(MIN_ZOOM, zoom - PASO); aplicarZoom(); return;
+                    if (ev.key === '-' || ev.key === 'Subtract') {
+                        ev.preventDefault();
+                        sigueVentana = false;
+                        zoom = Math.max(MIN_ZOOM, zoom - PASO);
+                        aplicarZoom();
+                        return;
                     }
                 });
 
@@ -5099,6 +5751,234 @@ function generarHTMLVistaPrevia(panel) {
                     if (!ev.ctrlKey && !ev.metaKey) document.body.classList.remove('zoom-activo');
                 });
                 window.addEventListener('blur', function() { document.body.classList.remove('zoom-activo'); });
+
+                window.addEventListener('resize', function() {
+                    if (!sigueVentana) { aplicarZoom(false); return; }
+                    zoom = ajusteAVentana();
+                    aplicarZoom(false);
+                });
+
+                /* Con las fuentes ya cargadas el alto real de la hoja puede
+                   cambiar unos píxeles: se recalcula el contenedor escalado. */
+                window.addEventListener('load', function() { aplicarZoom(false); });
+
+                /* =====================================================
+                   DATOS PARA REPAGINAR LA TABLA AL BUSCAR
+                   Las filas ya vienen del documento (no hay viaje a la base).
+                   Con estas medidas la vista previa vuelve a repartir las
+                   coincidencias en hojas EXACTAS, con la misma escala de fila y
+                   los mismos anchos que usa el PDF: nunca queda una hoja a
+                   medias ni una fila cortada.
+                   ===================================================== */
+                const CFG_TABLA = ${jsonParaScript({
+                    filas: filasTablaHTML,
+                    colgroup: colgroupTablaHTML(),
+                    thead: theadTablaHTML(),
+                    ids: `${clientesHTML}${rolesHTML}${zonasLibresHTML}`,
+                    columnas: COLUMNAS_TABLA.length,
+                    cabenPrimera: planTabla.cabenPrimera,
+                    cabenResto: planTabla.cabenResto,
+                    totalEquipos,
+                    nombrePiso,
+                    fecha,
+                    marcaPropuesta
+                })};
+
+                /* =====================================================
+                   BÚSQUEDA EN LA TABLA
+                   Las filas ya están en el documento, así que el filtro es
+                   local e instantáneo: no se consulta la base ni se vuelve a
+                   generar nada. Se comparan los datos normalizados (sin acentos
+                   ni mayúsculas) de la fila completa, así sirve igual para
+                   hostname, IP, cliente, rol, dominio o usuario.
+                   ===================================================== */
+                const entrada  = document.getElementById('buscar-tabla');
+                const contador = document.getElementById('buscar-contador');
+                const limpiar  = document.getElementById('buscar-limpiar');
+
+                /* Contenedor de las hojas de la tabla. Se guarda el markup
+                   original (idéntico al PDF) para restaurarlo al vaciar la
+                   búsqueda sin regenerar el documento. */
+                const paginas = document.getElementById('paginas-tabla');
+                const htmlOriginal = paginas ? paginas.innerHTML : '';
+
+                function normalizar(texto) {
+                    return String(texto == null ? '' : texto)
+                        .toLowerCase()
+                        .normalize('NFD')
+                        .replace(/[\\u0300-\\u036f]/g, '');
+                }
+
+                /* Texto plano de cada fila, calculado UNA vez: buscar es
+                   comparar cadenas, nunca volver a leer el DOM entero. */
+                const medidor = document.createElement('tbody');
+                const filasTablaDoc = (CFG_TABLA.filas || []).map(function(html) {
+                    medidor.innerHTML = html;
+                    return { html: html, texto: normalizar(medidor.textContent) };
+                });
+
+                /* Reparte n filas en hojas con las MISMAS medidas que el
+                   documento: la primera lleva la rejilla de identificadores
+                   (ocupa alto), las demás no. */
+                function paginarFilas(total) {
+                    if (total === 0) return [{ inicio: 0, filas: 0, conIds: true }];
+                    const hojas = [];
+                    let inicio = 0;
+                    while (inicio < total) {
+                        const maximo = hojas.length === 0
+                            ? CFG_TABLA.cabenPrimera
+                            : CFG_TABLA.cabenResto;
+                        const filas = Math.min(maximo, total - inicio);
+                        hojas.push({ inicio: inicio, filas: filas, conIds: hojas.length === 0 });
+                        inicio += filas;
+                    }
+                    return hojas;
+                }
+
+                /* Una hoja de tabla con el mismo cromo que la del documento. */
+                function hojaTablaHTML(opciones) {
+                    const sufijo = opciones.totalHojas > 1
+                        ? ' — hoja ' + (opciones.indice + 1) + ' de ' + opciones.totalHojas
+                        : '';
+                    const identificadores = opciones.mostrarIds
+                        ? '<div class="seccion-titulo">Identificadores</div>' +
+                          '<div class="identificadores">' + CFG_TABLA.ids + '</div>'
+                        : '';
+                    return '<div class="pagina-tabla" data-hoja-tabla="' + (opciones.indice + 1) + '">' +
+                            '<div class="encabezado">' +
+                                '<div class="titulo">' +
+                                    '<h1>Tabla de Equipos</h1>' +
+                                    '<div class="sub">' + opciones.subtitulo + '</div>' +
+                                '</div>' +
+                                '<div class="meta">' + CFG_TABLA.marcaPropuesta +
+                                    '<div><strong>Fecha:</strong> ' + CFG_TABLA.fecha + '</div>' +
+                                '</div>' +
+                            '</div>' +
+                            identificadores +
+                            '<div class="seccion-titulo">Equipos (' + opciones.conteo + ')' + sufijo + '</div>' +
+                            '<table class="tabla-equipos">' +
+                                CFG_TABLA.colgroup +
+                                CFG_TABLA.thead +
+                                '<tbody>' + opciones.cuerpo + '</tbody>' +
+                            '</table>' +
+                        '</div>';
+                }
+
+                /* Vuelve a dibujar SÓLO las hojas que necesitan las
+                   coincidencias: la tabla se limpia sola, sin páginas en blanco
+                   ni huecos, y sin cortar ninguna fila. */
+                function repaginarTabla(coincidencias) {
+                    const total = coincidencias.length;
+                    const hojas = paginarFilas(total);
+                    const subtitulo = CFG_TABLA.nombrePiso + ' — ' + (
+                        total === CFG_TABLA.totalEquipos
+                            ? total + ' equipos'
+                            : total + ' de ' + CFG_TABLA.totalEquipos + ' equipos'
+                    );
+                    const conteo = total === CFG_TABLA.totalEquipos
+                        ? String(total)
+                        : total + ' de ' + CFG_TABLA.totalEquipos;
+
+                    let html = '';
+                    hojas.forEach(function(hoja, indice) {
+                        let cuerpo;
+                        if (hoja.filas > 0) {
+                            cuerpo = coincidencias
+                                .slice(hoja.inicio, hoja.inicio + hoja.filas)
+                                .map(function(fila) { return fila.html; })
+                                .join('');
+                        } else {
+                            cuerpo = '<tr><td class="tabla-vacia" colspan="' + CFG_TABLA.columnas + '">' +
+                                (CFG_TABLA.totalEquipos > 0
+                                    ? 'Ningún equipo coincide con la búsqueda'
+                                    : 'Sin equipos ubicados en el plano') +
+                                '</td></tr>';
+                        }
+                        html += hojaTablaHTML({
+                            indice: indice,
+                            totalHojas: hojas.length,
+                            mostrarIds: hoja.conIds,
+                            cuerpo: cuerpo,
+                            subtitulo: subtitulo,
+                            conteo: conteo
+                        });
+                    });
+
+                    paginas.innerHTML = html;
+                }
+
+                let buscando = false;
+
+                function filtrarTabla() {
+                    if (!paginas) return;
+                    const consulta = normalizar(entrada ? entrada.value.trim() : '');
+
+                    if (!consulta) {
+                        /* Sin búsqueda se restaura el documento tal cual se
+                           imprime: mismas hojas que el PDF. */
+                        if (buscando) paginas.innerHTML = htmlOriginal;
+                        buscando = false;
+                        if (contador) contador.textContent = '';
+                        aplicarZoom(false);
+                        return;
+                    }
+
+                    const coincidencias = filasTablaDoc.filter(function(fila) {
+                        return fila.texto.indexOf(consulta) !== -1;
+                    });
+
+                    /* Si se busca desde la pestaña Plano, se salta a la de la
+                       tabla: es donde aparecen los resultados. */
+                    if (MODO_PESTANAS && vistaActiva !== 'tabla') setVista('tabla');
+
+                    repaginarTabla(coincidencias);
+
+                    if (contador) {
+                        contador.textContent = coincidencias.length === 0
+                            ? 'Sin resultados'
+                            : coincidencias.length + ' de ' + filasTablaDoc.length;
+                    }
+
+                    /* Sin pestañas (vista previa en ventana) el documento se
+                       desplaza hasta la primera hoja de la tabla. */
+                    if (!MODO_PESTANAS && !buscando) {
+                        const destino = (paginas.offsetTop - 16) * zoom;
+                        scrollArea.scrollTo(0, Math.max(0, destino));
+                    }
+                    buscando = true;
+
+                    /* Cambió el número de hojas (y con ello el alto real del
+                       documento): hay que reajustar el contenedor escalado. */
+                    aplicarZoom(false);
+                }
+
+                if (entrada) {
+                    entrada.addEventListener('input', filtrarTabla);
+                    entrada.addEventListener('keydown', function(ev) {
+                        if (ev.key === 'Escape') {
+                            ev.preventDefault();
+                            entrada.value = '';
+                            filtrarTabla();
+                        }
+                    });
+                }
+                if (limpiar) {
+                    limpiar.addEventListener('click', function() {
+                        if (entrada) { entrada.value = ''; entrada.focus(); }
+                        filtrarTabla();
+                    });
+                }
+
+                /* Esc dentro del visor cierra el modo visualización: los
+                   atajos del iframe no llegan solos a la ventana de la app.
+                   Si el foco está en la búsqueda, Esc sólo la limpia (ese
+                   manejador ya marcó el evento como atendido). */
+                document.addEventListener('keydown', function(ev) {
+                    if (ev.key !== 'Escape' || ev.defaultPrevented) return;
+                    if (window.parent && window.parent !== window) {
+                        window.parent.postMessage({ tipo: 'plano-visor:cerrar' }, '*');
+                    }
+                });
             })();
             <\/script>
         </body>
@@ -5124,11 +6004,20 @@ function generarHTMLParaPDF(panel) {
     } = layout;
     const {
         celdasHTML, bordesEquipoHTML, etiquetasEquipoHTML,
-        celdasAngostas, bandaCliente, altoBanda, filasTabla, rolesHTML,
-        clientesHTML, zonasLibresHTML, zonasLibresBloques, totalEquipos
+        celdasAngostas, bandaCliente, altoBanda, filasTablaHTML, rolesHTML,
+        clientesHTML, zonasLibresHTML, zonasLibresBloques, totalEquipos,
+        totalIdentificadores
     } = bloques;
 
     const etiquetasZonasHTML = etiquetasZonasLibresHTML(zonasLibresBloques, GRID_PADDING);
+
+    /* Mismas hojas de tabla que la vista previa (helper compartido): la tabla
+       va en hojas apaisadas y ninguna fila se parte entre dos páginas. */
+    const planTabla = planificarTablaEquipos(totalEquipos, totalIdentificadores);
+    const tabla = construirPaginasTablaHTML({
+        nombrePiso, fecha, marcaPropuesta, totalEquipos, totalIdentificadores,
+        filasTablaHTML, clientesHTML, rolesHTML, zonasLibresHTML, plan: planTabla
+    });
 
     const cssFinal = CSS_PDF.replace('var(--pdf-orientation, landscape)', orientacionPagina);
 
@@ -5154,6 +6043,7 @@ function generarHTMLParaPDF(panel) {
                 .celda-ip       { font-size: ${FONT_IP}rem; }
                 ${cssBandasCliente({ bandaCliente, celdasAngostas, altoBanda, CELL_H, FONT_HOST, FONT_IP })}
                 ${cssEtiquetasZonasLibres()}
+                ${tabla.estilo}
             </style>
         </head>
         <body>
@@ -5182,45 +6072,7 @@ function generarHTMLParaPDF(panel) {
                 </div>
             </div>
 
-            <div class="pagina-tabla">
-                <div class="encabezado">
-                    <div class="titulo">
-                        <h1>Tabla de Equipos</h1>
-                        <div class="sub">${nombrePiso} — ${totalEquipos} equipos</div>
-                    </div>
-                    <div class="meta">
-                        ${marcaPropuesta}
-                        <div><strong>Fecha:</strong> ${fecha}</div>
-                    </div>
-                </div>
-
-                <div class="seccion-titulo">Identificadores</div>
-                <div class="identificadores">
-                    ${clientesHTML}
-                    ${rolesHTML}
-                    ${zonasLibresHTML}
-                </div>
-
-                <div class="seccion-titulo">Equipos (${totalEquipos})</div>
-                <table class="tabla-equipos">
-                    <thead>
-                        <tr>
-                            <th style="width:130px;">Hostname</th>
-                            <th style="width:55px;">Cliente</th>
-                            <th style="width:50px;">Rol</th>
-                            <th style="width:110px;">IP</th>
-                            <th style="width:110px;">Máscara</th>
-                            <th style="width:110px;">Puerta enlace</th>
-                            <th style="width:100px;">DNS 1</th>
-                            <th style="width:90px;">DNS 2</th>
-                            <th style="width:150px;">Dominio</th>
-                            <th style="width:130px;">Password admin</th>
-                            <th style="width:130px;">Usuario admin</th>
-                        </tr>
-                    </thead>
-                    <tbody>${filasTabla}</tbody>
-                </table>
-            </div>
+            ${tabla.html}
 
         </body>
         </html>

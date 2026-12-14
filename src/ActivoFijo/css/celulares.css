@@ -1135,6 +1135,28 @@
     color: var(--gray-600);
 }
 
+/* ---- Tipo de movimiento en el historial ---- */
+.cel-badge--hist-alta {
+    border-color: #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
+}
+.cel-badge--hist-firma {
+    border-color: rgba(187, 133, 52, 0.3);
+    background: #fff5df;
+    color: #8a5c14;
+}
+.cel-badge--hist-responsiva {
+    border-color: rgba(82, 116, 73, 0.24);
+    background: #eef5eb;
+    color: #42633b;
+}
+.cel-badge--hist-cambio {
+    border-color: var(--gray-200);
+    background: var(--gray-100);
+    color: var(--gray-600);
+}
+
 .cel-catalogo-ayuda {
     margin: 0 0 12px;
     color: var(--gray-500);
@@ -1466,59 +1488,6 @@
     margin-top: 4px;
 }
 
-/* Formulario de la ruta de la página de firma: botón para comprobarla y
-   recuadro con el resultado (se piden la página y firma.aspx con un token
-   que no existe, así que no se firma nada). */
-.cel-firma-prueba {
-    display: block;
-    width: 100%;
-    margin: 0 0 12px;
-    padding: 9px 12px;
-    border: 1px solid rgba(187, 133, 52, 0.4);
-    border-radius: 10px;
-    background: #fff5df;
-    color: #7a5211;
-    font: 700 0.8rem var(--font-display);
-    letter-spacing: 0.02em;
-    cursor: pointer;
-    transition: background 0.12s ease;
-}
-
-.cel-firma-prueba:hover:not(:disabled) {
-    background: #fde9c6;
-}
-
-.cel-firma-prueba:disabled {
-    opacity: 0.65;
-    cursor: default;
-}
-
-.cel-firma-prueba-resultado {
-    margin: 0 0 12px;
-    padding: 10px 12px;
-    border: 1px solid var(--gray-200);
-    border-radius: 10px;
-    background: var(--gray-100);
-    color: var(--gray-700);
-    font-size: 0.78rem;
-    line-height: 1.5;
-    text-align: left;
-    white-space: pre-line;
-    word-break: break-word;
-}
-
-.cel-firma-prueba-resultado.ok {
-    border-color: #a6d5b4;
-    background: #f0f9f2;
-    color: #17603a;
-}
-
-.cel-firma-prueba-resultado.falla {
-    border-color: #f0c4bf;
-    background: #fdf3f2;
-    color: #8a2018;
-}
-
 /* =========================================================
    CAMPANITA DE PENDIENTES DE FIRMA (SÓLO CELULARES)
    ========================================================= */
@@ -1576,9 +1545,41 @@
     color: var(--gray-700);
 }
 
+.cel-bell-head-acciones {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.cel-bell-limpiar {
+    border: 0;
+    background: transparent;
+    padding: 2px 6px;
+    border-radius: 6px;
+    color: var(--gray-500);
+    font: 600 0.74rem var(--font-display);
+    cursor: pointer;
+}
+
+.cel-bell-limpiar:hover {
+    background: var(--gray-200);
+    color: var(--gray-700);
+}
+
 .cel-bell-lista {
     display: flex;
     flex-direction: column;
+}
+
+/* Título de cada grupo dentro del panel (firmas, equipos sin responsable,
+   números en stock): mismo aire que el encabezado, sin bordes pesados. */
+.cel-bell-seccion {
+    margin: 0;
+    padding: 8px 12px 4px;
+    font: 700 0.7rem var(--font-display);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--gray-500);
 }
 
 .cel-bell-item {

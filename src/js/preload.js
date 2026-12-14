@@ -112,14 +112,6 @@ contextBridge.exposeInMainWorld('api', {
         configurarCorreo:  datos         => ipcRenderer.invoke('cel-correo-configurar', datos),
         probarCorreo:      ()            => ipcRenderer.invoke('cel-correo-probar'),
 
-        /* Ruta de la página pública de firma (FirmaCelular.html). Es un
-           ajuste general del módulo: dice en qué carpeta del hosting está
-           publicada la página. El handler se busca aparte, con ruta absoluta
-           desde la raíz del sitio. Se aplica al instante. */
-        estadoPaginaFirma:   ()      => ipcRenderer.invoke('cel-firma-pagina-estado'),
-        guardarPaginaFirma:  datos   => ipcRenderer.invoke('cel-firma-pagina-guardar', datos),
-        probarPaginaFirma:   datos   => ipcRenderer.invoke('cel-firma-pagina-probar', datos),
-
         /* Stock de números (chips) y trazabilidad */
         listarStock:      filtros     => ipcRenderer.invoke('cel-stock-listar', filtros),
         altaNumeros:      datos       => ipcRenderer.invoke('cel-stock-alta', datos),

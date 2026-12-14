@@ -1,7 +1,11 @@
 /* =========================================================
-   CSS DE VISTA PREVIA DEL PLANO
+   CSS DE VISTA PREVIA DEL PLANO  (LEGADO — ya no se enlaza)
    ---------------------------------------------------------
-   El PDF usa CSS_PDF en plano-renderer.js con la misma paleta.
+   La vista previa y el PDF comparten ahora CSS_PDF (plano-renderer.js):
+   generarHTMLVistaPrevia() incrusta esas mismas reglas en el documento
+   emergente, porque un <link> relativo no resuelve desde la ventana
+   about:blank que abre window.open() y el plano salía sin estilos.
+   Este archivo se conserva sólo como referencia de la maqueta anterior.
    ========================================================= */
 
 :root {

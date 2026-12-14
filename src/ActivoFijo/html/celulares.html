@@ -109,22 +109,13 @@
                      hay nada que configurar en pantalla. Si algún día se mueven
                      las credenciales a un almacén seguro, hay que reactivar el
                      formulario en celulares-renderer.js además de este botón. -->
-                <!-- Ruta donde está publicada la página de firma. Es también
-                     un ajuste general: si la página se movió de carpeta, aquí
-                     se corrige sin reiniciar. El CSS, el JavaScript y el
-                     handler se buscan con ruta absoluta desde la raíz del
-                     sitio, así que no dependen de esta carpeta. -->
-                <button type="button" id="btn-config-firma-pagina" class="btn-ghost cel-btn-exportar"
-                        data-permiso="cel:firma:gestionar"
-                        title="Indicar dónde está publicada FirmaCelular.html (lo normal: la raíz del sitio)">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="10"/>
-                        <line x1="2" y1="12" x2="22" y2="12"/>
-                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
-                    </svg>
-                    <span>Página de firma</span>
-                </button>
+
+
+
+
+
+
+
                 <button type="button" id="btn-exportar" class="btn-ghost cel-btn-exportar" data-permiso="cel:listado:ver"
                         title="Exportar el reporte completo de celulares a Excel">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -164,13 +155,16 @@
                     </button>
                     <div id="cel-bell-panel" class="cel-bell-panel oculto" role="dialog" aria-label="Firmas pendientes">
                         <div class="cel-bell-head">
-                            <strong>Pendientes de firma</strong>
-                            <button type="button" id="cel-bell-cerrar" class="btn-cerrar-modal" aria-label="Cerrar">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <line x1="18" y1="6" x2="6" y2="18"/>
-                                    <line x1="6" y1="6" x2="18" y2="18"/>
-                                </svg>
-                            </button>
+                            <strong>Pendientes</strong>
+                            <div class="cel-bell-head-acciones">
+                                <button type="button" id="cel-bell-limpiar" class="cel-bell-limpiar">Limpiar</button>
+                                <button type="button" id="cel-bell-cerrar" class="btn-cerrar-modal" aria-label="Cerrar">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <line x1="18" y1="6" x2="6" y2="18"/>
+                                        <line x1="6" y1="6" x2="18" y2="18"/>
+                                    </svg>
+                                </button>
+                            </div>
                         </div>
                         <div id="cel-bell-lista" class="cel-bell-lista"></div>
                     </div>
@@ -845,6 +839,7 @@
                         <thead>
                             <tr>
                                 <th>Fecha</th>
+                                <th>Tipo</th>
                                 <th>Usuario</th>
                                 <th>Campo</th>
                                 <th>Antes</th>

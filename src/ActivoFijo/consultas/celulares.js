@@ -921,6 +921,17 @@ async function historial(idCelular, limite = 300) {
                    /* Texto ya en hora de México: el renderer y el PDF lo
                       formatean por regex, sin conversión de zona horaria. */
                    CONVERT(varchar(19), h.Fecha, 120) AS Fecha,
+                   /* Tipo de movimiento: separa el alta y los eventos de
+                      firma/responsiva de los cambios de campo, para que el
+                      historial diga de un vistazo QUÉ pasó y no sólo qué
+                      columna cambió. Se calcula aquí (servidor) para que el
+                      renderer y el PDF clasifiquen igual. */
+                   CASE
+                       WHEN h.Campo = N'Alta del teléfono' THEN N'Alta'
+                       WHEN h.Campo IN (N'Solicitud de firma', N'Re-firma de responsiva', N'Firma cancelada') THEN N'Firma'
+                       WHEN h.Campo IN (N'Responsiva generada', N'Responsiva firmada', N'Firma digital estampada') THEN N'Responsiva'
+                       ELSE N'Cambio'
+                   END AS Tipo,
                    h.Campo,
                    COALESCE(NULLIF(LTRIM(RTRIM(h.Usuario)), ''), ${nombreUsuarioSql('hu')}) AS Usuario,
                    h.ValorAntes, h.ValorDespues
@@ -3020,7 +3031,7 @@ const ESTADOS_FIRMA = ['Pendiente', 'Firmada', 'Cancelada', 'Expirada'];
    se lee en CADA llamada desde firmapagina.leer(), que resuelve, en este
    orden:
        1. CELULARES_FIRMA_BASE / CELULARES_FIRMA_PAGINA (entorno)
-       2. %APPDATA%\proyectoequipos\firma-pagina.json (botón del módulo)
+       2. %APPDATA%\proyectoequipos\firma-pagina.json (archivo de configuración)
        3. la raíz del sitio, que es donde se publica hoy
    La API (firma.aspx) se busca con ruta ABSOLUTA desde la raíz del
    sitio (firmapagina.RUTA_HANDLER, hoy «firma.aspx»), así que no depende de
@@ -3034,21 +3045,6 @@ function urlPaginaFirma() {
     return firmapagina.componerPagina(configPaginaFirma());
 }
 
-/** Página y handler, ya probados de verdad.
-    `datos` (opcional) permite probar una ruta del formulario sin guardarla. */
-function probarPaginaFirma(datos) {
-    return firmapagina.probar(datos || null);
-}
-
-/** Guarda la ruta desde el botón «Página de firma». */
-function guardarPaginaFirma(datos) {
-    const config = firmapagina.guardar(datos || {});
-    return {
-        ok: true,
-        mensaje: 'Ruta de la página de firma guardada.',
-        estado: { ...config, origen: 'archivo' }
-    };
-}
 
 let _firmasInstaladas = false;
 async function firmasDisponibles(pool) {
@@ -3674,39 +3670,90 @@ async function listarFirmas(idCelular) {
     return alinearLigasFirma(pool, r.recordset);
 }
 
-/* Lo que alimenta la campanita del módulo: solicitudes 'Pendiente' de todos
-   los teléfonos activos, con lo necesario para abrir la ficha sin otra
-   consulta. */
-async function pendientesFirma(filtros = {}) {
-    const pool = await getPool();
-    if (!(await firmasDisponibles(pool))) return { instalado: false, total: 0, filas: [] };
-
-    const limite = Math.min(Math.max(Number(filtros.limite) || 50, 1), 200);
-    const r = await pool.request()
+/* Avisos adicionales de la campanita: teléfonos activos que todavía no
+   tienen responsable y números (chips) que siguen en stock sin vivir en un
+   equipo. Se cuentan aparte de las firmas porque no dependen de la tabla de
+   firmas: sirven para "pendientes" aunque esa migración aún no esté. */
+async function avisosSinAsignar(pool, limite) {
+    const equipos = await pool.request()
         .input('Limite', sql.Int, limite)
         .query(`
-            SELECT TOP (@Limite)
-                   f.IdFirmaCelular, CONVERT(varchar(36), f.Token) AS Token,
-                   f.Estado, f.UrlFirma,
-                   CONVERT(varchar(19), f.FechaSolicitud, 120) AS FechaSolicitud,
-                   e.IdCelular, e.NombreTelefono, e.NoTelefono,
-                   ua.Nombre AS NombreUsuarioAsignado,
-                   car.Nombre AS Cartera,
-                   rv.NumeroVersion
-            FROM dbo.${TABLA_FIRMAS} f
-            INNER JOIN dbo.${TABLA} e ON e.IdCelular = f.IdCelular AND e.Activo = 1
-            LEFT JOIN dbo.ActivoFijoUsuariosAsignados ua
-                   ON ua.IdUsuarioAsignado = e.IdUsuarioAsignado
+            SELECT TOP (@Limite) e.IdCelular, e.NombreTelefono, e.NoTelefono,
+                   car.Nombre AS Cartera
+            FROM dbo.${TABLA} e
             LEFT JOIN dbo.ActivoFijoCarteras car ON car.IdCartera = e.IdCartera
-            LEFT JOIN dbo.${TABLA_RESPONSIVAS} rv
-                   ON rv.IdVersionResponsiva = f.IdResponsivaVersion
-            WHERE f.Estado = N'Pendiente'
-            ORDER BY f.FechaSolicitud DESC
+            WHERE e.Activo = 1 AND e.IdUsuarioAsignado IS NULL
+            ORDER BY e.IdCelular DESC
         `);
-    /* De aquí se abren las ligas (campanita y listado): se devuelven ya
-       apuntando a la ruta vigente de la página, no a la de cuando se crearon. */
-    const filas = await alinearLigasFirma(pool, r.recordset);
-    return { instalado: true, total: filas.length, filas };
+    const totalEquipos = (await pool.request().query(`
+        SELECT COUNT(*) AS n FROM dbo.${TABLA}
+        WHERE Activo = 1 AND IdUsuarioAsignado IS NULL
+    `)).recordset[0].n;
+
+    let numeros = { filas: [], total: 0 };
+    if (await stockEnBD()) {
+        const nr = await pool.request()
+            .input('Limite', sql.Int, limite)
+            .query(`
+                SELECT TOP (@Limite) s.IdStockNumero, s.NoTelefono,
+                       co.Nombre AS Compania
+                FROM dbo.${TABLA_STOCK} s
+                LEFT JOIN dbo.CelularesCompanias co ON co.IdCompaniaCelular = s.IdCompaniaCelular
+                WHERE s.Estado = N'Disponible'
+                ORDER BY s.IdStockNumero DESC
+            `);
+        const totalNumeros = (await pool.request().query(`
+            SELECT COUNT(*) AS n FROM dbo.${TABLA_STOCK}
+            WHERE Estado = N'Disponible'
+        `)).recordset[0].n;
+        numeros = { filas: nr.recordset, total: totalNumeros };
+    }
+
+    return {
+        equipos: { filas: equipos.recordset, total: totalEquipos },
+        numeros
+    };
+}
+
+/* Lo que alimenta la campanita del módulo: solicitudes 'Pendiente' de todos
+   los teléfonos activos, con lo necesario para abrir la ficha sin otra
+   consulta. También trae los teléfonos sin responsable y los números en
+   stock sin asignar (`sinAsignar`) para no dejarlos fuera de la vista. */
+async function pendientesFirma(filtros = {}) {
+    const pool = await getPool();
+    const limite = Math.min(Math.max(Number(filtros.limite) || 50, 1), 200);
+
+    let filas = [];
+    const instalado = await firmasDisponibles(pool);
+    if (instalado) {
+        const r = await pool.request()
+            .input('Limite', sql.Int, limite)
+            .query(`
+                SELECT TOP (@Limite)
+                       f.IdFirmaCelular, CONVERT(varchar(36), f.Token) AS Token,
+                       f.Estado, f.UrlFirma,
+                       CONVERT(varchar(19), f.FechaSolicitud, 120) AS FechaSolicitud,
+                       e.IdCelular, e.NombreTelefono, e.NoTelefono,
+                       ua.Nombre AS NombreUsuarioAsignado,
+                       car.Nombre AS Cartera,
+                       rv.NumeroVersion
+                FROM dbo.${TABLA_FIRMAS} f
+                INNER JOIN dbo.${TABLA} e ON e.IdCelular = f.IdCelular AND e.Activo = 1
+                LEFT JOIN dbo.ActivoFijoUsuariosAsignados ua
+                       ON ua.IdUsuarioAsignado = e.IdUsuarioAsignado
+                LEFT JOIN dbo.ActivoFijoCarteras car ON car.IdCartera = e.IdCartera
+                LEFT JOIN dbo.${TABLA_RESPONSIVAS} rv
+                       ON rv.IdVersionResponsiva = f.IdResponsivaVersion
+                WHERE f.Estado = N'Pendiente'
+                ORDER BY f.FechaSolicitud DESC
+            `);
+        /* De aquí se abren las ligas (campanita y listado): se devuelven ya
+           apuntando a la ruta vigente de la página, no a la de cuando se crearon. */
+        filas = await alinearLigasFirma(pool, r.recordset);
+    }
+
+    const sinAsignar = await avisosSinAsignar(pool, limite);
+    return { instalado, total: filas.length, filas, sinAsignar };
 }
 
 /* Cancela una solicitud pendiente. La liga deja de servir: la página externa
@@ -4582,7 +4629,7 @@ module.exports = {
     /* Estampar la firma capturada en el PDF y leerla para "Ver PDF" */
     sellarResponsivaFirmada, firmaVigente, responsivaFirmadaEnMemoria,
     ligaFirma, alinearLigasFirma, ESTADOS_FIRMA,
-    /* Ruta de la página pública de firma (configurable sin reiniciar) */
-    configPaginaFirma, urlPaginaFirma, guardarPaginaFirma, probarPaginaFirma,
+    /* Ruta de la página pública de firma (de sólo lectura: entorno o archivo) */
+    configPaginaFirma, urlPaginaFirma,
     CAMPOS_CONTROL
 };

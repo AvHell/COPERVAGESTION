@@ -74,6 +74,19 @@
             Vista previa
         </button>
 
+        <!-- Modo visualización: el mismo documento de la vista previa, pero
+             embebido en la aplicación (sin abrir otra ventana) y separado en
+             pestañas Plano / Tabla de equipos. -->
+        <button id="btn-modo-visualizacion" class="secundario" data-permiso="plano:ver" type="button"
+                title="Abre el visor dentro de la aplicación: plano y tabla de equipos en pestañas, sin abrir otra ventana.">
+            <svg class="icono-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:15px;height:15px;">
+                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                <path d="M3 9h18"/>
+                <path d="M9 21V9"/>
+            </svg>
+            Modo visualización
+        </button>
+
         <button id="btn-exportar-pdf-doc" class="secundario" data-permiso="plano:exportar">
             <svg class="icono-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:15px;height:15px;">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -501,6 +514,28 @@
         </div>
     </div>
 </div>
+
+    <!-- ========================================================= -->
+    <!-- MODO VISUALIZACIÓN -->
+    <!-- El MISMO documento de la vista previa (plano + tabla en -->
+    <!-- pestañas), dentro de la app y sin abrir otra ventana.   -->
+    <!-- ========================================================= -->
+    <div id="visor-plano" class="visor-plano" hidden>
+        <div class="visor-barra">
+            <div class="visor-titulo">
+                <span class="visor-eyebrow">Modo visualización</span>
+                <strong id="visor-titulo-piso">Plano</strong>
+            </div>
+            <div class="visor-acciones">
+                <span class="visor-pista">Ctrl + rueda para zoom · Esc para cerrar</span>
+                <button id="visor-cerrar" class="secundario" type="button" title="Cerrar (Esc)">Cerrar</button>
+            </div>
+        </div>
+        <div class="visor-marco">
+            <iframe id="visor-iframe" title="Vista previa del plano y de la tabla de equipos"
+                    referrerpolicy="no-referrer"></iframe>
+        </div>
+    </div>
 
     <!-- 1. Incluir helper de permisos PRIMERO -->
      <script src="../js/vivo.js"></script>

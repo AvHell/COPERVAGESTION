@@ -100,10 +100,12 @@ mueves firma.aspx de carpeta, cambia las dos:
 
 DÓNDE ESTÁ LA PÁGINA
 --------------------
-Lo único que se indica desde la aplicación (sin recompilar nada y sin
-reiniciarla) es dónde quedó publicada LA PÁGINA:
+La ruta se resuelve SIN interfaz (el botón «Página de firma» se retiró del
+módulo). Se lee en cada llamada, en este orden:
 
-    Celulares -> barra de acciones -> "Página de firma"
+    1. variables de entorno CELULARES_FIRMA_BASE / CELULARES_FIRMA_PAGINA
+    2. %APPDATA%\proyectoequipos\firma-pagina.json (editable a mano)
+    3. la raíz del sitio (donde está publicada hoy)
 
     Sitio (dominio)                 https://copervaservicios.bsite.net/
     Carpeta y archivo de la página  FirmaCelular.html
